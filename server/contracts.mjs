@@ -2,6 +2,7 @@
 // Le contenu ne cite que des textes publiés de FratWorld (décret 2026-011 sur la tenue de travail, CGI 220-4 sur les salaires).
 import site from '../site.config.mjs';
 import { all, get, insert, update, now, nextId, addEvent } from './store.mjs';
+import { sectorLabel, SECTOR_BY_KEY } from '../shared/sectors.mjs';
 
 export const CONTRACT_TYPES = {
   CDI: 'Contrat à Durée Indéterminée (CDI)',
@@ -39,6 +40,7 @@ function articles(c) {
       `L’Entreprise ${c.company}${c.company_address ? `, ayant son siège à ${c.company_address}` : ''}, représentée par ${c.employer_name}, ci-après dénommée « l’Employeur »,`,
       `Et ${emp}, né(e) le ${dateFr(c.employee.birth_date)} à ${c.employee.birth_place}, ci-après dénommé(e) « le Salarié »,`,
       `Il est conclu ${nature}`,
+      ...(c.sector ? [`L’Entreprise exerce son activité dans le secteur « ${SECTOR_BY_KEY[c.sector]?.label || 'Autre activité'} »${c.activity ? ` : ${c.activity}` : ''}. Le Salarié exerce ses fonctions exclusivement dans le cadre de cette activité.`] : []),
       'Le présent contrat est la convention par laquelle l’Employeur engage le Salarié à accomplir un travail sous sa subordination, contre une rémunération.'
     ]],
     ['Fonctions et missions', [
@@ -81,7 +83,9 @@ function articles(c) {
         : 'Hors période d’essai, le contrat ne peut être rompu avant son terme que d’un commun accord, pour faute grave ou en cas de force majeure. À la fin du contrat, l’Employeur remet au Salarié un certificat de travail et un reçu pour solde de tout compte.'
     ]]
   ];
-  if (c.clauses) out.push(['Clauses particulières', c.clauses.split(/\n+/).map(s => s.trim()).filter(Boolean)]);
+  if (c.required_clauses?.length) out.push(['Obligations liées à l’activité de l’Entreprise', c.required_clauses.map(k => `${k.title}. ${k.text}`)]);
+  const extra = [...(c.clause_list || []).map(k => `${k.title} : ${k.text}`), ...String(c.clauses || '').split(/\n+/).map(s => s.trim()).filter(Boolean)];
+  if (extra.length) out.push(['Clauses particulières', extra]);
   out.push(['Loi applicable et litiges', [
     'Le présent contrat est régi par le droit de l’État de FratWorld. Les parties s’engagent à rechercher une solution amiable avant tout recours ; à défaut, le litige relève des juridictions compétentes de l’État.',
     'Le présent contrat prend effet à la date de signature par les deux parties et constitue l’intégralité de leur accord.'
@@ -122,7 +126,8 @@ export async function contractPdf(c) {
   page.drawRectangle({ x: M, y: y - 62, width: CW, height: 62, color: SOFT });
   page.drawRectangle({ x: M, y: y - 64, width: CW, height: 2, color: GOLD });
   page.drawText(clean(c.company), { x: M + 16, y: y - 28, size: 17, font: F.s, color: INK });
-  if (c.company_address) page.drawText(clean(c.company_address), { x: M + 16, y: y - 46, size: 9, font: F.r, color: MUTED });
+  const sub = [c.sector && sectorLabel(c.sector, c.activity), c.company_address].filter(Boolean).join('  ·  ');
+  if (sub) page.drawText(clean(sub).slice(0, 95), { x: M + 16, y: y - 46, size: 9, font: F.r, color: MUTED });
   const prep = 'PRÉPARÉ PAR', cab = clean(site.name);
   page.drawText(prep, { x: M + CW - 16 - F.b.widthOfTextAtSize(prep, 7.5), y: y - 24, size: 7.5, font: F.b, color: GOLD });
   page.drawText(cab, { x: M + CW - 16 - F.s.widthOfTextAtSize(cab, 11), y: y - 40, size: 11, font: F.s, color: INK });
@@ -169,12 +174,13 @@ export async function contractPdf(c) {
     if (sb) page.drawText(sb, { x: x + colW / 2 - F.r.widthOfTextAtSize(sb, 8) / 2, y: by - 28, size: 8, font: F.r, color: MUTED });
   };
   const S = c.signatures || {};
-  sig(0, "POUR L'ENTREPRISE", c.employer_name, c.employer_title || 'Employeur', S.employer, 'En attente de signature sur Discord');
-  sig(1, 'LE SALARIÉ', `${c.employee.first_name} ${c.employee.last_name}`, c.position, S.employee, 'En attente de signature sur Discord');
+  const via = c.source === 'site' ? 'En attente de signature en ligne' : 'En attente de signature sur Discord';
+  sig(0, "POUR L'ENTREPRISE", c.employer_name, c.employer_title || 'Employeur', S.employer, via);
+  sig(1, 'LE SALARIÉ', `${c.employee.first_name} ${c.employee.last_name}`, c.position, S.employee, via);
   sig(2, 'POUR LE CABINET', S.cabinet ? S.cabinet.name : site.name, S.cabinet ? 'Avocat — validation' : 'Validation du cabinet', S.cabinet && { ...S.cabinet, name: S.cabinet.name }, 'En attente de validation par un avocat du cabinet');
   y -= 128;
   page.drawRectangle({ x: M, y, width: CW, height: 1, color: GOLD }); y -= 16;
-  const foot = `${clean(site.name)}  ·  Document ${c.ref}  ·  Signatures recueillies via Discord`;
+  const foot = `${clean(site.name)}  ·  Document ${c.ref}  ·  Signatures recueillies ${c.source === 'site' ? 'sur le site du cabinet' : 'via Discord'}`;
   page.drawText(foot, { x: W / 2 - F.r.widthOfTextAtSize(foot, 7.5) / 2, y, size: 7.5, font: F.r, color: MUTED });
 
   const pages = pdf.getPages();
@@ -190,7 +196,8 @@ export async function createContract(data) {
 }
 // Firebase supprime les listes et objets vides (missions, signatures) : on les remet à la lecture
 const asList = v => Array.isArray(v) ? v.filter(x => x != null) : v && typeof v === 'object' ? Object.values(v) : [];
-const fix = c => c && { ...c, missions: asList(c.missions), signatures: c.signatures || {}, employee: c.employee || {}, clauses: c.clauses || '' };
+const fix = c => c && { ...c, missions: asList(c.missions), signatures: c.signatures || {}, employee: c.employee || {}, clauses: c.clauses || '',
+  required_clauses: asList(c.required_clauses), clause_list: asList(c.clause_list) };
 export const getContract = async id => fix(await get('contracts', id));
 export const listContracts = async () => (await all('contracts')).map(fix).sort((a, b) => String(b.created_at).localeCompare(String(a.created_at)));
 export async function signContract(c, party, who) {
@@ -207,7 +214,7 @@ export async function refuseContract(c, who) {
 // ── Rattachement à un dossier du cabinet (client particulier, ou entreprise représentée par un citoyen)
 const norm = s => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
 const CLOSED = ['cloture', 'refuse'];
-export const contractSummary = c => ({ id: c.id, ref: c.ref, type: c.type, type_label: CONTRACT_TYPES[c.type], company: c.company, position: c.position,
+export const contractSummary = c => ({ id: c.id, ref: c.ref, type: c.type, type_label: CONTRACT_TYPES[c.type], company: c.company, company_id: c.company_id ?? null, sector: c.sector || null, sector_label: c.sector ? sectorLabel(c.sector, c.activity) : null, source: c.source || 'discord', position: c.position,
   employee_name: `${c.employee?.first_name || ''} ${c.employee?.last_name || ''}`.trim(), status: c.status, status_label: contractStatus[c.status],
   signatures: Object.fromEntries(Object.entries(c.signatures || {}).map(([k, v]) => [k, { name: v.name, at: v.at }])), created_at: c.created_at });
 export const contractsOfCase = async caseId => (await listContracts()).filter(c => c.case_id === caseId);

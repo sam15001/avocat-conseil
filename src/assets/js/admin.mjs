@@ -2,11 +2,12 @@
 import { api, $, $$, esc, toast, resizeImage, tabs, requireRole, roleName, statusPill, domainName, fmtDate, fmtDateTime, fmtDay, fmtShort, withLoading, modal, confirmModal, dashShell, discordBadge, kpiCard, initials, ICONS } from './app.mjs';
 import { lawyerFields, bindPhoto, readLawyerForm } from './lawyer-form.mjs';
 import { DOMAINS, STATUSES, WEEKDAYS, ROLES, PRICE_UNITS, fmtPrice, SITE_PHOTOS } from './domains.mjs';
+import { SECTORS, SECTOR_BY_KEY } from './sectors.mjs';
 
 const app = $('#app');
 const me = await requireRole(2, app);
 
-const TABS = [['tableau', 'Tableau de bord', 'dashboard'], ['dossiers', 'Dossiers', 'folder'], ['rendez-vous', 'Rendez-vous', 'calendar'], ['avocats', 'Avocats', 'scales'], ['prestations', 'Prestations', 'briefcase'], ['contrats', 'Contrats', 'folder'],
+const TABS = [['tableau', 'Tableau de bord', 'dashboard'], ['dossiers', 'Dossiers', 'folder'], ['rendez-vous', 'Rendez-vous', 'calendar'], ['avocats', 'Avocats', 'scales'], ['prestations', 'Prestations', 'briefcase'], ['entreprises', 'Entreprises', 'building'], ['contrats', 'Contrats', 'pen'],
   ['clients', 'Clients', 'users'], ['candidatures', 'Candidatures', 'inbox'], ['messages', 'Messages', 'message'], ['actualites', 'Actualités', 'news'], ['photos', 'Photos du site', 'camera'],
   ...(me?.role >= 3 ? [['parametres', 'Paramètres', 'settings']] : [])];
 
@@ -20,7 +21,7 @@ function render() {
   });
   const titles = Object.fromEntries(TABS.map(([k, l]) => [k, l]));
   const subs = { tableau: "Vue d'ensemble du cabinet", dossiers: 'Recherche, filtres et attribution', 'rendez-vous': 'Agenda de tous les avocats', avocats: 'Fiches, coordonnées, photos et accès', prestations: 'Catalogue et tarifs, par module',
-    clients: 'Comptes citoyens et historique', candidatures: 'Candidatures reçues depuis la page Recrutement', messages: 'Messages du formulaire de contact', actualites: 'Articles publiés sur le site', contrats: 'Contrats de travail rédigés et signés sur Discord (/contrat)', photos: 'Locaux, bureaux, tribunal : vos propres photos', parametres: 'Salons et rôles Discord' };
+    clients: 'Comptes citoyens et historique', candidatures: 'Candidatures reçues depuis la page Recrutement', messages: 'Messages du formulaire de contact', actualites: 'Articles publiés sur le site', contrats: 'Contrats de travail rédigés sur le site ou sur Discord (/contrat)', entreprises: 'Entreprises clientes, secteur d’activité et représentants', photos: 'Locaux, bureaux, tribunal : vos propres photos', parametres: 'Salons et rôles Discord' };
   tabs(app, name => { $('.dash-head h1').textContent = titles[name]; $('.dash-head .sub').textContent = subs[name]; return loaders[name](); });
 }
 
@@ -213,6 +214,60 @@ const loaders = {
     loadClients();
   },
 
+  async entreprises() {
+    const p = panel('entreprises');
+    p.innerHTML = '<span class="loader">Chargement</span>';
+    const { companies, users } = await api('/admin/companies');
+    const U = new Map(users.map(u => [u.id, u]));
+    p.innerHTML = `<div class="toolbar" style="justify-content:space-between"><p class="muted" style="margin:0;max-width:62ch">Le secteur d’activité fixe les postes et les clauses proposés dans les contrats, et ajoute d’office les clauses imposées par la loi (alcool, jeux, armes). Les représentants rédigent les contrats de l’entreprise depuis leur espace client.</p>
+      <button class="btn" id="co-new">Ajouter une entreprise</button></div>
+      ${companies.length ? `<div class="table-wrap"><table class="data stack"><thead><tr><th>Entreprise</th><th>Secteur d’activité</th><th>Représentants</th><th>Contrats</th><th></th></tr></thead><tbody>
+      ${companies.map(c => `<tr><td data-label="Entreprise"><b>${esc(c.name)}</b>${c.address ? `<br><span class="muted" style="font-size:.82rem">${esc(c.address)}</span>` : ''}</td>
+        <td data-label="Secteur"><span class="pill">${esc(c.sector_label)}</span>${c.activity ? `<br><span class="muted" style="font-size:.82rem">${esc(c.activity)}</span>` : ''}</td>
+        <td data-label="Représentants">${c.reps.length ? c.reps.map(r => `${esc(r.name)}${r.documents_access ? '' : ' <span class="muted" style="font-size:.78rem">(sans accès au service de rédaction)</span>'}`).join('<br>') : '<span class="muted">Aucun</span>'}</td>
+        <td data-label="Contrats">${c.contracts}</td>
+        <td><div style="display:flex;gap:6px"><button class="btn btn-ghost btn-sm" data-co-edit="${c.id}">Modifier</button><button class="btn btn-quiet btn-sm" data-co-del="${c.id}">Supprimer</button></div></td></tr>`).join('')}
+      </tbody></table></div>` : '<div class="empty"><h3>Aucune entreprise</h3><p>Ajoutez les entreprises clientes avec leur secteur d’activité (par exemple : PDM, Automobile, vente de véhicules).</p></div>'}`;
+    const form = (c = {}) => `<div class="form" style="gap:16px">
+      <div class="field"><label for="co-n">Nom de l’entreprise</label><input class="input" id="co-n" name="name" required maxlength="80" value="${esc(c.name || '')}" placeholder="Ex. : Premium Deluxe Motorsport"></div>
+      <div class="field-row" style="display:grid;grid-template-columns:1fr 1fr;gap:12px">
+        <div class="field"><label for="co-s">Secteur d’activité</label><select class="input" id="co-s" name="sector" required><option value="">Choisir…</option>${SECTORS.map(x => `<option value="${x.key}" ${c.sector === x.key ? 'selected' : ''}>${esc(x.label)}</option>`).join('')}</select></div>
+        <div class="field"><label for="co-a">Activité précise</label><input class="input" id="co-a" name="activity" maxlength="140" value="${esc(c.activity || '')}" placeholder="${esc(SECTOR_BY_KEY[c.sector]?.example || 'Ex. : vente de véhicules')}"></div></div>
+      <p class="hint" id="co-note" style="margin:-6px 0 0;font-size:.82rem;color:var(--muted)">${esc(SECTOR_BY_KEY[c.sector]?.note || '')}</p>
+      <div class="field"><label for="co-ad">Adresse (facultatif)</label><input class="input" id="co-ad" name="address" maxlength="160" value="${esc(c.address || '')}" placeholder="Ex. : Portola Drive, Rockford Hills"></div>
+      <div class="field"><label for="co-rq">Représentants autorisés à rédiger les contrats</label>
+        <input class="input" id="co-rq" type="search" placeholder="Rechercher un client (pseudo Discord, nom RP)" aria-label="Rechercher un client">
+        <div id="co-reps" style="display:flex;flex-wrap:wrap;gap:6px;margin-top:8px"></div>
+        <div id="co-hits" style="display:grid;gap:4px;margin-top:6px"></div>
+        <p class="hint" style="margin:4px 0 0">Le représentant doit aussi avoir l’accès au service de rédaction (fiche client).</p></div></div>`;
+    const open = async (c = {}) => {
+      let reps = [...(c.rep_ids || [])];
+      const r = await modal({ title: c.id ? `Modifier ${c.name}` : 'Ajouter une entreprise', confirm: 'Enregistrer', wide: true, body: form(c),
+        onOpen: d => {
+          const drawReps = () => { $('#co-reps', d).innerHTML = reps.map(id => `<span class="rep-tag">${esc(U.get(id)?.name || `#${id}`)}<button type="button" data-unrep="${id}" aria-label="Retirer ${esc(U.get(id)?.name || '')}">×</button></span>`).join('') || '<span class="muted" style="font-size:.85rem">Aucun représentant</span>';
+            $$('[data-unrep]', d).forEach(b => b.onclick = () => { reps = reps.filter(x => x !== +b.dataset.unrep); drawReps(); }); };
+          drawReps();
+          $('#co-s', d).onchange = e => { const x = SECTOR_BY_KEY[e.target.value]; $('#co-note', d).textContent = x?.note || ''; $('#co-a', d).placeholder = x?.example || ''; };
+          $('#co-rq', d).onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); $('[data-addrep]', d)?.click(); } };
+          $('#co-rq', d).oninput = e => {
+            const q = e.target.value.trim().toLowerCase();
+            const hits = q.length < 2 ? [] : users.filter(u => !reps.includes(u.id) && `${u.name} ${u.username}`.toLowerCase().includes(q)).slice(0, 6);
+            $('#co-hits', d).innerHTML = hits.map(u => `<button type="button" class="btn btn-ghost btn-sm" style="justify-content:flex-start" data-addrep="${u.id}">+ ${esc(u.name)} <span class="muted">@${esc(u.username || '')}</span></button>`).join('');
+            $$('[data-addrep]', d).forEach(b => b.onclick = () => { reps.push(+b.dataset.addrep); e.target.value = ''; $('#co-hits', d).innerHTML = ''; drawReps(); });
+          };
+        },
+        onSubmit: data => api(c.id ? `/admin/companies/${c.id}` : '/admin/companies', { method: c.id ? 'PUT' : 'POST', body: { name: data.name, sector: data.sector, activity: data.activity, address: data.address, rep_ids: reps } }) });
+      if (r) { toast(c.id ? 'Entreprise mise à jour.' : 'Entreprise ajoutée.'); loaders.entreprises(); }
+    };
+    $('#co-new', p).onclick = () => open();
+    $$('[data-co-edit]', p).forEach(b => b.onclick = () => open(companies.find(c => c.id === +b.dataset.coEdit)));
+    $$('[data-co-del]', p).forEach(b => b.onclick = async () => {
+      const c = companies.find(x => x.id === +b.dataset.coDel);
+      if (!await confirmModal(`Supprimer ${c.name} ?`, 'Ses représentants ne pourront plus rédiger de contrats pour elle. Les contrats déjà rédigés sont conservés.', { confirm: 'Supprimer', danger: true })) return;
+      try { await api(`/admin/companies/${c.id}`, { method: 'DELETE' }); toast('Entreprise supprimée.'); loaders.entreprises(); } catch (e) { toast(e.message, 'error'); }
+    });
+  },
+
   async candidatures() {
     const p = panel('candidatures');
     p.innerHTML = '<span class="loader">Chargement</span>';
@@ -278,12 +333,12 @@ const loaders = {
     const types = [...new Set(contracts.map(c => c.type).filter(Boolean))].sort();
     const pill = c => `<span class="pill s-${{ signature: 'attente', validation: 'attribue', valide: 'cloture', refuse: 'refuse' }[c.status] || 'recue'}">${esc(c.status_label || c.status)}</span>`;
     const row = c => `<tr><td data-label="Référence"><b>${esc(c.ref)}</b><br><span class="muted" style="font-size:.82rem">${fmtDate(c.created_at)}</span></td><td data-label="Contrat">${esc(c.type)}</td><td data-label="Dossier">${c.case_number ? `<a href="/dossier.html?n=${encodeURIComponent(c.case_number)}">${esc(c.case_number)}</a>` : '<span class="muted">—</span>'}</td>
-        <td data-label="Entreprise">${esc(c.company)}<br><span class="muted" style="font-size:.82rem">${esc(c.employer_name)}</span></td><td data-label="Salarié">${esc(c.employee_name)}<br><span class="muted" style="font-size:.82rem">${esc(c.position)}</span></td>
+        <td data-label="Entreprise">${esc(c.company)}<br><span class="muted" style="font-size:.82rem">${esc(c.employer_name)}${c.sector_label ? ` · ${esc(c.sector_label)}` : ''}${c.source === 'site' ? ' · site' : ''}</span></td><td data-label="Salarié">${esc(c.employee_name)}<br><span class="muted" style="font-size:.82rem">${esc(c.position)}</span></td>
         <td data-label="Signatures">${['employer', 'employee', 'cabinet'].map(k => `${c.signatures[k] ? '✔' : '○'} ${{ employer: 'Entreprise', employee: 'Salarié', cabinet: 'Cabinet' }[k]}`).join('<br>')}</td>
         <td data-label="État">${pill(c)}${c.refused_by ? `<br><span class="muted" style="font-size:.82rem">par ${esc(c.refused_by)}</span>` : ''}</td>
-        <td><a class="btn btn-ghost btn-sm" href="/api/admin/contracts/${c.id}/pdf" target="_blank" rel="noopener">PDF</a></td></tr>`;
-    const hay = contracts.map(c => norm([c.ref, c.type, c.company, c.employer_name, c.employee_name, c.position, c.case_number, c.status_label, c.status, c.refused_by].join(' ')));
-    p.innerHTML = `<p class="muted" style="margin-top:0">Les entreprises abonnées (case « Accès au service de rédaction » dans leur fiche client) et l’équipe tapent <b>/contrat</b> sur Discord. Le bot envoie le PDF aux deux parties pour signature, puis un avocat le valide depuis le salon des nouvelles demandes.</p>
+        <td><div style="display:flex;gap:6px;flex-wrap:wrap">${c.status === 'validation' ? `<button class="btn btn-sm" data-validate="${c.id}">Valider</button>` : ''}<a class="btn btn-ghost btn-sm" href="/api/admin/contracts/${c.id}/pdf" target="_blank" rel="noopener">PDF</a></div></td></tr>`;
+    const hay = contracts.map(c => norm([c.ref, c.type, c.company, c.employer_name, c.employee_name, c.position, c.case_number, c.status_label, c.status, c.refused_by, c.sector_label].join(' ')));
+    p.innerHTML = `<p class="muted" style="margin-top:0">Les représentants des entreprises abonnées rédigent leurs contrats dans leur espace client (onglet Contrats) ou avec <b>/contrat</b> sur Discord. Après les deux signatures, un avocat valide le contrat ici ou depuis le salon des nouvelles demandes.</p>
       ${contracts.length ? `<div class="toolbar">
         <input class="input search" type="search" name="q" placeholder="Rechercher : référence, entreprise, gérant, salarié, poste, dossier" aria-label="Rechercher un contrat">
         <select class="input" name="type" aria-label="Type"><option value="">Tous les types</option>${types.map(t => `<option value="${esc(t)}">${esc(t)}</option>`).join('')}</select>
@@ -303,6 +358,11 @@ const loaders = {
         && (!f.type || c.type === f.type) && (!f.company || c.company === f.company) && (!f.status || c.status === f.status)
         && (!f.case || (f.case === 'with' ? !!c.case_number : !c.case_number)));
       $('#ct-body', p).innerHTML = shown.map(row).join('');
+      $$('[data-validate]', p).forEach(b => b.onclick = async () => {
+        const k = contracts.find(x => x.id === +b.dataset.validate);
+        if (!await confirmModal(`Valider le contrat ${k.ref} ?`, `Vous validez pour le cabinet le contrat de ${k.employee_name} (${k.position}) chez ${k.company}. La version définitive est envoyée aux deux parties.`, { confirm: 'Valider le contrat' })) return;
+        try { await api(`/admin/contracts/${k.id}/validate`, { method: 'POST' }); toast('Contrat validé.'); loaders.contrats(); } catch (e) { toast(e.message, 'error'); }
+      });
       $('.table-wrap', p).hidden = !shown.length;
       $('#ct-empty', p).hidden = !!shown.length;
       $('#ct-count', p).textContent = shown.length === contracts.length ? `${contracts.length} contrat${contracts.length > 1 ? 's' : ''}` : `${shown.length} sur ${contracts.length} contrats`;

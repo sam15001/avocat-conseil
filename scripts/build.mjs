@@ -11,6 +11,7 @@ fs.rmSync(OUT, { recursive: true, force: true });
 fs.mkdirSync(OUT, { recursive: true });
 fs.cpSync(path.join(SRC, 'assets'), path.join(OUT, 'assets'), { recursive: true });
 fs.copyFileSync('shared/domains.mjs', path.join(OUT, 'assets/js/domains.mjs'));
+fs.copyFileSync('shared/sectors.mjs', path.join(OUT, 'assets/js/sectors.mjs'));
 // Numéro de version : après chaque mise en ligne, le navigateur charge les nouveaux scripts (même URL partout)
 const BUILD = Date.now().toString(36);
 for (const f of fs.readdirSync(path.join(OUT, 'assets/js')).filter(f => f.endsWith('.mjs'))) {

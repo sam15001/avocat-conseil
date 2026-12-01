@@ -962,3 +962,34 @@ details > .recap-list { margin-top: 8px; }
   .header-actions .btn, .header-actions .account-btn { padding: 7px 10px; font-size: .8rem; }
   .nav-toggle { width: 38px; height: 38px; }
 }
+
+/* ── Générateur de contrats (espace client) et registre des entreprises */
+.contract-form { gap: 26px; }
+.cf-step { border: 0; padding: 0; margin: 0; display: grid; gap: 16px; min-width: 0; }
+.cf-step legend { display: flex; align-items: center; gap: 10px; font-family: var(--serif); font-size: 1.25rem; color: var(--paper); padding: 0; margin-bottom: 14px; }
+.cf-step legend .n { width: 28px; height: 28px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; font: 600 .85rem/1 var(--sans); border: 1px solid var(--bronze); color: var(--bronze-hi); flex: none; }
+.cf-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 14px 16px; }
+.contract-form .label { display: block; font-size: .85rem; font-weight: 500; color: var(--paper); margin-bottom: 10px; }
+.cf-sector { margin-top: 10px; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-size: .9rem; }
+.cf-sector .pill { color: var(--bronze-hi); }
+.cf-note, .cf-warn { flex-basis: 100%; margin: 4px 0 0; padding: 10px 12px; border-left: 2px solid #D9A55B; background: rgba(217,165,91,.08); font-size: .86rem; color: var(--paper-dim); }
+.cf-warn { margin: 0; }
+.cf-checks { display: grid; gap: 8px; }
+.cf-required { border: 1px solid var(--line); border-left: 2px solid var(--bronze); padding: 14px 16px; font-size: .9rem; color: var(--paper-dim); display: grid; gap: 8px; }
+.cf-required p { margin: 0; }
+.cf-lock { color: var(--bronze); font-size: .6rem; margin-right: 8px; vertical-align: middle; }
+.cf-clauses { display: grid; gap: 10px; }
+.cf-clause { border: 1px solid var(--line); padding: 10px 14px; display: grid; gap: 10px; }
+.cf-clause textarea { font-size: .88rem; }
+.cf-actions { display: flex; flex-wrap: wrap; gap: 10px; }
+.cf-link { display: flex; gap: 8px; flex-wrap: wrap; }
+.cf-link .input { flex: 1 1 260px; font-size: .85rem; }
+.rep-tag { display: inline-flex; align-items: center; gap: 6px; padding: 4px 6px 4px 12px; border: 1px solid var(--bronze); border-radius: 30px; font-size: .85rem; color: var(--paper); }
+.rep-tag button { border: 0; background: none; color: var(--paper-dim); cursor: pointer; font-size: 1rem; line-height: 1; padding: 2px 6px; }
+.rep-tag button:hover { color: var(--danger); }
+.sign-page { max-width: 760px; margin: 0 auto; padding: 56px 20px 80px; }
+.sign-page dl { display: grid; grid-template-columns: max-content 1fr; gap: 8px 20px; margin: 0 0 20px; }
+.sign-page dt { color: var(--muted); font-size: .88rem; }
+.sign-page dd { margin: 0; }
+.sign-page iframe { width: 100%; height: 70vh; border: 1px solid var(--line); background: #fff; }
+.contract-form .check, .sign-page .check { display: flex; margin: 0; font-size: .92rem; color: var(--paper-dim); }

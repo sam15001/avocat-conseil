@@ -4,6 +4,8 @@ import { all, rtdb, now } from './store.mjs';
 import { getSettings, roleFromDiscordRoles } from './config.mjs';
 import { CONTRACT_TYPES, contractStatus, contractPdf, createContract, getContract, signContract, refuseContract, parseBirth, dateFr, findCaseForContract, attachToCase, caseNote } from './contracts.mjs';
 import { dmFile, channelFile, linkButtons, discordFetch, editOriginal } from './discord.mjs';
+import { findCompanyByName } from './companies.mjs';
+import { requiredClauses } from '../shared/sectors.mjs';
 
 const GOLD = 0xB08D57;
 export const CONTRACT_COMMAND = {
@@ -71,8 +73,8 @@ const eph = (content, extra = {}) => ({ type: 4, data: { content, flags: 64, all
 const opt = (i, n) => i.data.options?.find(o => o.name === n)?.value;
 const userOf = i => i.member?.user || i.user;
 const nameOf = (u, member) => member?.nick || u?.global_name || u?.username || 'Inconnu';
-const filename = c => `${c.ref}.pdf`;
-const signButtons = id => [{ type: 1, components: [
+export const filename = c => `${c.ref}.pdf`;
+export const signButtons = id => [{ type: 1, components: [
   { type: 2, style: 3, label: 'Signer le contrat', custom_id: `csign:${id}`, emoji: { name: '✍️' } },
   { type: 2, style: 4, label: 'Refuser', custom_id: `crefuse:${id}` }] }];
 
@@ -119,7 +121,11 @@ async function submitContract(interaction) {
       { components: [{ type: 1, components: [{ type: 2, style: 1, label: 'Corriger le formulaire', custom_id: `cedit:${nonce}` }] }] });
   }
   const { case_number, ...fields } = data;
-  let c = await createContract({ ...fields, clauses: clauses || null, employee_discord_id: employee, employer_discord_id: userOf(interaction).id,
+  // Entreprise enregistrée au cabinet : secteur d'activité et clauses obligatoires appliqués d'office
+  const co = await findCompanyByName(fields.company);
+  if (co) Object.assign(fields, { company: co.name, company_id: co.id, sector: co.sector, activity: co.activity || null, company_address: fields.company_address || co.address || null,
+    required_clauses: requiredClauses(co.sector, fields.employee, fields.start_date) });
+  let c = await createContract({ ...fields, source: 'discord', clauses: clauses || null, employee_discord_id: employee, employer_discord_id: userOf(interaction).id,
     employer_name: who.site?.rp_name || nameOf(userOf(interaction), interaction.member), requested_by_user_id: who.site?.id ?? null });
   if (found.kase) c = await attachToCase(c, found.kase, who.site?.id ?? null);
   return sendForSignature(c, found.kase);
@@ -170,6 +176,11 @@ export async function contractButton(interaction) {
 
 async function finalize(v, name) {
   const done = text => ({ type: 7, data: { content: text, components: [] } });
+  await sendFinal(v, name);
+  return done(`✅ **${v.ref}** validé par ${name} le ${dateFr(now())}. La version définitive a été envoyée aux deux parties.`);
+}
+// Version définitive envoyée aux deux parties (message privé Discord)
+export async function sendFinal(v, name) {
   {
     const pdf = await contractPdf(v);
     const final = text => ({ embeds: [{ color: 0x8FA67A, title: `Contrat validé — ${v.ref}`, description: text, footer: { text: 'BullHead Law Firm - Avocat & Conseil · Version définitive signée' } }] });
@@ -177,7 +188,6 @@ async function finalize(v, name) {
       dmFile(v.employer_discord_id, final(`Le contrat de **${v.employee.first_name} ${v.employee.last_name}** est signé par les deux parties et validé par ${name}. Voici la version définitive.`), filename(v), pdf),
       dmFile(v.employee_discord_id, final(`Votre contrat avec **${v.company}** est signé et validé par ${name}. Voici la version définitive, à conserver.`), filename(v), pdf)
     ]);
-    return done(`✅ **${v.ref}** validé par ${name} le ${dateFr(now())}. La version définitive a été envoyée aux deux parties.`);
   }
 }
 
@@ -205,10 +215,14 @@ async function partyButton(interaction, action, c, u, done) {
 
 async function toCabinet(s) {
   const done = text => ({ type: 7, data: { content: text, components: [] } });
+  await askCabinet(s);
+  return done(`✍️ Signé le ${dateFr(now())}. Les deux parties ont signé : un avocat du cabinet valide maintenant le contrat, puis vous recevrez la version définitive.`);
+}
+// Les deux parties ont signé : le contrat part en validation dans le salon des nouvelles demandes
+export async function askCabinet(s) {
   {
     const pdf = await contractPdf(s);
     await channelFile('requests', { embeds: [{ color: GOLD, title: `Contrat à valider — ${s.ref}`, description: `Signé par l’entreprise (${s.employer_name}) et par le salarié (${s.employee.first_name} ${s.employee.last_name}). Relisez le contrat joint, puis validez-le pour le cabinet.` }],
       components: [{ type: 1, components: [{ type: 2, style: 1, label: 'Valider pour le cabinet', custom_id: `cvalid:${s.id}`, emoji: { name: '⚖️' } }] }] }, filename(s), pdf);
-    return done(`✍️ Signé le ${dateFr(now())}. Les deux parties ont signé : un avocat du cabinet valide maintenant le contrat, puis vous recevrez la version définitive.`);
   }
 }

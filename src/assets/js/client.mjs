@@ -1,6 +1,7 @@
 // Espace client (citoyen)
 import { api, $, $$, esc, toast, tabs, requireRole, avatar, roleName, statusPill, domainName, fmtDate, fmtDay, withLoading, confirmModal, dropzone, uploadFiles, dashShell, discordBadge, kpiCard, firstName, fmtShort, ICONS , loadServices, groupServices } from './app.mjs';
 import { DOMAINS, DOMAIN_BY_SLUG, OTHER_SERVICE, fmtPrice } from './domains.mjs';
+import { contractsPanel } from './contrats.mjs';
 
 const app = $('#app');
 let preDomain = null;
@@ -19,6 +20,7 @@ function render() {
       { key: 'dossiers', icon: 'folder', label: 'Mes dossiers' },
       { key: 'nouvelle', icon: 'plusCircle', label: 'Nouvelle demande' },
       { key: 'rendez-vous', icon: 'calendar', label: 'Mes rendez-vous' },
+      { key: 'contrats', icon: 'pen', label: 'Contrats' },
       { key: 'profil', icon: 'user', label: 'Mon profil' },
       { sep: true },
       { href: '/contact.html', icon: 'mail', label: 'Nous contacter' },
@@ -48,6 +50,7 @@ const caseTable = list => `<div class="table-wrap"><table class="data stack"><th
 document.addEventListener('click', e => { const tr = e.target.closest('tr[data-href]'); if (tr && !e.target.closest('a,button')) location.href = tr.dataset.href; });
 
 const loaders = {
+  contrats: () => contractsPanel(panel('contrats')),
   async tableau() {
     const p = panel('tableau');
     p.innerHTML = '<span class="loader">Chargement</span>';

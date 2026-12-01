@@ -1,0 +1,201 @@
+// Contrats de travail rédigés depuis le site (espace client) et registre des entreprises (administration).
+import crypto from 'node:crypto';
+import { route } from '../router.mjs';
+import { json, readJson, str, int, fail } from '../http.mjs';
+import { all, insert, update, remove, now } from '../store.mjs';
+import { CONTRACT_TYPES, contractStatus, contractPdf, createContract, getContract, listContracts, signContract, refuseContract, parseBirth, dateFr,
+  findCaseForContract, attachToCase, caseNote, contractSummary } from '../contracts.mjs';
+import { listCompanies, getCompany, companiesOf, canDraftOnSite, cleanCompany } from '../companies.mjs';
+import { SECTOR_BY_KEY, requiredClauses, sectorLabel } from '../../shared/sectors.mjs';
+import { askCabinet, sendFinal, signButtons, filename } from '../contract-bot.mjs';
+import { dmFile, channelFile } from '../discord.mjs';
+import { displayName } from '../services.mjs';
+
+const GOLD = 0xB08D57;
+const SITE_URL = () => (process.env.SITE_URL || '').replace(/\/$/, '');
+const pdfResponse = async c => new Response(await contractPdf(c), { headers: { 'content-type': 'application/pdf', 'content-disposition': `inline; filename="${c.ref}.pdf"`, 'cache-control': 'private, no-store', 'x-content-type-options': 'nosniff' } });
+const signLink = c => `${SITE_URL()}/signer-contrat.html?t=${c.sign_token}`;
+
+// ── Registre des entreprises (responsable juridique et direction)
+route('GET', '/api/admin/companies', async () => {
+  const [companies, users, contracts] = await Promise.all([listCompanies(), all('users'), listContracts()]);
+  const U = new Map(users.map(u => [u.id, u]));
+  return json({
+    companies: companies.map(c => ({ ...c, sector_label: sectorLabel(c.sector), contracts: contracts.filter(k => k.company_id === c.id).length,
+      reps: c.rep_ids.map(id => U.get(id)).filter(Boolean).map(u => ({ id: u.id, name: displayName(u), documents_access: !!u.documents_access })) })),
+    users: users.filter(u => !u.disabled).map(u => ({ id: u.id, name: displayName(u), username: u.username, documents_access: !!u.documents_access }))
+      .sort((a, b) => a.name.localeCompare(b.name, 'fr'))
+  });
+}, { auth: 2 });
+
+route('POST', '/api/admin/companies', async ({ req }) => {
+  const data = cleanCompany(await readJson(req, 20000), await listCompanies());
+  const row = await insert('companies', { ...data, created_at: now(), updated_at: now() });
+  return json({ company: row }, 201);
+}, { auth: 2 });
+
+route('PUT', '/api/admin/companies/:id', async ({ req, params }) => {
+  const id = int(params.id, 'id');
+  if (!await getCompany(id)) fail(404, 'Entreprise introuvable.');
+  const data = cleanCompany(await readJson(req, 20000), (await listCompanies()).filter(c => c.id !== id));
+  await update('companies', id, { ...data, updated_at: now() });
+  return json({ ok: true });
+}, { auth: 2 });
+
+route('DELETE', '/api/admin/companies/:id', async ({ params }) => {
+  const id = int(params.id, 'id');
+  if (!await getCompany(id)) fail(404, 'Entreprise introuvable.');
+  await remove('companies', id); // les contrats déjà rédigés gardent le nom et le secteur de l'entreprise
+  return json({ ok: true });
+}, { auth: 2 });
+
+// ── Validation par un avocat depuis le site (même effet que le bouton Discord)
+route('POST', '/api/admin/contracts/:id/validate', async ({ params, user }) => {
+  const c = await getContract(int(params.id, 'id'));
+  if (!c) fail(404, 'Contrat introuvable.');
+  if (c.status !== 'validation') fail(400, `Ce contrat est « ${contractStatus[c.status]} ».`);
+  const lawyer = (await all('lawyers')).find(l => l.user_id === user.id);
+  const name = `Maître ${(lawyer?.display_name || displayName(user)).replace(/^(Me|Maître)\s+/i, '')}`;
+  const v = await signContract(c, 'cabinet', { name, discord_id: user.discord_id });
+  await caseNote(v, `validé par ${name}, version définitive disponible`);
+  await sendFinal(v, name);
+  return json({ ok: true, status: v.status });
+}, { auth: 1 });
+
+// ── Espace client : ce dont le générateur a besoin
+route('GET', '/api/contracts/context', async ({ user }) => {
+  const companies = canDraftOnSite(user) ? await companiesOf(user) : [];
+  const cases = (await all('cases')).filter(k => k.client_id === user.id && k.client_kind === 'entreprise' && !['cloture', 'refuse'].includes(k.status))
+    .map(k => ({ number: k.number, company: k.company, title: k.title }));
+  return json({ access: canDraftOnSite(user), companies: companies.map(c => ({ id: c.id, name: c.name, sector: c.sector, activity: c.activity, address: c.address })), cases });
+}, { auth: 'user' });
+
+// Lit et contrôle le formulaire → données du contrat (le secteur vient du registre, jamais du formulaire)
+async function readForm(req, user) {
+  if (!canDraftOnSite(user)) fail(403, 'La rédaction de contrats est réservée aux entreprises abonnées au service documentaire du cabinet.');
+  const b = await readJson(req, 60000);
+  const co = (await companiesOf(user)).find(c => c.id === Number(b.company_id));
+  if (!co) fail(403, 'Choisissez une entreprise dont vous êtes représentant auprès du cabinet.');
+  const type = String(b.type || '').toUpperCase();
+  if (!CONTRACT_TYPES[type]) fail(400, 'Type de contrat : CDI, CDD ou CTT.');
+  const e = b.employee || {};
+  const employee = { last_name: str(e.last_name, 'Nom du salarié', { max: 60 }), first_name: str(e.first_name, 'Prénom du salarié', { max: 60 }),
+    birth_date: parseBirth(e.birth_date) || fail(400, 'Date de naissance du salarié invalide.'), birth_place: str(e.birth_place, 'Lieu de naissance', { max: 80 }) };
+  const start_date = parseBirth(b.start_date) || fail(400, 'Date de prise de fonction invalide.');
+  const duration = str(b.duration, 'Durée', { optional: type === 'CDI', max: 60 });
+  const salary = Number(b.salary);
+  if (!Number.isFinite(salary) || salary <= 0 || salary > 10_000_000) fail(400, 'Salaire : un montant en $ supérieur à 0.');
+  const num = (x, d, min, max) => { const n = parseInt(x, 10); return Number.isFinite(n) ? Math.min(max, Math.max(min, n)) : d; };
+  const discord = String(e.discord_id || '').trim();
+  if (discord && !/^\d{15,22}$/.test(discord)) fail(400, 'Identifiant Discord du salarié : 15 à 22 chiffres (clic droit sur son profil, « Copier l’identifiant »).');
+  if (discord && discord === user.discord_id) fail(400, 'Le salarié doit être une autre personne que vous.');
+  const clause_list = (Array.isArray(b.clauses) ? b.clauses : []).slice(0, 15).map(k => ({ title: str(k.title, 'Titre de clause', { max: 80 }), text: str(k.text, 'Clause', { max: 900 }) }));
+  return { co, case_number: String(b.case_number || '').trim() || null, data: {
+    type, company: co.name, company_id: co.id, sector: co.sector, activity: co.activity || null, company_address: co.address || null,
+    employer_title: str(b.employer_title, 'Votre fonction', { optional: true, max: 60 }) || 'Employeur',
+    employer_name: user.rp_name || displayName(user), employer_user_id: user.id, employer_discord_id: user.discord_id || null,
+    position: str(b.position, 'Poste', { max: 80 }), missions: (Array.isArray(b.missions) ? b.missions : []).map(m => String(m).trim().slice(0, 160)).filter(Boolean).slice(0, 12),
+    salary: Math.round(salary), salary_period: b.salary_period === 'semaine' ? 'semaine' : 'mois', workplace: str(b.workplace, 'Lieu de travail', { optional: true, max: 120 }),
+    start_date, duration, trial_days: num(b.trial_days, 30, 0, 365), hours: num(b.hours, 40, 1, 80), employee, employee_discord_id: discord || null,
+    required_clauses: requiredClauses(co.sector, employee, start_date), clause_list, clauses: str(b.extra_clauses, 'Clause libre', { optional: true, max: 1500 }) || null,
+    source: 'site'
+  } };
+}
+
+// Aperçu PDF avant envoi (rien n'est enregistré)
+route('POST', '/api/contracts/preview', async ({ req, user }) => {
+  const { data } = await readForm(req, user);
+  return pdfResponse({ ...data, ref: 'APERÇU', created_at: now(), signatures: {} });
+}, { auth: 'user' });
+
+// Création : l'employeur signe tout de suite, le salarié reçoit un lien (et un message privé si son Discord est connu)
+route('POST', '/api/contracts', async ({ req, user }) => {
+  const { co, case_number, data } = await readForm(req, user);
+  const found = await findCaseForContract({ number: case_number, company: co.name, siteUserId: user.id, staff: user.role >= 1 });
+  if (found.err) fail(400, found.err);
+  let c = await createContract({ ...data, sign_token: crypto.randomBytes(18).toString('base64url') });
+  if (found.kase) c = await attachToCase(c, found.kase, user.id);
+  c = await signContract(c, 'employer', { name: data.employer_name, discord_id: user.discord_id || null });
+  await caseNote(c, `rédigé sur le site et signé par ${data.employer_name} (entreprise)`);
+  const pdf = await contractPdf(c), emp = `${c.employee.first_name} ${c.employee.last_name}`;
+  const [dm] = await Promise.all([
+    c.employee_discord_id ? dmFile(c.employee_discord_id, { embeds: [{ color: GOLD, title: `${CONTRACT_TYPES[c.type]} — ${c.ref}`,
+      description: `**${c.company}** vous propose un contrat de travail : vous signez **en tant que salarié**.\n\n**Poste :** ${c.position}\n**Prise de fonction :** ${dateFr(c.start_date)}\n\nLisez le contrat joint, puis signez-le avec le bouton ci-dessous ou sur le site : ${signLink(c)}`,
+      footer: { text: 'BullHead Law Firm - Avocat & Conseil · Signature électronique' } }], components: signButtons(c.id) }, filename(c), pdf) : null,
+    channelFile('requests', { embeds: [{ color: GOLD, title: `Contrat rédigé sur le site — ${c.ref}`,
+      description: `${CONTRACT_TYPES[c.type]}\n**Entreprise :** ${c.company} · ${sectorLabel(c.sector, c.activity)}\n**Employeur :** ${c.employer_name} (signé)\n**Salarié :** ${emp} · ${c.position}\nEn attente de la signature du salarié.` }] }, filename(c), pdf)
+  ]);
+  return json({ contract: contractSummary(c), sign_link: signLink(c), dm: dm ? !!dm.ok : null, case_number: found.kase?.number || null }, 201);
+}, { auth: 'user' });
+
+// Mes contrats : comme représentant d'entreprise ou comme salarié
+route('GET', '/api/contracts/mine', async ({ user }) => {
+  const mine = new Set((await companiesOf({ ...user, role: 0 })).map(c => c.id));
+  const list = (await listContracts()).filter(c => c.employer_user_id === user.id || mine.has(c.company_id) || c.employee_user_id === user.id
+    || (user.discord_id && (c.employee_discord_id === user.discord_id || c.employer_discord_id === user.discord_id)));
+  return json({ contracts: list.map(c => {
+    const asEmployer = c.employer_user_id === user.id || mine.has(c.company_id) || (user.discord_id && c.employer_discord_id === user.discord_id);
+    return { ...contractSummary(c), role: asEmployer ? 'employeur' : 'salarie', start_date: c.start_date,
+      sign_link: asEmployer && c.status === 'signature' && !c.signatures?.employee && c.sign_token ? signLink(c) : null };
+  }) });
+}, { auth: 'user' });
+
+async function mayRead(c, user) {
+  if (user.role >= 1) return true;
+  if (c.employer_user_id === user.id || c.employee_user_id === user.id) return true;
+  if (user.discord_id && (c.employee_discord_id === user.discord_id || c.employer_discord_id === user.discord_id)) return true;
+  return (await companiesOf({ ...user, role: 0 })).some(k => k.id === c.company_id);
+}
+route('GET', '/api/contracts/:id/pdf', async ({ params, user }) => {
+  const c = await getContract(int(params.id, 'id'));
+  if (!c || !await mayRead(c, user)) fail(404, 'Contrat introuvable.');
+  return pdfResponse(c);
+}, { auth: 'user' });
+
+// ── Signature du salarié par lien
+async function byToken(token) {
+  const t = String(token || '');
+  if (t.length < 16) fail(404, 'Lien de signature invalide.');
+  const c = (await listContracts()).find(k => k.sign_token && k.sign_token === t);
+  if (!c) fail(404, 'Lien de signature invalide ou expiré.');
+  return c;
+}
+function signerCheck(c, user) {
+  if (c.employer_user_id === user.id) fail(403, 'Vous avez rédigé ce contrat pour l’entreprise : seul le salarié peut le signer avec ce lien.');
+  if (c.employee_discord_id && c.employee_discord_id !== user.discord_id) fail(403, 'Ce contrat est destiné à un autre compte Discord. Connectez-vous avec le compte du salarié.');
+  if (c.employee_user_id && c.employee_user_id !== user.id) fail(403, 'Ce contrat a déjà été signé avec un autre compte.');
+}
+route('GET', '/api/contracts/sign/:token', async ({ params, user }) => {
+  const c = await byToken(params.token);
+  signerCheck(c, user);
+  return json({ contract: { ...contractSummary(c), start_date: c.start_date, salary: c.salary, salary_period: c.salary_period, hours: c.hours,
+    employer_name: c.employer_name, employee: c.employee, refused_by: c.refused_by || null, signed: !!c.signatures?.employee } });
+}, { auth: 'user' });
+route('GET', '/api/contracts/sign/:token/pdf', async ({ params, user }) => {
+  const c = await byToken(params.token);
+  signerCheck(c, user);
+  return pdfResponse(c);
+}, { auth: 'user' });
+route('POST', '/api/contracts/sign/:token', async ({ req, params, user }) => {
+  const c = await byToken(params.token);
+  signerCheck(c, user);
+  const { action } = await readJson(req, 2000);
+  if (c.status === 'refuse') fail(400, `Ce contrat a été refusé par ${c.refused_by}.`);
+  if (c.signatures?.employee) fail(400, `Vous avez déjà signé ce contrat le ${dateFr(c.signatures.employee.at)}.`);
+  const name = `${c.employee.first_name} ${c.employee.last_name}`;
+  await update('contracts', c.id, { employee_user_id: user.id, employee_discord_id: c.employee_discord_id || user.discord_id || null });
+  const bound = { ...c, employee_user_id: user.id, employee_discord_id: c.employee_discord_id || user.discord_id || null };
+  const tell = text => bound.employer_discord_id && dmFile(bound.employer_discord_id, { embeds: [{ color: GOLD, title: `Contrat ${c.ref}`, description: text }] });
+  if (action === 'refuse') {
+    await refuseContract(bound, { name });
+    await caseNote(bound, `refusé par ${name}`);
+    await tell(`❌ ${name} a refusé le contrat **${c.ref}** (${c.position}). Il n’est pas valable.`);
+    return json({ ok: true, status: 'refuse' });
+  }
+  if (action !== 'sign') fail(400, 'Action inconnue.');
+  const s = await signContract(bound, 'employee', { name, discord_id: bound.employee_discord_id });
+  await caseNote(s, `signé par ${name} (salarié) sur le site`);
+  if (s.status === 'validation') await askCabinet(s);
+  await tell(`✍️ ${name} a signé le contrat **${c.ref}**. Un avocat du cabinet le valide maintenant.`);
+  return json({ ok: true, status: s.status });
+}, { auth: 'user' });

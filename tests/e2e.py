@@ -726,6 +726,124 @@ with sync_playwright() as p:
         check('Suppression d’un RDV déjà annulé', st == 200 and all(x['id'] != past[0]['id'] for x in api(r, '/lawyer/appointments?all=1')[1]['appointments']))
     j_ctx.close()
 
+    print('\n[10f] Entreprises (secteur d’activité) et contrats rédigés sur le site')
+    import subprocess, tempfile
+    def pdf_text(page, path):
+        resp = page.request.get(BASE + '/api' + path)
+        if resp.status != 200 or resp.body()[:5] != b'%PDF-': return ''
+        with tempfile.NamedTemporaryFile(suffix='.pdf') as tf:
+            tf.write(resp.body()); tf.flush()
+            return subprocess.run(['pdftotext', '-layout', tf.name, '-'], capture_output=True, text=True).stdout
+    flat = lambda t: ' '.join(t.split())
+    st, cx = api(c, '/contracts/context')
+    check('Client abonné sans entreprise : accès oui, aucune entreprise', st == 200 and cx['access'] is True and cx['companies'] == [], cx)
+    st, _ = api(c, '/admin/companies')
+    check('Registre des entreprises réservé à l’administration', st == 403)
+    PDM = {'name': 'Premium Deluxe Motorsport', 'sector': 'automobile', 'activity': 'Vente de véhicules neufs et d’occasion', 'address': 'Portola Drive, Rockford Hills', 'rep_ids': [cid]}
+    st, co = api(r, '/admin/companies', 'POST', PDM)
+    check('Admin : entreprise PDM créée, secteur Automobile', st == 201 and co['company']['sector'] == 'automobile', (st, co))
+    pdm_id = co['company']['id']
+    check('Doublon de nom refusé (casse et accents ignorés)', api(r, '/admin/companies', 'POST', {**PDM, 'name': 'premium deluxe MOTORSPORT'})[0] == 409)
+    check('Secteur inconnu refusé', api(r, '/admin/companies', 'POST', {**PDM, 'name': 'X Corp', 'sector': 'pirate'})[0] == 400)
+    check('« Autre activité » sans précision refusée', api(r, '/admin/companies', 'POST', {**PDM, 'name': 'X Corp', 'sector': 'autre', 'activity': ''})[0] == 400)
+    st, bar = api(r, '/admin/companies', 'POST', {'name': 'Bahama Mamas', 'sector': 'restauration', 'activity': 'Bar et boîte de nuit', 'address': 'Del Perro', 'rep_ids': [cid]})
+    bar_id = bar['company']['id']
+    st, lst = api(r, '/admin/companies')
+    pdm_row = [x for x in lst['companies'] if x['id'] == pdm_id][0]
+    check('Liste : secteur, activité et représentant affichés', pdm_row['sector_label'] == 'Automobile' and pdm_row['reps'][0]['id'] == cid, pdm_row)
+    st, cx = api(c, '/contracts/context')
+    check('Le représentant voit ses 2 entreprises dans le générateur', sorted(x['name'] for x in cx['companies']) == ['Bahama Mamas', 'Premium Deluxe Motorsport'], cx)
+    l_ctx, l = login(browser, 'citoyen2')
+    j2_ctx, j2 = login(browser, 'citoyen3')
+    check('Client sans abonnement : générateur fermé', api(j2, '/contracts/context')[1]['access'] is False, api(j2, '/me'))
+    start = (date.today() + timedelta(days=2)).isoformat()
+    base = {'company_id': pdm_id, 'type': 'CDI', 'employer_title': 'Gérant', 'position': 'Commercial automobile',
+            'employee': {'last_name': 'Reyes', 'first_name': 'Lucia', 'birth_date': '1998-04-12', 'birth_place': 'Los Santos', 'discord_id': CIT2},
+            'missions': ['Accueillir et conseiller les clients en concession', 'Présenter les véhicules et organiser les essais'], 'salary': 2500, 'salary_period': 'semaine',
+            'hours': 35, 'trial_days': 14, 'start_date': start, 'workplace': 'Concession PDM',
+            'clauses': [{'title': 'Essais de véhicules', 'text': 'Avant tout essai, le Salarié vérifie le permis de conduire du client.'}], 'extra_clauses': 'Prime de 300 $ par véhicule vendu.'}
+    check('Non abonné, non représentant : rédaction refusée', api(j2, '/contracts', 'POST', base)[0] == 403)
+    api(r, f"/admin/users/{api(j2, '/me')[1]['user']['id']}", 'PATCH', {'documents_access': True})
+    check('Abonné mais pas représentant de PDM : rédaction refusée', api(j2, '/contracts', 'POST', base)[0] == 403)
+    api(r, f"/admin/users/{api(j2, '/me')[1]['user']['id']}", 'PATCH', {'documents_access': False})
+    check('Sans durée, un CDD est refusé', api(c, '/contracts', 'POST', {**base, 'type': 'CDD'})[0] == 400)
+    prev = c.request.post(BASE + '/api/contracts/preview', headers={**H, 'content-type': 'application/json'}, data=json.dumps(base))
+    check('Aperçu PDF avant envoi (rien n’est enregistré)', prev.status == 200 and prev.body()[:5] == b'%PDF-' and not api(c, '/contracts/mine')[1]['contracts'][0:0], prev.status)
+    n_before = len(api(r, '/admin/contracts')[1]['contracts'])
+    check('… aucun contrat créé par l’aperçu', len(api(r, '/admin/contracts')[1]['contracts']) == n_before)
+    mock('/mock/messages', 'DELETE')
+    st, k1 = api(c, '/contracts', 'POST', {**base, 'sector': 'casino'})
+    check('Contrat créé et signé par l’employeur, lien de signature fourni', st == 201 and k1['contract']['signatures'].get('employer') and '/signer-contrat.html?t=' in k1['sign_link'], (st, k1))
+    check('Le secteur vient du registre, pas du formulaire', k1['contract']['sector'] == 'automobile' and k1['contract']['source'] == 'site', k1['contract'])
+    dm = [x for x in messages(f'dm-{CIT2}')]
+    check('Salarié prévenu en message privé : PDF + bouton « Signer » + lien', len(dm) == 1 and dm[0]['file']['pdf'] and dm[0]['components'][0]['components'][0]['custom_id'].startswith('csign:') and 'signer-contrat.html' in json.dumps(dm[0]), dm)
+    check('Cabinet prévenu : « Contrat rédigé sur le site »', any('rédigé sur le site' in json.dumps(x, ensure_ascii=False) for x in messages(CH['requests'])))
+    t1 = flat(pdf_text(c, f"/contracts/{k1['contract']['id']}/pdf"))
+    check('PDF : secteur « Automobile » et activité dans l’article 1', 'secteur « Automobile » : Vente de véhicules neufs' in t1 and 'exclusivement dans le cadre de cette activité' in t1, t1[:600])
+    check('PDF : clause choisie et clause libre', 'Essais de véhicules : Avant tout essai' in t1 and 'Prime de 300 $' in t1, t1[-1500:])
+    check('PDF : pas de clause alcool pour une concession', '430-3' not in t1)
+    tok1 = k1['sign_link'].split('t=')[1]
+    check('L’employeur ne peut pas signer à la place du salarié', api(c, f'/contracts/sign/{tok1}')[0] == 403)
+    check('Un autre compte Discord ne peut pas ouvrir le lien', api(j2, f'/contracts/sign/{tok1}')[0] == 403)
+    check('Lien invalide refusé', api(l, '/contracts/sign/nimportequoi12345678')[0] == 404)
+    l.goto(BASE + f'/signer-contrat.html?t={tok1}'); l.wait_for_selector('#sf')
+    l.screenshot(path=f'{SHOTS}/25-signature-salarie.png', full_page=True)
+    mock('/mock/messages', 'DELETE')
+    l.check('#sf-ok'); l.click('#sf button[type=submit]'); l.wait_for_selector('.cf-note'); l.wait_for_timeout(300)
+    st, kk = api(r, '/admin/contracts')
+    k1row = [x for x in kk['contracts'] if x['ref'] == k1['contract']['ref']][0]
+    check('Le salarié signe sur le site : contrat « à valider »', k1row['status'] == 'validation' and k1row['signatures'].get('employee'), k1row)
+    check('… le cabinet reçoit le bouton « Valider »', any('cvalid:' in json.dumps(x) for x in messages(CH['requests'])))
+    check('… l’employeur est prévenu', any('a signé le contrat' in json.dumps(x, ensure_ascii=False) for x in messages(f'dm-{CIT}')))
+    check('Double signature impossible', api(l, f'/contracts/sign/{tok1}', 'POST', {'action': 'sign'})[0] == 400)
+    mine = api(l, '/contracts/mine')[1]['contracts']
+    check('« Mes contrats » du salarié : le contrat, rôle salarié', any(x['ref'] == k1['contract']['ref'] and x['role'] == 'salarie' for x in mine), mine)
+    check('Validation par le site refusée à un client', api(c, f"/admin/contracts/{k1row['id']}/validate", 'POST')[0] == 403)
+    mock('/mock/messages', 'DELETE')
+    st, _ = api(a1, f"/admin/contracts/{k1row['id']}/validate", 'POST')
+    check('Un avocat valide depuis le site : version définitive aux deux parties', st == 200 and len([x for x in messages() if x['channel'] in (f'dm-{CIT}', f'dm-{CIT2}') and x.get('file', {}).get('pdf')]) == 2, st)
+    check('Validation en double refusée', api(a1, f"/admin/contracts/{k1row['id']}/validate", 'POST')[0] == 400)
+    # Bar : salarié de moins de 21 ans, sans Discord
+    young = (date.today() - timedelta(days=365 * 19 + 30)).isoformat()
+    st, k2 = api(c, '/contracts', 'POST', {**base, 'company_id': bar_id, 'position': 'Serveur', 'missions': ['Prendre les commandes et servir'], 'clauses': [],
+                                          'employee': {'last_name': 'Morel', 'first_name': 'Jade', 'birth_date': young, 'birth_place': 'Sandy Shores', 'discord_id': ''}})
+    check('Bar : contrat créé sans identifiant Discord (lien seul)', st == 201 and k2['dm'] is None, (st, k2))
+    t2 = flat(pdf_text(c, f"/contracts/{k2['contract']['id']}/pdf"))
+    check('Bar : clause légale alcool ajoutée d’office (CP 430-3 et 430-4)', 'OBLIGATIONS LIÉES À L’ACTIVITÉ' in t2 and 'art. 430-3 et 430-4' in t2 and 'moins de 27 ans' in t2, t2[:300])
+    check('Bar : salarié de 19 ans → interdit de servir de l’alcool (clause ajoutée)', 'Âgé de 19 ans' in t2, t2)
+    tok2 = k2['sign_link'].split('t=')[1]
+    st, info = api(j2, f'/contracts/sign/{tok2}')
+    check('Lien sans Discord : ouvert par le salarié connecté', st == 200 and info['contract']['employee']['first_name'] == 'Jade', info)
+    check('Le salarié refuse : contrat refusé', api(j2, f'/contracts/sign/{tok2}', 'POST', {'action': 'refuse'})[1]['status'] == 'refuse')
+    check('… et le lien ne peut plus servir à un autre compte', api(l, f'/contracts/sign/{tok2}')[0] == 403)
+    # /contrat sur Discord : l'entreprise du registre applique son secteur
+    mock('/mock/messages', 'DELETE')
+    resp = interaction({'type': 2, 'data': {'name': 'contrat', 'options': copts}, 'member': member(CIT, [])})
+    txt = fill(full, {'Entreprise': 'bahama mamas', 'Date de naissance': '01/01/1990'})
+    interaction({'type': 5, 'data': {'custom_id': resp['data']['custom_id'], 'components': fields({'formulaire': txt, 'clauses': ''})}, 'member': member(CIT, [])})
+    kd = api(r, '/admin/contracts')[1]['contracts'][0]
+    check('/contrat Discord : entreprise reconnue dans le registre, secteur appliqué', kd['company'] == 'Bahama Mamas' and kd['sector_label'] == 'Restauration et bars (Bar et boîte de nuit)' and kd['source'] == 'discord', kd)
+    check('… avec la clause légale alcool', '430-3' in pdf_text(r, f"/admin/contracts/{kd['id']}/pdf"))
+    # Interface : générateur et onglet Entreprises
+    c.goto(BASE + '/espace-client.html#contrats'); c.wait_for_selector('#ct-new'); c.click('#ct-new'); c.wait_for_selector('#cf')
+    c.select_option('#cf-co', str(bar_id)); c.wait_for_timeout(200)
+    check('Générateur : postes du secteur proposés', 'Barman' in c.inner_text('#cf-pp') and c.input_value('#cf-p') == 'Serveur')
+    check('Générateur : clause alcool affichée comme imposée', '430-3' in c.inner_text('#cf-req'))
+    c.fill('#cf-ln', 'Morel'); c.fill('#cf-fn', 'Jade'); c.fill('#cf-bd', young); c.fill('#cf-bp', 'Sandy Shores'); c.dispatch_event('#cf-bd', 'change')
+    check('Générateur : alerte « moins de 21 ans »', c.is_visible('#cf-age') and '21 ans' in c.inner_text('#cf-age'))
+    c.select_option('#cf-co', str(pdm_id)); c.wait_for_timeout(200)
+    c.fill('#cf-sa', '2500'); c.check('[data-cl="essais"]')
+    c.screenshot(path=f'{SHOTS}/24-generateur-contrat.png', full_page=True)
+    c.check('#cf-ok'); c.click('#cf button[type=submit]'); c.wait_for_selector('.cf-done')
+    check('Générateur : contrat envoyé, lien de signature à copier', 'signer-contrat.html?t=' in c.input_value('.cf-link input'))
+    c.screenshot(path=f'{SHOTS}/26-contrat-envoye.png', full_page=True)
+    r.goto(BASE + '/administration.html#entreprises'); r.wait_for_selector('#co-new')
+    r.screenshot(path=f'{SHOTS}/27-admin-entreprises.png', full_page=True)
+    r.click('[data-co-edit]'); r.wait_for_selector('#co-s')
+    r.screenshot(path=f'{SHOTS}/28-admin-entreprise-fiche.png')
+    r.keyboard.press('Escape')
+    l_ctx.close(); j2_ctx.close()
+
     print('\n[11] Mobile')
     m_ctx, m = login(browser, 'citoyen', mobile=True)
     for name, url, sel in [('12-mobile-accueil', '/', '.lawyer-card'), ('13-mobile-espace-client', '/espace-client.html#dossiers', '[data-panel=dossiers] table.data'),

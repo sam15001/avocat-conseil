@@ -66,6 +66,7 @@ export function publicUser(u) {
     avatar: u.avatar ? `https://cdn.discordapp.com/avatars/${u.discord_id}/${u.avatar}.png?size=128` : null,
     role: u.role,
     is_lawyer: !!u.is_lawyer,
+    documents_access: !!u.documents_access,
     rp_name: u.rp_name,
     phone: u.phone,
     referent: u.referent_lawyer_id ? { id: u.referent_lawyer_id, name: u.referent_name, active: !!u.referent_active } : null,
