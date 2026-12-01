@@ -52,7 +52,7 @@ route('POST', '/api/payments', async ({ req, user }) => {
     const ext = pr.mime.split('/')[1].replace('jpeg', 'jpg'), file = `preuve-${row.id}.${ext}`;
     const sent = await sendFile(ch, { embeds: [{ color: GOLD, title: `Paiement à valider — ${money(amount)}`,
       description: `**Client :** ${row.user_name}${user.discord_id ? ` (<@${user.discord_id}>)` : ''}${company ? `\n**Entreprise :** ${company}` : ''}\n**Formule :** ${itemsLabel(row)} · ${PERIODS[period].label}\n**Moyen :** ${METHODS[method]}${reference ? ` · réf. ${reference}` : ''}\n\nVérifiez la preuve ci-dessous, puis validez ou refusez en indiquant le motif.`,
-      image: { url: `attachment://${file}` }, footer: { text: 'BullHead Law Firm - Avocat & Conseil · Service documentaire' } }],
+      image: { url: `attachment://${file}` }, footer: { text: 'Dominion Law Firm - Avocat & Conseil · Service documentaire' } }],
       components: [{ type: 1, components: [{ type: 2, style: 3, label: 'Valider le paiement', custom_id: `payok:${row.id}` }, { type: 2, style: 4, label: 'Refuser', custom_id: `payno:${row.id}` }] }] },
       file, Buffer.from(pr.data, 'base64'), pr.mime).catch(() => null);
     if (sent?.ok && sent.data?.id) await update('payments', row.id, { discord_message: sent.data.id });

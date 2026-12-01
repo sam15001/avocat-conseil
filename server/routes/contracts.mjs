@@ -123,7 +123,7 @@ route('POST', '/api/contracts', async ({ req, user }) => {
   const [dm] = await Promise.all([
     c.employee_discord_id ? dmFile(c.employee_discord_id, { embeds: [{ color: GOLD, title: `${CONTRACT_TYPES[c.type]} — ${c.ref}`,
       description: `**${c.company}** vous propose un contrat de travail : vous signez **en tant que salarié**.\n\n**Poste :** ${c.position}\n**Prise de fonction :** ${dateFr(c.start_date)}\n\nLisez le contrat joint, puis signez-le avec le bouton ci-dessous ou sur le site : ${signLink(c)}`,
-      footer: { text: 'BullHead Law Firm - Avocat & Conseil · Signature électronique' } }], components: signButtons(c.id) }, filename(c), pdf) : null,
+      footer: { text: 'Dominion Law Firm - Avocat & Conseil · Signature électronique' } }], components: signButtons(c.id) }, filename(c), pdf) : null,
     channelFile('requests', { embeds: [{ color: GOLD, title: `Contrat rédigé sur le site — ${c.ref}`,
       description: `${CONTRACT_TYPES[c.type]}\n**Entreprise :** ${c.company} · ${sectorLabel(c.sector, c.activity)}\n**Employeur :** ${c.employer_name} (signé)\n**Salarié :** ${emp} · ${c.position}\nEn attente de la signature du salarié.` }] }, filename(c), pdf)
   ]);
