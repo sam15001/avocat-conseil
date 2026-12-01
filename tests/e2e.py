@@ -844,6 +844,78 @@ with sync_playwright() as p:
     r.keyboard.press('Escape')
     l_ctx.close(); j2_ctx.close()
 
+    print('\n[10g] Paiement du service de rédaction : preuve, validation par un avocat avec motif')
+    import base64, io
+    from PIL import Image
+    buf = io.BytesIO(); Image.new('RGB', (480, 320), (40, 90, 160)).save(buf, 'PNG'); PNG = base64.b64encode(buf.getvalue()).decode()
+    proof_file = os.path.join(SHOTS, '_preuve.png'); open(proof_file, 'wb').write(buf.getvalue())
+    JADE = '500000000000000008'
+    j3_ctx, j3 = login(browser, 'citoyen3')
+    jid = api(j3, '/me')[1]['user']['id']
+    api(r, f'/admin/companies/{bar_id}', 'PUT', {'name': 'Bahama Mamas', 'sector': 'restauration', 'activity': 'Bar et boîte de nuit', 'address': 'Del Perro', 'rep_ids': [cid, jid]})
+    st, pay = api(j3, '/payments')
+    check('Sans paiement : rédaction fermée, tarifs lus dans le catalogue', st == 200 and pay['rights']['access'] is False and pay['prices']['acces']['mois'] == 99900
+          and pay['prices']['acces']['trimestre'] == 279900 and pay['prices']['CDI']['trimestre'] == 14900 * 3, pay.get('prices'))
+    check('Sans paiement : création de contrat refusée', api(j3, '/contracts', 'POST', {**base, 'company_id': bar_id})[0] == 403)
+    P = {'period': 'mois', 'items': ['acces', 'CDI'], 'method': 'virement', 'reference': 'VIR-001', 'proof': {'mime': 'image/png', 'data': PNG}}
+    check('Accès obligatoire : un module seul est refusé', api(j3, '/payments', 'POST', {**P, 'items': ['CDI']})[0] == 400)
+    check('Sans preuve : refusé', api(j3, '/payments', 'POST', {**P, 'proof': None})[0] == 400)
+    mock('/mock/messages', 'DELETE')
+    st, p1 = api(j3, '/payments', 'POST', {**P, 'amount': 1})
+    check('Paiement déclaré : en attente, montant calculé par le site (99 900 + 14 900 $)', st == 201 and p1['payment']['status'] == 'attente' and p1['payment']['amount'] == 114800, (st, p1))
+    pmsg = [x for x in messages(CH['requests']) if 'Paiement à valider' in json.dumps(x, ensure_ascii=False)]
+    check('Salon du cabinet : preuve jointe et boutons Valider / Refuser', len(pmsg) == 1 and pmsg[0]['file']['filename'].startswith('preuve-') and 'payok:' in json.dumps(pmsg[0]) and 'payno:' in json.dumps(pmsg[0]), pmsg)
+    check('Paiement en attente : toujours pas d’accès', api(j3, '/contracts/context')[1]['access'] is False)
+    p1id = p1['payment']['id']
+    check('Preuve visible par le client', j3.request.get(BASE + f'/api/payments/{p1id}/proof').status == 200)
+    check('Preuve invisible pour un autre client', c.request.get(BASE + f'/api/payments/{p1id}/proof').status == 404)
+    check('Preuve visible par un avocat', a1.request.get(BASE + f'/api/payments/{p1id}/proof').headers.get('content-type') == 'image/png')
+    check('Un client ne peut pas valider un paiement', api(j3, f'/lawyer/payments/{p1id}/decide', 'POST', {'decision': 'valide'})[0] == 403)
+    check('Refus sans motif : impossible', api(a1, f'/lawyer/payments/{p1id}/decide', 'POST', {'decision': 'refuse', 'reason': ''})[0] == 400)
+    # Refus depuis Discord, avec motif
+    resp = interaction({'type': 3, 'data': {'custom_id': f'payno:{p1id}'}, 'member': member(CIT, [])})
+    check('Discord : un client ne peut pas refuser', resp['type'] == 4 and 'avocats' in resp['data']['content'], resp)
+    resp = interaction({'type': 3, 'data': {'custom_id': f'payno:{p1id}'}, 'member': member(AV1, ['400000000000000001'])})
+    check('Discord : « Refuser » ouvre le formulaire du motif', resp['type'] == 9 and resp['data']['custom_id'] == f'paynom:{p1id}', resp)
+    mock('/mock/messages', 'DELETE')
+    resp = interaction({'type': 5, 'data': {'custom_id': f'paynom:{p1id}', 'components': [{'type': 1, 'components': [{'type': 4, 'custom_id': 'motif', 'value': 'La capture ne montre pas le destinataire.'}]}]}, 'member': member(AV1, ['400000000000000001'])})
+    check('Discord : paiement refusé avec motif, boutons retirés', resp['type'] == 7 and resp['data']['components'] == [] and 'Refusé par Harvey Collins' in resp['data']['content'], resp)
+    check('… le client reçoit le motif en message privé', any('destinataire' in json.dumps(x, ensure_ascii=False) and 'refusé' in json.dumps(x, ensure_ascii=False) for x in messages(f'dm-{JADE}')))
+    st, mp = api(j3, '/payments')
+    check('« Mes paiements » : refusé, motif et avocat affichés', mp['payments'][0]['status'] == 'refuse' and 'destinataire' in mp['payments'][0]['reason'] and mp['payments'][0]['decided_by'] == 'Harvey Collins', mp['payments'][0])
+    check('Paiement déjà décidé : nouvelle décision impossible', api(a1, f'/lawyer/payments/{p1id}/decide', 'POST', {'decision': 'valide'})[0] == 400)
+    # Nouvelle déclaration, validée depuis le site
+    mock('/mock/messages', 'DELETE')
+    st, p2 = api(j3, '/payments', 'POST', P)
+    p2id = p2['payment']['id']
+    st, lst = api(a1, '/lawyer/payments')
+    check('Espace avocat : paiement en attente listé en premier', lst['payments'][0]['id'] == p2id and lst['payments'][0]['user_name'], lst['payments'][0])
+    check('Un avocat valide le paiement', api(a1, f'/lawyer/payments/{p2id}/decide', 'POST', {'decision': 'valide'})[1]['status'] == 'valide')
+    check('… message Discord mis à jour (boutons retirés)', any(x.get('edited') and x['components'] == [] and 'Validé par' in x.get('content', '') for x in messages(CH['requests'])), messages(CH['requests']))
+    check('… le client est prévenu', any('Paiement validé' in json.dumps(x, ensure_ascii=False) for x in messages(f'dm-{JADE}')))
+    st, ctx2 = api(j3, '/contracts/context')
+    check('Accès et module CDI ouverts pour 30 jours, CDD toujours fermé', ctx2['access'] and ctx2['rights']['types']['CDI'] and not ctx2['rights']['types']['CDD'] and 29 <= ctx2['rights']['subs']['acces']['days_left'] <= 30, ctx2['rights'])
+    jbase = {**base, 'company_id': bar_id, 'position': 'Barman', 'employee': {**base['employee'], 'discord_id': ''}}
+    check('Module CDD non payé : CDD refusé', api(j3, '/contracts', 'POST', {**jbase, 'type': 'CDD', 'duration': '3 mois'})[0] == 403)
+    check('Module CDI payé : CDI rédigé', api(j3, '/contracts', 'POST', jbase)[0] == 201)
+    st, p3 = api(j3, '/payments', 'POST', {**P, 'period': 'trimestre', 'items': ['CDD']})
+    check('Accès actif : module seul accepté, prix trimestriel = 3 × mensuel', st == 201 and p3['payment']['amount'] == 12900 * 3, p3)
+    check('Le client peut annuler une déclaration en attente', api(j3, f"/payments/{p3['payment']['id']}", 'DELETE')[0] == 200)
+    resp = interaction({'type': 2, 'data': {'name': 'contrat', 'options': copts}, 'member': member(JADE, [])})
+    interaction({'type': 5, 'data': {'custom_id': resp['data']['custom_id'], 'components': fields({'formulaire': cddtxt.replace('LTD - F4L', 'Bahama Mamas'), 'clauses': ''})}, 'member': member(JADE, [])})
+    check('/contrat Discord : module CDD non payé → refusé avec explication', 'module CDD' in followup().get('content', ''), followup())
+    # Interfaces
+    j3.goto(BASE + '/espace-client.html#contrats'); j3.wait_for_selector('#pay-new'); j3.click('#pay-new'); j3.wait_for_selector('#pf')
+    j3.check('[data-item="CDD"]'); j3.set_input_files('#pf-file', proof_file); j3.wait_for_selector('#pf-prev:not([hidden])')
+    check('Formulaire : total recalculé (CDI + CDD, accès actif)', j3.inner_text('#pf-total').replace(' ', ' ').replace('\xa0', ' ') == '27 800 $', j3.inner_text('#pf-total'))
+    j3.screenshot(path=f'{SHOTS}/29-paiement-client.png', full_page=True)
+    j3.click('#pf button[type=submit]'); j3.wait_for_timeout(900)
+    check('Formulaire : paiement envoyé depuis l’interface', any(x['status'] == 'attente' for x in api(j3, '/payments')[1]['payments']))
+    a1.goto(BASE + '/espace-avocat.html#paiements'); a1.wait_for_selector('.pay-card')
+    check('Espace avocat : compteur des paiements en attente', a1.inner_text('[data-count="paiements"]') == '1')
+    a1.screenshot(path=f'{SHOTS}/30-paiements-avocat.png', full_page=True)
+    j3_ctx.close()
+
     print('\n[11] Mobile')
     m_ctx, m = login(browser, 'citoyen', mobile=True)
     for name, url, sel in [('12-mobile-accueil', '/', '.lawyer-card'), ('13-mobile-espace-client', '/espace-client.html#dossiers', '[data-panel=dossiers] table.data'),

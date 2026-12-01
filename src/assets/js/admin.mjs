@@ -224,7 +224,7 @@ const loaders = {
       ${companies.length ? `<div class="table-wrap"><table class="data stack"><thead><tr><th>Entreprise</th><th>Secteur d’activité</th><th>Représentants</th><th>Contrats</th><th></th></tr></thead><tbody>
       ${companies.map(c => `<tr><td data-label="Entreprise"><b>${esc(c.name)}</b>${c.address ? `<br><span class="muted" style="font-size:.82rem">${esc(c.address)}</span>` : ''}</td>
         <td data-label="Secteur"><span class="pill">${esc(c.sector_label)}</span>${c.activity ? `<br><span class="muted" style="font-size:.82rem">${esc(c.activity)}</span>` : ''}</td>
-        <td data-label="Représentants">${c.reps.length ? c.reps.map(r => `${esc(r.name)}${r.documents_access ? '' : ' <span class="muted" style="font-size:.78rem">(sans accès au service de rédaction)</span>'}`).join('<br>') : '<span class="muted">Aucun</span>'}</td>
+        <td data-label="Représentants">${c.reps.length ? c.reps.map(r => `${esc(r.name)}${r.documents_access ? '' : ' <span class="muted" style="font-size:.78rem">(sans accès offert)</span>'}`).join('<br>') : '<span class="muted">Aucun</span>'}</td>
         <td data-label="Contrats">${c.contracts}</td>
         <td><div style="display:flex;gap:6px"><button class="btn btn-ghost btn-sm" data-co-edit="${c.id}">Modifier</button><button class="btn btn-quiet btn-sm" data-co-del="${c.id}">Supprimer</button></div></td></tr>`).join('')}
       </tbody></table></div>` : '<div class="empty"><h3>Aucune entreprise</h3><p>Ajoutez les entreprises clientes avec leur secteur d’activité (par exemple : PDM, Automobile, vente de véhicules).</p></div>'}`;
@@ -239,7 +239,7 @@ const loaders = {
         <input class="input" id="co-rq" type="search" placeholder="Rechercher un client (pseudo Discord, nom RP)" aria-label="Rechercher un client">
         <div id="co-reps" style="display:flex;flex-wrap:wrap;gap:6px;margin-top:8px"></div>
         <div id="co-hits" style="display:grid;gap:4px;margin-top:6px"></div>
-        <p class="hint" style="margin:4px 0 0">Le représentant doit aussi avoir l’accès au service de rédaction (fiche client).</p></div></div>`;
+        <p class="hint" style="margin:4px 0 0">Le représentant doit aussi avoir un abonnement validé au service de rédaction (ou un accès offert dans sa fiche client).</p></div></div>`;
     const open = async (c = {}) => {
       let reps = [...(c.rep_ids || [])];
       const r = await modal({ title: c.id ? `Modifier ${c.name}` : 'Ajouter une entreprise', confirm: 'Enregistrer', wide: true, body: form(c),
@@ -540,7 +540,7 @@ async function clientModal(id) {
         <div class="field"><label for="cl-role">Rôle attribué par le site</label><select class="input" id="cl-role" name="site_role">${ROLES.map((l, i) => `<option value="${i}" ${c.site_role === i ? 'selected' : ''} ${i >= 2 && me.role < 3 ? 'disabled' : ''}>${esc(l)}</option>`).join('')}</select>
           <p class="hint">Le rôle effectif est le plus élevé entre celui-ci et le rôle Discord (actuellement ${esc(roleName(c.discord_role))}).</p></div>
         <label class="check"><input type="checkbox" name="disabled" ${c.disabled ? 'checked' : ''}> Compte désactivé (connexion bloquée)</label></div>` : ''}
-      <label class="check" style="margin-top:16px"><input type="checkbox" name="documents_access" ${c.documents_access ? 'checked' : ''}> Accès au service de rédaction : peut générer des contrats avec /contrat sur Discord</label>`,
+      <label class="check" style="margin-top:16px"><input type="checkbox" name="documents_access" ${c.documents_access ? 'checked' : ''}> Accès offert au service de rédaction (sans paiement) : tous les contrats, sur le site et avec /contrat. Sinon, le client paie son abonnement et un avocat valide le paiement.</label>`,
     onSubmit: async (d, form) => {
       const newRef = d.referent ? +d.referent : null;
       if (newRef !== (c.referent_lawyer_id ?? null)) {

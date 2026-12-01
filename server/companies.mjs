@@ -2,6 +2,7 @@
 import { all, get } from './store.mjs';
 import { SECTOR_BY_KEY } from '../shared/sectors.mjs';
 import { fail } from './http.mjs';
+import { draftRights } from './payments.mjs';
 
 const asList = v => Array.isArray(v) ? v.filter(x => x != null) : v && typeof v === 'object' ? Object.values(v) : [];
 export const norm = s => String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
@@ -16,7 +17,7 @@ export async function companiesOf(user) {
   const list = await listCompanies();
   return (user.role ?? 0) >= 1 ? list : list.filter(c => c.rep_ids.includes(user.id));
 }
-export const canDraftOnSite = user => (user.role ?? 0) >= 1 || !!user.documents_access;
+export const canDraftOnSite = user => draftRights(user).access;
 
 export function cleanCompany(b, existing = []) {
   const name = String(b.name || '').trim();

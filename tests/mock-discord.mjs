@@ -67,6 +67,11 @@ http.createServer(async (req, res) => {
     return send(res, 200, { id: String(messages.length) });
   }
   const del = p.match(/^\/channels\/([\w-]+)\/messages\/(\d+)$/);
+  if (del && req.method === 'PATCH') {
+    const i = Number(del[2]) - 1;
+    if (!messages[i] || messages[i].channel !== del[1]) return send(res, 404, { message: 'Unknown Message' });
+    messages[i] = { ...messages[i], ...JSON.parse(body), edited: true }; return send(res, 200, { id: del[2] });
+  }
   if (del && req.method === 'DELETE') {
     const i = Number(del[2]) - 1;
     if (!messages[i] || messages[i].channel !== del[1] || messages[i].deleted) return send(res, 404, { message: 'Unknown Message' });

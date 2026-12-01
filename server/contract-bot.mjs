@@ -6,6 +6,7 @@ import { CONTRACT_TYPES, contractStatus, contractPdf, createContract, getContrac
 import { dmFile, channelFile, linkButtons, discordFetch, editOriginal } from './discord.mjs';
 import { findCompanyByName } from './companies.mjs';
 import { requiredClauses } from '../shared/sectors.mjs';
+import { draftRights } from './payments.mjs';
 
 const GOLD = 0xB08D57;
 export const CONTRACT_COMMAND = {
@@ -84,7 +85,8 @@ async function canDraft(interaction) {
   const site = (await all('users')).find(x => x.discord_id === u.id) || null;
   if (site?.disabled) return { ok: false, site };
   const role = Math.max(roleFromDiscordRoles(interaction.member?.roles || [], await getSettings()), site?.site_role ?? 0, site?.discord_role ?? 0);
-  return { ok: role >= 1 || !!site?.documents_access, site, role };
+  const rights = draftRights({ ...(site || {}), role });
+  return { ok: rights.access, site, role, rights };
 }
 
 export async function contractCommand(interaction) {
@@ -96,8 +98,8 @@ export async function contractCommand(interaction) {
   if (who && !who.ok) return refusal();
   return contractModalFor(employee, templateText());
 }
-const refusal = () => eph('La rédaction de contrats est réservée aux entreprises abonnées au service documentaire du cabinet. Contactez-nous pour y souscrire :',
-  { components: linkButtons(['Nos honoraires', '/expertises/affaires.html'], ['Prendre rendez-vous', '/rendez-vous.html?domaine=affaires']) });
+const refusal = () => eph('La rédaction de contrats est réservée aux entreprises abonnées au service documentaire du cabinet. Déclarez votre paiement dans votre espace client : un avocat le valide, puis vous pouvez rédiger.',
+  { components: linkButtons(['Payer l’abonnement', '/espace-client.html#contrats'], ['Nos honoraires', '/expertises/affaires.html']) });
 
 const field = (i, id) => i.data.components?.flatMap(r => r.components).find(c => c.custom_id === id)?.value?.trim() || '';
 
@@ -112,6 +114,7 @@ async function submitContract(interaction) {
   if (!who.ok) return refusal();
   const text = field(interaction, 'formulaire'), clauses = field(interaction, 'clauses');
   const { err, data } = parseContractText(text);
+  if (!err.length && !who.rights.types[data.type]) err.push(`Type de contrat : le module ${data.type} n’est pas souscrit ou a expiré (déclarez un paiement dans votre espace client, onglet Contrats)`);
   const found = err.length ? {} : await findCaseForContract({ number: data.case_number, company: data.company, siteUserId: who.site?.id ?? null, staff: (who.role ?? 0) >= 1 });
   if (found.err) err.push(found.err);
   if (err.length) {

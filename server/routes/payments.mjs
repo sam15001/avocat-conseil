@@ -1,0 +1,94 @@
+// Paiements du service documentaire : le client déclare son paiement avec une preuve, un avocat valide ou refuse en motivant.
+import { route } from '../router.mjs';
+import { json, readJson, str, int, fail } from '../http.mjs';
+import { all, get, insert, update, remove, now, putBlob, delBlob } from '../store.mjs';
+import { OFFERS, OFFER_BY_KEY, PERIODS, offerPrice } from '../../shared/offers.mjs';
+import { draftRights, decidePayment, paymentView, proofOf, itemsLabel, money, settlePaymentMessage } from '../payments.mjs';
+import { companiesOf } from '../companies.mjs';
+import { sendFile } from '../discord.mjs';
+import { getSettings } from '../config.mjs';
+import { displayName } from '../services.mjs';
+
+const METHODS = { virement: 'Virement bancaire', especes: 'Espèces', cheque: 'Chèque' };
+const MAX_PROOF = 3 * 1024 * 1024;
+const GOLD = 0xB08D57;
+
+// Offres, prix du catalogue, mes abonnements et mes paiements
+route('GET', '/api/payments', async ({ user }) => {
+  const services = await all('services');
+  const prices = Object.fromEntries(OFFERS.map(o => [o.key, Object.fromEntries(Object.keys(PERIODS).map(p => [p, offerPrice(services, o.key, p)]))]));
+  const mine = (await all('payments')).filter(p => p.user_id === user.id).sort((a, b) => String(b.created_at).localeCompare(String(a.created_at)))
+    .map(p => paymentView({ ...p, items: Array.isArray(p.items) ? p.items : Object.values(p.items || {}) }));
+  return json({ offers: OFFERS.map(o => ({ key: o.key, label: o.label, short: o.short, required: !!o.required })), periods: PERIODS, prices, methods: METHODS,
+    rights: draftRights(user), payments: mine, companies: (await companiesOf({ ...user, role: 0 })).map(c => ({ id: c.id, name: c.name })) });
+}, { auth: 'user' });
+
+route('POST', '/api/payments', async ({ req, user }) => {
+  const b = await readJson(req, 5 * 1024 * 1024);
+  const period = PERIODS[b.period] ? b.period : fail(400, 'Choisissez la durée : 1 mois ou 1 trimestre.');
+  const items = [...new Set((Array.isArray(b.items) ? b.items : []).filter(k => OFFER_BY_KEY[k]))];
+  if (!items.length) fail(400, 'Choisissez au moins une formule.');
+  const rights = draftRights(user);
+  if (!items.includes('acces') && !rights.subs.acces.active) fail(400, 'L’accès au service de rédaction est obligatoire : ajoutez-le à votre paiement.');
+  const services = await all('services');
+  const prices = items.map(k => offerPrice(services, k, period));
+  if (prices.some(p => p == null)) fail(400, 'Une formule choisie n’a pas de prix au catalogue. Contactez le cabinet.');
+  const method = METHODS[b.method] ? b.method : fail(400, 'Choisissez le moyen de paiement.');
+  const reference = str(b.reference, 'Référence', { optional: true, max: 120 });
+  const pr = b.proof || {};
+  if (!/^image\/(jpeg|png|webp)$/.test(pr.mime || '') || typeof pr.data !== 'string') fail(400, 'La preuve du paiement (capture) est obligatoire.');
+  if (pr.data.length * 0.75 > MAX_PROOF) fail(413, 'Preuve trop lourde (3 Mo maximum).');
+  const mine = (await all('payments')).filter(p => p.user_id === user.id && p.status === 'attente');
+  if (mine.length >= 3) fail(429, 'Vous avez déjà 3 paiements en attente : patientez jusqu’à leur validation.');
+  let company = null;
+  if (b.company_id) company = (await companiesOf({ ...user, role: 0 })).find(c => c.id === Number(b.company_id))?.name || fail(400, 'Entreprise inconnue.');
+  const amount = prices.reduce((t, p) => t + p, 0);
+  const row = await insert('payments', { user_id: user.id, user_name: user.rp_name || displayName(user), company, period, items, amount, method, reference,
+    status: 'attente', created_at: now() });
+  await putBlob(`payments/${row.id}`, { mime: pr.mime, data: pr.data });
+  // Salon des nouvelles demandes : la preuve, avec les boutons Valider / Refuser
+  const ch = (await getSettings()).channel_requests;
+  if (ch && process.env.DISCORD_BOT_TOKEN) {
+    const ext = pr.mime.split('/')[1].replace('jpeg', 'jpg'), file = `preuve-${row.id}.${ext}`;
+    const sent = await sendFile(ch, { embeds: [{ color: GOLD, title: `Paiement à valider — ${money(amount)}`,
+      description: `**Client :** ${row.user_name}${user.discord_id ? ` (<@${user.discord_id}>)` : ''}${company ? `\n**Entreprise :** ${company}` : ''}\n**Formule :** ${itemsLabel(row)} · ${PERIODS[period].label}\n**Moyen :** ${METHODS[method]}${reference ? ` · réf. ${reference}` : ''}\n\nVérifiez la preuve ci-dessous, puis validez ou refusez en indiquant le motif.`,
+      image: { url: `attachment://${file}` }, footer: { text: 'BullHead Law Firm - Avocat & Conseil · Service documentaire' } }],
+      components: [{ type: 1, components: [{ type: 2, style: 3, label: 'Valider le paiement', custom_id: `payok:${row.id}` }, { type: 2, style: 4, label: 'Refuser', custom_id: `payno:${row.id}` }] }] },
+      file, Buffer.from(pr.data, 'base64'), pr.mime).catch(() => null);
+    if (sent?.ok && sent.data?.id) await update('payments', row.id, { discord_message: sent.data.id });
+  }
+  return json({ payment: paymentView(row) }, 201);
+}, { auth: 'user' });
+
+// Le client annule une déclaration encore en attente
+route('DELETE', '/api/payments/:id', async ({ params, user }) => {
+  const p = await get('payments', int(params.id, 'id'));
+  if (!p || p.user_id !== user.id) fail(404, 'Paiement introuvable.');
+  if (p.status !== 'attente') fail(400, 'Seul un paiement en attente peut être annulé.');
+  await remove('payments', p.id); await delBlob(`payments/${p.id}`);
+  return json({ ok: true });
+}, { auth: 'user' });
+
+route('GET', '/api/payments/:id/proof', async ({ params, user }) => {
+  const p = await get('payments', int(params.id, 'id'));
+  if (!p || (p.user_id !== user.id && user.role < 1)) fail(404, 'Preuve introuvable.');
+  const blob = await proofOf(p.id);
+  if (!blob) fail(404, 'Preuve introuvable.');
+  return new Response(Buffer.from(blob.data, 'base64'), { headers: { 'content-type': blob.mime, 'cache-control': 'private, no-store', 'x-content-type-options': 'nosniff' } });
+}, { auth: 'user' });
+
+// ── Avocats : liste et décision
+route('GET', '/api/lawyer/payments', async () => {
+  const U = new Map((await all('users')).map(u => [u.id, u.rp_name || displayName(u)]));
+  const list = (await all('payments')).map(p => paymentView({ ...p, items: Array.isArray(p.items) ? p.items : Object.values(p.items || {}) }, U))
+    .sort((a, b) => (a.status === 'attente' ? 0 : 1) - (b.status === 'attente' ? 0 : 1) || String(b.created_at).localeCompare(String(a.created_at)));
+  return json({ payments: list, methods: METHODS });
+}, { auth: 1 });
+
+route('POST', '/api/lawyer/payments/:id/decide', async ({ req, params, user }) => {
+  const b = await readJson(req, 4000);
+  const lawyer = (await all('lawyers')).find(l => l.user_id === user.id);
+  const p = await decidePayment(int(params.id, 'id'), b.decision, b.reason, { id: user.id, name: lawyer?.display_name || user.rp_name || displayName(user) });
+  await settlePaymentMessage({ ...(await get('payments', p.id)) });
+  return json({ ok: true, status: p.status });
+}, { auth: 1 });

@@ -1,5 +1,5 @@
 // Espace client › Contrats : générateur de contrats de travail pour les entreprises clientes, et suivi des contrats
-import { api, $, $$, esc, toast, fmtDate } from './app.mjs';
+import { api, $, $$, esc, toast, fmtDate, fmtDateTime, resizeImage } from './app.mjs';
 import { SECTOR_BY_KEY, suggestedClauses, requiredClauses, ageAt } from './sectors.mjs';
 
 const TYPES = { CDI: 'CDI — durée indéterminée', CDD: 'CDD — durée déterminée', CTT: 'CTT — travail temporaire' };
@@ -9,9 +9,9 @@ const today = () => new Date().toISOString().slice(0, 10);
 
 export async function contractsPanel(p) {
   p.innerHTML = '<span class="loader">Chargement</span>';
-  const [ctx, { contracts }] = await Promise.all([api('/contracts/context'), api('/contracts/mine')]);
+  const [ctx, { contracts }, pay] = await Promise.all([api('/contracts/context'), api('/contracts/mine'), api('/payments')]);
   const canNew = ctx.access && ctx.companies.length;
-  p.innerHTML = `
+  p.innerHTML = `${subscriptionCard(pay)}
     <div class="card"><div class="card-head"><h3>Mes contrats</h3>${canNew ? '<button class="btn" id="ct-new">Rédiger un contrat</button>' : ''}</div>
       ${contracts.length ? `<div class="table-wrap"><table class="data stack"><thead><tr><th>Référence</th><th>Entreprise</th><th>Salarié</th><th>État</th><th></th></tr></thead><tbody>
       ${contracts.map(c => `<tr><td data-label="Référence"><b>${esc(c.ref)}</b><br><span class="muted" style="font-size:.82rem">${esc(c.type)} · ${fmtDate(c.created_at)}</span></td>
@@ -21,12 +21,13 @@ export async function contractsPanel(p) {
         <td><div style="display:flex;gap:6px;flex-wrap:wrap">${c.sign_link ? `<button class="btn btn-ghost btn-sm" data-copy="${esc(c.sign_link)}">Copier le lien de signature</button>` : ''}<a class="btn btn-ghost btn-sm" href="/api/contracts/${c.id}/pdf" target="_blank" rel="noopener">PDF</a></div></td></tr>`).join('')}
       </tbody></table></div>` : `<p class="muted" style="margin:0">Aucun contrat pour le moment.</p>`}
     </div>
-    ${!ctx.access ? `<div class="card"><h3 style="margin-top:0">Rédiger les contrats de votre entreprise</h3>
-      <p class="muted">Le générateur de contrats est réservé aux entreprises abonnées au service documentaire du cabinet : CDI, CDD et CTT adaptés à votre secteur, signature en ligne et validation par un avocat.</p>
-      <a class="btn btn-ghost" href="/rendez-vous.html?domaine=affaires">Souscrire au service</a></div>`
+    ${!ctx.access ? ''
     : !ctx.companies.length ? `<div class="card"><h3 style="margin-top:0">Aucune entreprise enregistrée</h3>
       <p class="muted" style="margin:0">Pour rédiger des contrats, le cabinet doit d’abord enregistrer votre entreprise et son secteur d’activité, avec vous comme représentant. Contactez votre avocat ou écrivez-nous.</p></div>` : ''}
-    <div id="ct-form"></div>`;
+    <div id="ct-form"></div>
+    ${pay.payments.length ? paymentsCard(pay) : ''}`;
+  $('#pay-new', p)?.addEventListener('click', () => { openPayment($('#ct-form', p), pay, () => contractsPanel(p)); $('#ct-form', p).scrollIntoView({ behavior: 'smooth' }); });
+  $$('[data-pay-cancel]', p).forEach(b => b.onclick = async () => { try { await api(`/payments/${b.dataset.payCancel}`, { method: 'DELETE' }); toast('Déclaration annulée.'); contractsPanel(p); } catch (e) { toast(e.message, 'error'); } });
   $$('[data-copy]', p).forEach(b => b.onclick = () => copy(b.dataset.copy));
   $('#ct-new', p)?.addEventListener('click', () => { openForm($('#ct-form', p), ctx, () => contractsPanel(p)); $('#ct-form', p).scrollIntoView({ behavior: 'smooth' }); });
   if (canNew && new URLSearchParams(location.search).get('contrat') === 'nouveau') $('#ct-new', p).click();
@@ -39,6 +40,7 @@ async function copy(text) {
 
 function openForm(box, ctx, done) {
   const st = { company: ctx.companies.length === 1 ? ctx.companies[0] : null, missions: [], positionIdx: '' };
+  const firstType = Object.keys(TYPES).find(k => ctx.rights?.types?.[k] !== false) || 'CDI';
   box.innerHTML = `<form class="card form contract-form" id="cf" novalidate>
     <div class="card-head" style="margin-bottom:0"><h3>Nouveau contrat de travail</h3><button type="button" class="btn btn-quiet btn-sm" id="cf-close">Fermer</button></div>
 
@@ -46,9 +48,9 @@ function openForm(box, ctx, done) {
       <div class="field"><label for="cf-co">Entreprise</label><select class="input" id="cf-co" name="company_id" required>
         ${ctx.companies.length > 1 ? '<option value="">Choisir l’entreprise…</option>' : ''}${ctx.companies.map(c => `<option value="${c.id}">${esc(c.name)}</option>`).join('')}</select>
         <div id="cf-sector" class="cf-sector"></div></div>
-      <div class="field"><span class="label">Type de contrat</span><div class="chips">${Object.entries(TYPES).map(([k, l], i) => `<label class="chip"><input type="radio" name="type" value="${k}" ${i ? '' : 'checked'}><span>${l}</span></label>`).join('')}</div></div>
+      <div class="field"><span class="label">Type de contrat</span><div class="chips">${Object.entries(TYPES).map(([k, l]) => `<label class="chip${ctx.rights?.types?.[k] === false ? ' off' : ''}"><input type="radio" name="type" value="${k}" ${k === firstType ? 'checked' : ''} ${ctx.rights?.types?.[k] === false ? 'disabled' : ''}><span>${l}${ctx.rights?.types?.[k] === false ? ' · module non souscrit' : ''}</span></label>`).join('')}</div></div>
       <div class="cf-grid">
-        <div class="field" id="cf-dur" hidden><label for="cf-d">Durée</label><input class="input" id="cf-d" name="duration" maxlength="60" placeholder="Ex. : 3 mois"></div>
+        <div class="field" id="cf-dur" ${firstType === 'CDI' ? 'hidden' : ''}><label for="cf-d">Durée</label><input class="input" id="cf-d" name="duration" maxlength="60" placeholder="Ex. : 3 mois"></div>
         <div class="field"><label for="cf-et">Votre fonction dans l’entreprise</label><input class="input" id="cf-et" name="employer_title" maxlength="60" value="Gérant"></div>
       </div>
     </fieldset>
@@ -190,6 +192,104 @@ function openForm(box, ctx, done) {
       $('[data-copy]', box).onclick = ev => copy(ev.target.dataset.copy);
       toast('Contrat signé et envoyé.');
       const keep = box.innerHTML; await done(); const nb = document.getElementById('ct-form'); if (nb) { nb.innerHTML = keep; $('[data-copy]', nb).onclick = ev => copy(ev.target.dataset.copy); }
+    } catch (err) { toast(err.message, 'error'); btn.disabled = false; }
+  };
+}
+
+// ── Abonnement au service de rédaction (payé, puis validé par un avocat)
+const money = n => `${Number(n).toLocaleString('fr-FR')} $`;
+const PAY_PILL = { attente: 's-attente_docs', valide: 's-cloture', refuse: 's-refuse' };
+const dayFr = iso => new Date(iso).toLocaleDateString('fr-FR', { day: 'numeric', month: 'long', year: 'numeric' });
+
+function subscriptionCard(pay) {
+  const R = pay.rights;
+  if (R.staff) return '';
+  const pending = pay.payments.filter(x => x.status === 'attente');
+  const line = o => {
+    const s = R.subs[o.key];
+    const st = R.offered ? '<span class="pill s-cloture">Offert par le cabinet</span>'
+      : s.active ? `<span class="pill s-cloture">Actif</span> <span class="muted">jusqu’au ${dayFr(s.until)} · ${s.days_left} j</span>`
+      : s.until ? `<span class="pill s-refuse">Expiré le ${dayFr(s.until)}</span>` : '<span class="pill s-recue">Non souscrit</span>';
+    return `<div class="sub-row"><span>${esc(o.label)}${o.required ? ' <span class="muted">(obligatoire)</span>' : ''}</span><span>${st}</span></div>`;
+  };
+  return `<div class="card"><div class="card-head"><h3>Mon abonnement au service de rédaction</h3>${R.offered ? '' : '<button class="btn" id="pay-new">Payer ou renouveler</button>'}</div>
+    <div class="sub-rows">${pay.offers.map(line).join('')}</div>
+    ${pending.length ? `<p class="cf-note" style="margin-top:14px">${pending.length} paiement${pending.length > 1 ? 's' : ''} en attente de validation par un avocat du cabinet. Vous serez prévenu sur Discord.</p>` : ''}
+    ${!R.access && !pending.length ? '<p class="muted" style="margin:14px 0 0;font-size:.9rem">Pour rédiger vos contrats, payez l’accès au service et le module de chaque type de contrat (CDI, CDD, CTT), puis déclarez le paiement ici avec sa preuve. Un avocat le valide et le générateur s’ouvre aussitôt.</p>' : ''}
+  </div>`;
+}
+
+function paymentsCard(pay) {
+  return `<div class="card"><h3 style="margin-top:0">Mes paiements</h3><div class="table-wrap"><table class="data stack"><thead><tr><th>Date</th><th>Formule</th><th>Montant</th><th>État</th><th></th></tr></thead><tbody>
+    ${pay.payments.map(x => `<tr><td data-label="Date">${fmtDateTime(x.created_at)}</td><td data-label="Formule">${esc(x.items_label)}<br><span class="muted" style="font-size:.82rem">${esc(x.period_label)}${x.company ? ` · ${esc(x.company)}` : ''}</span></td>
+      <td data-label="Montant">${money(x.amount)}</td><td data-label="État"><span class="pill ${PAY_PILL[x.status]}">${esc(x.status_label)}</span>${x.reason && x.status === 'refuse' ? `<br><span class="muted" style="font-size:.82rem">Motif : ${esc(x.reason)}</span>` : ''}${x.decided_by ? `<br><span class="muted" style="font-size:.82rem">par ${esc(x.decided_by)}</span>` : ''}</td>
+      <td><div style="display:flex;gap:6px;flex-wrap:wrap"><a class="btn btn-ghost btn-sm" href="/api/payments/${x.id}/proof" target="_blank" rel="noopener">Preuve</a>${x.status === 'attente' ? `<button class="btn btn-quiet btn-sm" data-pay-cancel="${x.id}">Annuler</button>` : ''}</div></td></tr>`).join('')}
+  </tbody></table></div></div>`;
+}
+
+function openPayment(box, pay, done) {
+  const R = pay.rights;
+  let proof = null;
+  box.innerHTML = `<form class="card form contract-form" id="pf" novalidate>
+    <div class="card-head" style="margin-bottom:0"><h3>Déclarer un paiement</h3><button type="button" class="btn btn-quiet btn-sm" id="pf-close">Fermer</button></div>
+    <fieldset class="cf-step"><legend><span class="n">1</span>Formule</legend>
+      <div class="field"><span class="label">Durée</span><div class="chips">${Object.entries(pay.periods).map(([k, v], i) => `<label class="chip"><input type="radio" name="period" value="${k}" ${i ? '' : 'checked'}><span>${esc(v.label)}</span></label>`).join('')}</div></div>
+      <div class="field"><span class="label">Ce que vous payez</span><div class="pay-items" id="pf-items"></div></div>
+      <p class="pay-total">Total à payer au cabinet : <b id="pf-total">0 $</b></p>
+    </fieldset>
+    <fieldset class="cf-step"><legend><span class="n">2</span>Paiement</legend>
+      <div class="cf-grid">
+        <div class="field"><label for="pf-m">Moyen de paiement</label><select class="input" id="pf-m" name="method">${Object.entries(pay.methods).map(([k, l]) => `<option value="${k}">${esc(l)}</option>`).join('')}</select></div>
+        <div class="field"><label for="pf-r">Référence (facultatif)</label><input class="input" id="pf-r" name="reference" maxlength="120" placeholder="Ex. : n° de virement"></div>
+        ${pay.companies.length ? `<div class="field"><label for="pf-c">Pour l’entreprise (facultatif)</label><select class="input" id="pf-c" name="company_id"><option value="">—</option>${pay.companies.map(c => `<option value="${c.id}">${esc(c.name)}</option>`).join('')}</select></div>` : ''}
+      </div>
+      <div class="field"><span class="label">Preuve du paiement (obligatoire)</span>
+        <label class="pay-drop" id="pf-drop" tabindex="0"><input type="file" accept="image/png,image/jpeg,image/webp" hidden id="pf-file">
+          <img id="pf-prev" alt="" hidden><span id="pf-drop-t">Capture du virement ou du reçu, montrant le montant et le destinataire. Cliquez, glissez une image ici, ou collez-la (Ctrl + V).</span></label></div>
+    </fieldset>
+    <div class="cf-actions"><button type="submit" class="btn">Envoyer pour validation</button></div>
+    <p class="hint" style="margin:0">Un avocat du cabinet vérifie la preuve. Une fois le paiement validé, la rédaction s’ouvre pour les formules payées. Si la preuve est refusée, vous recevez le motif et pouvez en déclarer une nouvelle.</p>
+  </form>`;
+  const f = $('#pf', box);
+  $('#pf-close', f).onclick = () => { box.innerHTML = ''; };
+  const period = () => $('input[name=period]:checked', f).value;
+  const drawItems = () => {
+    const keep = new Set($$('[data-item]:checked', f).map(c => c.dataset.item));
+    $('#pf-items', f).innerHTML = pay.offers.map(o => {
+      const price = pay.prices[o.key][period()], s = R.subs[o.key];
+      const locked = o.required && !s.active, on = locked || keep.has(o.key) || (!keep.size && (o.key === 'CDI' || locked));
+      return `<label class="check pay-item${price == null ? ' off' : ''}"><input type="checkbox" data-item="${o.key}" ${on && price != null ? 'checked' : ''} ${locked || price == null ? 'disabled' : ''}>
+        <span>${esc(o.label)}${locked ? ' <span class="muted">(obligatoire)</span>' : ''}${s.active ? ` <span class="muted">· actif jusqu’au ${dayFr(s.until)}, prolongé</span>` : ''}</span><b>${price == null ? 'Prix non fixé' : money(price)}</b></label>`;
+    }).join('');
+    $$('[data-item]', f).forEach(c => c.onchange = total);
+    total();
+  };
+  const items = () => $$('[data-item]', f).filter(c => c.checked).map(c => c.dataset.item);
+  const total = () => { $('#pf-total', f).textContent = money(items().reduce((t, k) => t + (pay.prices[k][period()] || 0), 0)); };
+  $$('input[name=period]', f).forEach(r => r.onchange = drawItems);
+  drawItems();
+  const take = async file => {
+    if (!file) return;
+    try { proof = await resizeImage(file, 1600, 0.8); $('#pf-prev', f).src = proof.preview; $('#pf-prev', f).hidden = false; $('#pf-drop-t', f).textContent = '✓ Preuve ajoutée. Cliquez pour la remplacer.'; $('#pf-drop', f).classList.add('has'); }
+    catch (e) { toast(e.message, 'error'); }
+  };
+  $('#pf-file', f).onchange = e => take(e.target.files[0]);
+  const drop = $('#pf-drop', f);
+  drop.ondragover = e => { e.preventDefault(); drop.classList.add('over'); };
+  drop.ondragleave = () => drop.classList.remove('over');
+  drop.ondrop = e => { e.preventDefault(); drop.classList.remove('over'); take(e.dataTransfer.files[0]); };
+  const onPaste = e => { if (!document.body.contains(f)) return document.removeEventListener('paste', onPaste); const it = [...(e.clipboardData?.items || [])].find(i => i.type.startsWith('image/')); if (it) take(it.getAsFile()); };
+  document.addEventListener('paste', onPaste);
+  f.onsubmit = async e => {
+    e.preventDefault();
+    if (!items().length) return toast('Choisissez au moins une formule.', 'error');
+    if (!proof) return toast('Ajoutez la preuve du paiement (capture).', 'error');
+    const btn = f.querySelector('[type=submit]'); btn.disabled = true;
+    try {
+      await api('/payments', { method: 'POST', body: { period: period(), items: items(), method: f.elements.method.value, reference: f.elements.reference.value, company_id: f.elements.company_id?.value || null, proof: { mime: proof.mime, data: proof.data } } });
+      toast('Paiement envoyé : un avocat va le vérifier.');
+      document.removeEventListener('paste', onPaste);
+      done();
     } catch (err) { toast(err.message, 'error'); btn.disabled = false; }
   };
 }

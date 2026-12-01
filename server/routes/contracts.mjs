@@ -10,6 +10,7 @@ import { SECTOR_BY_KEY, requiredClauses, sectorLabel } from '../../shared/sector
 import { askCabinet, sendFinal, signButtons, filename } from '../contract-bot.mjs';
 import { dmFile, channelFile } from '../discord.mjs';
 import { displayName } from '../services.mjs';
+import { draftRights } from '../payments.mjs';
 
 const GOLD = 0xB08D57;
 const SITE_URL = () => (process.env.SITE_URL || '').replace(/\/$/, '');
@@ -67,17 +68,18 @@ route('GET', '/api/contracts/context', async ({ user }) => {
   const companies = canDraftOnSite(user) ? await companiesOf(user) : [];
   const cases = (await all('cases')).filter(k => k.client_id === user.id && k.client_kind === 'entreprise' && !['cloture', 'refuse'].includes(k.status))
     .map(k => ({ number: k.number, company: k.company, title: k.title }));
-  return json({ access: canDraftOnSite(user), companies: companies.map(c => ({ id: c.id, name: c.name, sector: c.sector, activity: c.activity, address: c.address })), cases });
+  return json({ access: canDraftOnSite(user), rights: draftRights(user), companies: companies.map(c => ({ id: c.id, name: c.name, sector: c.sector, activity: c.activity, address: c.address })), cases });
 }, { auth: 'user' });
 
 // Lit et contrôle le formulaire → données du contrat (le secteur vient du registre, jamais du formulaire)
 async function readForm(req, user) {
-  if (!canDraftOnSite(user)) fail(403, 'La rédaction de contrats est réservée aux entreprises abonnées au service documentaire du cabinet.');
+  if (!canDraftOnSite(user)) fail(403, 'La rédaction de contrats est réservée aux entreprises abonnées au service documentaire du cabinet : déclarez votre paiement dans l’onglet Contrats.');
   const b = await readJson(req, 60000);
   const co = (await companiesOf(user)).find(c => c.id === Number(b.company_id));
   if (!co) fail(403, 'Choisissez une entreprise dont vous êtes représentant auprès du cabinet.');
   const type = String(b.type || '').toUpperCase();
   if (!CONTRACT_TYPES[type]) fail(400, 'Type de contrat : CDI, CDD ou CTT.');
+  if (!draftRights(user).types[type]) fail(403, `Le module ${type} n’est pas souscrit ou a expiré : déclarez un paiement dans l’onglet Contrats.`);
   const e = b.employee || {};
   const employee = { last_name: str(e.last_name, 'Nom du salarié', { max: 60 }), first_name: str(e.first_name, 'Prénom du salarié', { max: 60 }),
     birth_date: parseBirth(e.birth_date) || fail(400, 'Date de naissance du salarié invalide.'), birth_place: str(e.birth_place, 'Lieu de naissance', { max: 80 }) };

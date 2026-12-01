@@ -4,6 +4,7 @@ import crypto from 'node:crypto';
 import { all, withCache } from './store.mjs';
 import { getSettings, roleFromDiscordRoles, SITE_URL } from './config.mjs';
 import { getCase, changeStatus, assignCase, canManageCase, stats, isClosed, saveReview, convoke } from './services.mjs';
+import { decidePayment } from './payments.mjs';
 const recent = (a, b) => String(b.updated_at).localeCompare(String(a.updated_at));
 import { HttpError } from './http.mjs';
 import { STATUSES, STATUS_BY_KEY, DOMAIN_BY_SLUG } from '../shared/domains.mjs';
@@ -102,6 +103,21 @@ async function caseComponent(interaction) {
   return reply('Action inconnue.');
 }
 
+// ── Paiements du service documentaire : Valider / Refuser (motif obligatoire) depuis #nouveaux-dossiers
+async function paymentComponent(interaction) {
+  const [kind, raw] = interaction.data.custom_id.split(':');
+  const actor = await actorFrom(interaction);
+  if (!actor) return reply('Action possible uniquement sur le serveur du cabinet.');
+  if (!actor.id || actor.role < 1) return reply('Seuls les avocats du cabinet valident les paiements.');
+  const lawyer = (await all('lawyers')).find(l => l.user_id === actor.id);
+  const who = { id: actor.id, name: lawyer?.display_name || actor.rp_name || actor.global_name || actor.username };
+  const settle = p => ({ type: 7, data: { components: [], content: p.status === 'valide' ? `✅ Validé par ${who.name}` : `❌ Refusé par ${who.name} : ${p.reason}`, allowed_mentions: { parse: [] } } });
+  if (kind === 'payno') return { type: 9, data: { custom_id: `paynom:${raw}`, title: 'Refuser le paiement', components: [
+    { type: 1, components: [{ type: 4, custom_id: 'motif', label: 'Motif du refus (envoyé au client)', style: 2, required: true, min_length: 5, max_length: 500, placeholder: 'Ex. : la capture ne montre pas le montant ni le destinataire.' }] }] } };
+  if (kind === 'payok') return settle(await decidePayment(Number(raw), 'valide', '', who));
+  return settle(await decidePayment(Number(raw), 'refuse', modalValue(interaction, 'motif'), who));
+}
+
 // ── Avis : bouton reçu en message privé à la clôture du dossier
 async function reviewComponent(interaction) {
   const [kind, number] = interaction.data.custom_id.split(':');
@@ -180,6 +196,7 @@ async function handleInner(interaction) {
     const cid = interaction.data?.custom_id || '';
     if ((interaction.type === 3 || interaction.type === 5) && /^(dtake|dassign|drefuse|drefusem):/.test(cid)) return await caseComponent(interaction);
     if ((interaction.type === 3 || interaction.type === 5) && /^(review|reviewm):/.test(cid)) return await reviewComponent(interaction);
+    if ((interaction.type === 3 || interaction.type === 5) && /^(payok|payno|paynom):/.test(cid)) return await paymentComponent(interaction);
   } catch (e) {
     if (e instanceof HttpError) return reply(e.message);
     console.error('[boutons]', e); return reply('Erreur interne, réessayez.');

@@ -1,5 +1,5 @@
 // Espace avocat
-import { api, $, $$, esc, toast, tabs, requireRole, statusPill, domainName, fmtDate, fmtDay, withLoading, confirmModal, dashShell, discordBadge, kpiCard } from './app.mjs';
+import { api, $, $$, esc, toast, tabs, requireRole, statusPill, domainName, fmtDate, fmtDateTime, fmtDay, withLoading, confirmModal, modal, dashShell, discordBadge, kpiCard } from './app.mjs';
 import { lawyerFields, bindPhoto, readLawyerForm } from './lawyer-form.mjs';
 import { WEEKDAYS } from './domains.mjs';
 
@@ -19,6 +19,7 @@ function render() {
       { key: 'calendrier', icon: 'calendar', label: 'Calendrier' },
       { key: 'historique', icon: 'history', label: 'Historique' },
       { key: 'disponibilites', icon: 'clock', label: 'Disponibilités' },
+      { key: 'paiements', icon: 'check', label: 'Paiements' },
       { key: 'fiche', icon: 'user', label: 'Ma fiche' },
       { sep: true },
       { href: '/espace-client.html', icon: 'home', label: 'Espace client' },
@@ -26,6 +27,16 @@ function render() {
     ]
   });
   tabs(app, name => loaders[name]());
+  api('/lawyer/payments').then(({ payments }) => setPayCount(payments.filter(x => x.status === 'attente').length)).catch(() => {});
+}
+const setPayCount = n => { const el = $('[data-count="paiements"]'); if (el) { el.textContent = n; el.hidden = !n; } };
+const money = n => `${Number(n).toLocaleString('fr-FR')} $`;
+const PAY_PILL = { attente: 's-attente_docs', valide: 's-cloture', refuse: 's-refuse' };
+function zoom(src) {
+  const d = document.createElement('dialog'); d.className = 'modal wide proof-zoom';
+  d.innerHTML = `<img src="${src}" alt="Preuve du paiement"><button class="btn btn-ghost btn-sm" autofocus>Fermer</button>`;
+  document.body.append(d); d.showModal();
+  d.onclick = () => d.close(); d.onclose = () => d.remove();
 }
 
 const panel = n => $(`[data-panel="${n}"]`);
@@ -37,6 +48,46 @@ const table = list => `<div class="table-wrap"><table class="data stack"><thead>
 document.addEventListener('click', e => { const tr = e.target.closest('tr[data-href]'); if (tr && !e.target.closest('a,button')) location.href = tr.dataset.href; });
 
 const loaders = {
+  // Paiements du service documentaire : vérifier la preuve, valider ou refuser avec un motif
+  async paiements() {
+    const p = panel('paiements');
+    p.innerHTML = '<span class="loader">Chargement</span>';
+    const { payments, methods } = await api('/lawyer/payments');
+    setPayCount(payments.filter(x => x.status === 'attente').length);
+    const f = { status: 'attente', q: '' };
+    p.innerHTML = `<p class="muted" style="margin-top:0;max-width:70ch">Les clients déclarent ici le paiement de leur abonnement au service de rédaction, avec une capture en preuve. Vérifiez le montant et le destinataire sur la capture : la validation ouvre aussitôt la rédaction des contrats. Un refus doit être motivé, le client reçoit le motif.</p>
+      <div class="toolbar"><select class="input" name="status" aria-label="Statut" style="width:auto"><option value="attente">En attente</option><option value="valide">Validés</option><option value="refuse">Refusés</option><option value="">Tous</option></select>
+        <input class="input search" type="search" name="q" placeholder="Rechercher : client, entreprise, référence" aria-label="Rechercher un paiement"></div>
+      <div id="pay-list"></div>`;
+    const norm = v => String(v ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+    const draw = () => {
+      const shown = payments.filter(x => (!f.status || x.status === f.status) && norm([x.user_name, x.company, x.reference, x.items_label].join(' ')).includes(norm(f.q)));
+      $('#pay-list', p).innerHTML = shown.length ? shown.map(x => `<div class="card pay-card">
+        <button class="pay-proof" data-proof="${x.id}" title="Agrandir la preuve"><img src="/api/payments/${x.id}/proof" alt="Preuve du paiement de ${esc(x.user_name)}" loading="lazy"></button>
+        <div class="pay-body">
+          <div class="card-head" style="margin-bottom:8px"><h3 style="margin:0">${money(x.amount)} <span class="muted" style="font:400 .95rem var(--sans)">· ${esc(x.items_label)} · ${esc(x.period_label)}</span></h3><span class="pill ${PAY_PILL[x.status]}">${esc(x.status_label)}</span></div>
+          <p style="margin:0 0 4px"><b>${esc(x.user_name)}</b>${x.company ? ` · ${esc(x.company)}` : ''}</p>
+          <p class="muted" style="margin:0;font-size:.88rem">${esc(methods[x.method] || x.method)}${x.reference ? ` · réf. ${esc(x.reference)}` : ''} · déclaré le ${fmtDateTime(x.created_at)}</p>
+          ${x.status !== 'attente' ? `<p class="muted" style="margin:8px 0 0;font-size:.88rem">${x.status === 'valide' ? 'Validé' : 'Refusé'} par ${esc(x.decided_by)} le ${fmtDateTime(x.decided_at)}${x.reason ? ` — <i>${esc(x.reason)}</i>` : ''}</p>`
+            : `<div style="display:flex;gap:8px;margin-top:14px;flex-wrap:wrap"><button class="btn btn-sm" data-ok="${x.id}">Valider le paiement</button><button class="btn btn-quiet btn-sm" data-no="${x.id}">Refuser…</button></div>`}
+        </div></div>`).join('') : '<div class="empty"><h3>Aucun paiement</h3><p>Les paiements déclarés par les clients apparaissent ici.</p></div>';
+      $$('[data-proof]', p).forEach(b => b.onclick = () => zoom(`/api/payments/${b.dataset.proof}/proof`));
+      $$('[data-ok]', p).forEach(b => b.onclick = async () => {
+        const x = payments.find(y => y.id === +b.dataset.ok);
+        if (!await confirmModal(`Valider ${money(x.amount)} ?`, `${x.user_name} : ${x.items_label}, ${x.period_label}. La rédaction de contrats s’ouvre aussitôt pour ce client.`, { confirm: 'Valider le paiement' })) return;
+        try { await api(`/lawyer/payments/${x.id}/decide`, { method: 'POST', body: { decision: 'valide' } }); toast('Paiement validé.'); loaders.paiements(); } catch (e) { toast(e.message, 'error'); }
+      });
+      $$('[data-no]', p).forEach(b => b.onclick = async () => {
+        const x = payments.find(y => y.id === +b.dataset.no);
+        const r = await modal({ title: `Refuser le paiement de ${x.user_name}`, confirm: 'Refuser le paiement', danger: true,
+          body: `<div class="field"><label for="pay-r">Motif du refus (envoyé au client)</label><textarea class="input" id="pay-r" name="reason" required minlength="5" maxlength="500" rows="3" placeholder="Ex. : la capture ne montre ni le montant ni le destinataire."></textarea></div>`,
+          onSubmit: d => api(`/lawyer/payments/${x.id}/decide`, { method: 'POST', body: { decision: 'refuse', reason: d.reason } }) });
+        if (r) { toast('Paiement refusé, le client est prévenu.'); loaders.paiements(); }
+      });
+    };
+    $$('.toolbar [name]', p).forEach(el => el.addEventListener(el.type === 'search' ? 'input' : 'change', () => { f[el.name] = el.value; draw(); }));
+    draw();
+  },
   async portefeuille() {
     const p = panel('portefeuille');
     p.innerHTML = '<span class="loader">Chargement</span>';
