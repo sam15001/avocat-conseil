@@ -2,12 +2,13 @@ import { route } from '../router.mjs';
 import { json, readJson, str, int, fail } from '../http.mjs';
 import { all, get, insert, update, now, children, addChild, addEvent, nextId, putBlob, getBlob } from '../store.mjs';
 import { notify, dm, embeds } from '../discord.mjs';
-import { getCase, canManageCase, changeStatus, assignCase, displayName, isClosed } from '../services.mjs';
+import { getCase, canManageCase, changeStatus, assignCase, displayName, isClosed, convoke } from '../services.mjs';
+import { caseButtons } from '../interactions.mjs';
 import { DOMAIN_BY_SLUG } from '../../shared/domains.mjs';
 import { validateService } from './services.mjs';
 import { contractsOfCase, contractSummary, getContract, contractPdf, attachToCase, detachFromCase } from '../contracts.mjs';
 
-const MAX_FILE = 4 * 1024 * 1024;
+const MAX_FILE = 3 * 1024 * 1024; // Vercel : 4,5 Mo par requête, base64 compris
 const ALLOWED = ['image/png', 'image/jpeg', 'image/webp', 'image/gif', 'application/pdf', 'text/plain'];
 
 // Client représenté : le citoyen lui-même, ou une entreprise qu'il représente
@@ -52,7 +53,7 @@ route('POST', '/api/cases', async ({ req, user }) => {
   });
   await addEvent(c.id, { actor_id: user.id, type: 'created', to_status: 'recue', message: 'Demande déposée depuis l’espace client' });
   if (referent) await addEvent(c.id, { type: 'assign', from_status: 'recue', to_status: 'attribue', message: `Dossier confié à votre avocat référent, ${referent.display_name}` });
-  await notify('requests', embeds.newCase({ ...c, auto_lawyer: referent?.display_name }, user));
+  await notify('requests', embeds.newCase({ ...c, auto_lawyer: referent?.display_name }, user), referent ? {} : { components: await caseButtons(c.number) });
   await dm(user.discord_id, { title: `Demande enregistrée : ${c.number}`, description: `Votre demande « ${title} » a bien été reçue.${referent ? ` Elle est confiée à votre avocat référent, ${referent.display_name}.` : ''} Suivez son avancement dans votre espace client.` }, [['Voir mon dossier', `/dossier.html?n=${c.number}`], ['Prendre rendez-vous', `/rendez-vous.html?dossier=${c.number}`]]);
   if (referent) await dm(referent.discord_id, { title: `Nouveau dossier de votre client : ${c.number}`, description: `${title}\n\nCe client fait partie de votre portefeuille : le dossier vous est confié directement.` }, [['Ouvrir le dossier', `/dossier.html?n=${c.number}`]]);
   return json({ case: { number: c.number, lawyer_name: referent?.display_name ?? null } }, 201);
@@ -96,7 +97,7 @@ route('POST', '/api/cases/:number/documents', async ({ req, params, user }) => {
   if (!ALLOWED.includes(mime)) fail(400, 'Format non accepté. Formats acceptés : PNG, JPG, WEBP, GIF, PDF, TXT.');
   const data = Buffer.from(str(b.data, 'Fichier', { max: 6 * 1024 * 1024 }), 'base64');
   if (!data.length) fail(400, 'Fichier vide.');
-  if (data.length > MAX_FILE) fail(413, 'Fichier trop lourd (4 Mo maximum).');
+  if (data.length > MAX_FILE) fail(413, 'Fichier trop lourd (3 Mo maximum).');
   const internal = staff && b.internal === true;
   const count = (await children('documents', c.id)).length;
   if (count >= 30) fail(400, 'Limite de 30 documents par dossier atteinte.');
@@ -169,6 +170,14 @@ route('POST', '/api/cases/:number/refuse', async ({ req, params, user }) => {
   await addEvent(c.id, { type: 'status', from_status: c.status, to_status: 'attente', message: 'Le dossier est en cours de réattribution' });
   await notify('admin', embeds.lawyerRefused(c, c.lawyer_name, reason));
   return json({ ok: true });
+}, { auth: 1 });
+
+route('POST', '/api/cases/:number/convocation', async ({ req, params, user }) => {
+  const c = await getCase(params.number);
+  if (!c || !canManageCase(user, c)) fail(404, 'Dossier introuvable.');
+  const b = await readJson(req, 5000);
+  const r = await convoke(c, user, { date: str(b.date, 'Date', { max: 10 }), time: str(b.time, 'Heure', { max: 5 }), place: str(b.place, 'Lieu', { max: 200 }), reason: str(b.reason, 'Motif', { max: 800 }) });
+  return json({ ok: true, ...r });
 }, { auth: 1 });
 
 route('POST', '/api/cases/:number/assign', async ({ req, params, user }) => {

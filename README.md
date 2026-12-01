@@ -52,7 +52,11 @@ Sur <https://discord.com/developers/applications> → **New Application** (nom :
 4. **Inviter le bot** : OAuth2 → URL Generator → scopes `bot` + `applications.commands`, permissions `Send Messages`, `Embed Links`, `View Channels`. Ouvrez l'URL générée et ajoutez le bot à votre serveur.
 5. Dans Discord : Paramètres → Avancés → **Mode développeur** activé. Clic droit sur le serveur → Copier l'identifiant → `DISCORD_GUILD_ID`. Faites de même pour les 5 salons et les 3 rôles.
 
-### Étape C — Netlify
+### Étape C — Hébergement : Vercel (recommandé) ou Netlify
+
+**Vercel** : **Add New → Project → Import** le dépôt GitHub. Tout est déjà réglé dans `vercel.json` (build `npm run build`, dossier `dist`, fonction `api/index.mjs`). Ajoutez les variables de `.env.example` dans **Settings → Environment Variables** avant le premier déploiement, puis **Deployments → ⋯ → Redeploy** après chaque modification de variable. Limite Vercel : 4,5 Mo par envoi, d'où les pièces jointes limitées à 3 Mo (les images sont réduites automatiquement). Test local du mode Vercel : `VERCEL_EMULATE=1 npm run dev`.
+
+**Netlify** (toujours possible) :
 
 1. Mettez ce dossier sur GitHub (ou glissez-le avec Netlify CLI), puis **Add new site → Import an existing project**.
 2. Paramètres de build : déjà dans `netlify.toml` (build `npm run build`, dossier `dist`).

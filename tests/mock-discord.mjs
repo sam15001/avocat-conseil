@@ -66,5 +66,11 @@ http.createServer(async (req, res) => {
     } else messages.push({ channel: m[1], ...JSON.parse(body) });
     return send(res, 200, { id: String(messages.length) });
   }
+  const del = p.match(/^\/channels\/([\w-]+)\/messages\/(\d+)$/);
+  if (del && req.method === 'DELETE') {
+    const i = Number(del[2]) - 1;
+    if (!messages[i] || messages[i].channel !== del[1] || messages[i].deleted) return send(res, 404, { message: 'Unknown Message' });
+    messages[i].deleted = true; res.writeHead(204); return res.end();
+  }
   send(res, 404, { message: 'not mocked ' + p });
 }).listen(PORT, () => console.log('mock discord :' + PORT));

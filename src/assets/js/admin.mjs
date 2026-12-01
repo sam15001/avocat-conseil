@@ -111,13 +111,18 @@ const loaders = {
     const byDay = upcoming.reduce((m, a) => ((m[a.date] ||= []).push(a), m), {});
     const row = (a, act) => `<div class="appt"><div class="t">${esc(a.time)}</div>
       <div class="w"><b>${esc(a.client_name)}</b> avec ${esc(a.lawyer_name)}${a.case_number ? ` · <a href="/dossier.html?n=${a.case_number}">${esc(a.case_number)}</a>` : ''}<small>${(a.domains || [a.domain]).map(domainName).map(esc).join(' + ')}${a.service ? ` · ${esc(a.service)}` : ''} — ${esc(a.reason)}</small></div>
-      <div style="display:flex;gap:6px">${act ? `<button class="btn btn-ghost btn-sm" data-done="${a.id}">Terminé</button><button class="btn btn-quiet btn-sm" data-cancel="${a.id}">Annuler</button>` : `<span class="pill s-${a.status}">${{ confirme: 'Non clôturé', annule: 'Annulé', termine: 'Terminé' }[a.status]}</span>`}</div></div>`;
+      <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap">${act ? `<button class="btn btn-ghost btn-sm" data-done="${a.id}">Terminé</button><button class="btn btn-quiet btn-sm" data-cancel="${a.id}">Annuler</button>` : `<span class="pill s-${a.status}">${{ confirme: 'Non clôturé', annule: 'Annulé', termine: 'Terminé' }[a.status]}</span>`}<button class="btn btn-quiet btn-sm" data-del-appt="${a.id}" title="Supprimer définitivement" aria-label="Supprimer le rendez-vous">Supprimer</button></div></div>`;
     p.innerHTML = `<div class="card"><h2>À venir</h2>${Object.keys(byDay).length ? Object.entries(byDay).map(([d, list]) => `<div class="agenda-day"><h4>${esc(d === today ? "Aujourd'hui" : fmtDay(d))}</h4>${list.map(a => row(a, true)).join('')}</div>`).join('') : '<p class="muted">Aucun rendez-vous à venir.</p>'}</div>
       <div class="card"><h2>Passés et annulés</h2>${past.length ? past.map(a => row(a, false)).join('') : '<p class="muted">Aucun.</p>'}</div>`;
     $$('[data-done]', p).forEach(b => b.onclick = async () => { try { await api(`/appointments/${b.dataset.done}/complete`, { method: 'POST' }); toast('Rendez-vous marqué comme terminé.'); loaders['rendez-vous'](); } catch (e) { toast(e.message, 'error'); } });
     $$('[data-cancel]', p).forEach(b => b.onclick = async () => {
       if (!await confirmModal('Annuler ce rendez-vous ?', 'Le client sera prévenu sur Discord.', { confirm: 'Annuler le rendez-vous', cancel: 'Garder', danger: true })) return;
       try { await api(`/appointments/${b.dataset.cancel}/cancel`, { method: 'POST' }); toast('Rendez-vous annulé.'); loaders['rendez-vous'](); } catch (e) { toast(e.message, 'error'); }
+    });
+    $$('[data-del-appt]', p).forEach(b => b.onclick = async () => {
+      const a = appointments.find(x => x.id === +b.dataset.delAppt);
+      if (!await confirmModal('Supprimer ce rendez-vous ?', `${a ? `${a.client_name} avec ${a.lawyer_name}, le ${fmtDay(a.date)} à ${a.time}. ` : ''}Il disparaît de l’agenda et des statistiques, sans message au client. Pour prévenir le client, utilisez plutôt « Annuler ».`, { confirm: 'Supprimer définitivement', cancel: 'Garder', danger: true })) return;
+      try { await api(`/appointments/${b.dataset.delAppt}`, { method: 'DELETE' }); toast('Rendez-vous supprimé.'); loaders['rendez-vous'](); } catch (e) { toast(e.message, 'error'); }
     });
   },
 

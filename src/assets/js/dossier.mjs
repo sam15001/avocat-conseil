@@ -26,6 +26,7 @@ function progress(status) {
 }
 
 const eventText = e => {
+  if (e.type === 'convocation') return `<b>Convocation</b> — ${esc(e.message || '')}`;
   if (e.type === 'status' || e.type === 'appointment' || e.type === 'assign' || e.type === 'accept') {
     const st = e.to_status && e.from_status !== e.to_status ? ` — ${STATUS_BY_KEY[e.to_status]?.label}` : '';
     return `${esc(e.message || STATUS_BY_KEY[e.to_status]?.label || '')}${e.type === 'status' && e.message ? st : ''}`;
@@ -108,6 +109,9 @@ function staffPanel(c) {
       <div class="field"><label for="st-msg">Message au client (facultatif)</label><textarea class="input" id="st-msg" name="message" maxlength="1000" style="min-height:80px"></textarea></div>
       <button class="btn btn-sm" type="submit">Mettre à jour le statut</button>
     </form>
+    ${!CLOSED.includes(c.status) ? `<div style="border-top:1px solid var(--line);margin-top:22px;padding-top:20px;display:grid;gap:8px">
+      <button class="btn btn-ghost btn-sm" id="convoke">Convoquer le client</button>
+      <p class="hint" style="margin:0">Message privé Discord au client et annonce dans le salon des convocations.</p></div>` : ''}
     ${me.role >= 2 ? `<div style="border-top:1px solid var(--line);margin-top:22px;padding-top:20px;display:grid;gap:10px">
       <button class="btn btn-ghost btn-sm" id="assign">${c.lawyer_id ? 'Réattribuer le dossier' : 'Attribuer à un avocat'}</button>
       <button class="btn btn-ghost btn-sm" id="edit">Modifier les informations</button>
@@ -119,8 +123,25 @@ function staffPanel(c) {
   </div>`;
 }
 
+const CLOSED = ['cloture', 'refuse'];
+
+async function convokeModal(c, done) {
+  const today = ymd(new Date());
+  const r = await modal({ title: `Convoquer ${c.client_name}`, confirm: 'Envoyer la convocation',
+    body: `<div class="form" style="gap:16px">
+      <div class="field-row" style="display:grid;grid-template-columns:1fr 1fr;gap:12px">
+        <div class="field"><label for="cv-d">Date</label><input class="input" type="date" id="cv-d" name="date" required min="${today}" value="${today}"></div>
+        <div class="field"><label for="cv-t">Heure</label><input class="input" type="time" id="cv-t" name="time" required value="18:00"></div></div>
+      <div class="field"><label for="cv-p">Lieu</label><input class="input" id="cv-p" name="place" required maxlength="200" value="Cabinet Dominion Law Firm, Portola Drive, Rockford Hills"></div>
+      <div class="field"><label for="cv-r">Motif</label><textarea class="input" id="cv-r" name="reason" required maxlength="800" style="min-height:90px" placeholder="Ex. : signature de documents, point sur la procédure…"></textarea></div>
+      <p class="hint" style="margin:0">Le client reçoit la convocation en message privé Discord. Elle est aussi publiée dans le salon des convocations et ajoutée à l’historique du dossier.</p></div>`,
+    onSubmit: d => api(`/cases/${c.number}/convocation`, { method: 'POST', body: d }) });
+  if (r) { toast(r.dm === false ? 'Convocation enregistrée. Message privé impossible : le client est mentionné dans le salon.' : 'Convocation envoyée au client.'); done(); }
+}
+
 function bind(c) {
   const reload = () => load();
+  $('#convoke')?.addEventListener('click', () => convokeModal(c, reload));
   const dz = $('#upload') ? dropzone($('#upload')) : null;
   $('#up-send')?.addEventListener('click', e => withLoading(e.currentTarget, async () => {
     if (!dz.files.length) return toast('Ajoutez au moins un fichier.', 'error');

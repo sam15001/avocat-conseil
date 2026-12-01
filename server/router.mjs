@@ -61,7 +61,7 @@ async function diagnostic() {
   const ss = process.env.SESSION_SECRET || '';
   if (ss && ss.length < 32) out.variables.SESSION_SECRET = `TROP COURTE (${ss.length} caractères, 32 minimum)`;
   const su = (process.env.SITE_URL || '').trim();
-  if (su && !/^https:\/\/[^/]+\/?$/.test(su)) out.variables.SITE_URL = `INCORRECTE (« ${su} ») : mettez https://votre-site.netlify.app sans rien après`;
+  if (su && !/^https:\/\/[^/]+\/?$/.test(su)) out.variables.SITE_URL = `INCORRECTE (« ${su} ») : mettez https://votre-site.vercel.app sans rien après`;
   const fu = ((process.env.FIREBASE_DATABASE_URL || '').match(/https?:\/\/[^\s"'\/]+/) || [''])[0];
   if (!fu && E('FIREBASE_DATABASE_URL')) out.variables.FIREBASE_DATABASE_URL = 'INCORRECTE : la valeur doit commencer par https://';
   if (fu && !/^https:\/\/[^/]+\.(firebaseio\.com|firebasedatabase\.app)\/?$/.test(fu)) out.variables.FIREBASE_DATABASE_URL = `INCORRECTE (« ${fu} ») : copiez l'URL affichée en haut de Realtime Database`;

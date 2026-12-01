@@ -371,7 +371,7 @@ route('PUT', '/api/admin/settings', async ({ req }) => {
 // ── Outils Discord (direction) : installer les commandes slash et tester les salons, sans rien installer en local
 route('POST', '/api/admin/discord/commands', async () => {
   const { DISCORD_APPLICATION_ID: app, DISCORD_GUILD_ID: guild, DISCORD_BOT_TOKEN: token } = process.env;
-  if (!app || !guild || !token) fail(400, 'DISCORD_APPLICATION_ID, DISCORD_GUILD_ID et DISCORD_BOT_TOKEN doivent être renseignés dans Netlify.');
+  if (!app || !guild || !token) fail(400, 'DISCORD_APPLICATION_ID, DISCORD_GUILD_ID et DISCORD_BOT_TOKEN doivent être renseignés dans les variables d’environnement (Vercel).');
   const { COMMANDS } = await import('../interactions.mjs');
   const r = await discordFetch(`/applications/${app}/guilds/${guild}/commands`, { method: 'PUT', body: COMMANDS });
   if (!r.ok) fail(502, `Discord a refusé l'installation (${r.status}). Vérifiez le token du bot, l'identifiant d'application et que le bot est bien sur le serveur.`);
@@ -379,10 +379,10 @@ route('POST', '/api/admin/discord/commands', async () => {
 }, { auth: 3 });
 
 route('POST', '/api/admin/discord/test', async ({ user }) => {
-  if (!process.env.DISCORD_BOT_TOKEN) fail(400, 'DISCORD_BOT_TOKEN manquant dans Netlify.');
+  if (!process.env.DISCORD_BOT_TOKEN) fail(400, 'DISCORD_BOT_TOKEN manquant dans les variables d’environnement (Vercel).');
   const settings = await getSettings({ fresh: true });
   const results = [];
-  for (const key of ['requests', 'appointments', 'active', 'closed', 'admin']) {
+  for (const key of ['requests', 'appointments', 'active', 'closed', 'admin', 'reviews', 'convocations']) {
     if (!settings[`channel_${key}`]) { results.push({ key, label: SETTING_KEYS[`channel_${key}`].label, ok: false, error: 'Identifiant non renseigné' }); continue; }
     const r = await notify(key, { title: 'Test de connexion', description: `Message de test envoyé depuis l'administration par ${user.rp_name || user.global_name || user.username}. Ce salon est bien relié au site.` });
     results.push({ key, label: SETTING_KEYS[`channel_${key}`].label, ok: !!r?.ok, error: r?.ok ? null : (r?.status === 403 ? 'Le bot n’a pas accès à ce salon' : r?.status === 404 ? 'Salon introuvable' : r?.status === 401 ? 'Token du bot invalide' : 'Envoi impossible') });

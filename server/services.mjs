@@ -1,7 +1,7 @@
 // Règles métier partagées par le site et les commandes Discord.
-import { all, get, update, addEvent, now, availabilityOf } from './store.mjs';
+import { all, get, update, insert, addEvent, now, availabilityOf } from './store.mjs';
 import { fail } from './http.mjs';
-import { notify, dm, embeds, channelForStatus } from './discord.mjs';
+import { notify, dm, embeds, channelForStatus, formatDateFr } from './discord.mjs';
 import { STATUS_BY_KEY, CLOSED_STATUSES } from '../shared/domains.mjs';
 
 export const displayName = u => u ? (u.rp_name || u.global_name || u.username) : '—';
@@ -55,15 +55,16 @@ export async function changeStatus(c, to, actor, message = null) {
   const updated = { ...c, status: to, updated_at: t };
   await notify(channelForStatus(to), embeds.statusChange(updated, from, to, c.lawyer_name, displayName(actor), message));
   if (c.client_discord_id) {
+    const askReview = to === 'cloture' && !c.review;
     await dm(c.client_discord_id, {
       title: `Votre dossier ${c.number}`,
-      description: `Nouveau statut : **${STATUS_BY_KEY[to].label}**${message ? `\n\n${message}` : ''}`
-    }, [['Voir mon dossier', `/dossier.html?n=${c.number}`]]);
+      description: `Nouveau statut : **${STATUS_BY_KEY[to].label}**${message ? `\n\n${message}` : ''}${askReview ? '\n\nVotre avis nous aide à progresser : notez le cabinet en un clic.' : ''}`
+    }, [['Voir mon dossier', `/dossier.html?n=${c.number}`]], askReview ? reviewButton(c.number) : []);
   }
   return updated;
 }
 
-export async function assignCase(c, lawyerId, actor) {
+export async function assignCase(c, lawyerId, actor, { selfTake = false } = {}) {
   if (isClosed(c.status)) fail(400, 'Ce dossier est clôturé.');
   const lawyer = await getLawyer(lawyerId);
   if (!lawyer || !lawyer.active) fail(400, 'Avocat introuvable ou inactif.');
@@ -71,13 +72,15 @@ export async function assignCase(c, lawyerId, actor) {
   if (c.client_referent_id && c.client_referent_id !== lawyerId) {
     fail(409, `Ce client est suivi par ${c.client_referent_name}, son avocat référent. Pour confier ce dossier à un autre avocat, transférez d'abord le client depuis Administration → Clients.`);
   }
-  const newStatus = ['recue', 'attente'].includes(c.status) ? 'attribue' : c.status;
-  await update('cases', c.id, { lawyer_id: lawyerId, lawyer_accepted: null, status: newStatus, updated_at: now() });
-  await addEvent(c.id, { actor_id: actor.id, type: 'assign', from_status: c.status, to_status: newStatus, message: `Dossier confié à ${lawyer.display_name}` });
+  const newStatus = ['recue', 'attente'].includes(c.status) ? (selfTake ? 'en_cours' : 'attribue') : c.status;
+  await update('cases', c.id, { lawyer_id: lawyerId, lawyer_accepted: selfTake ? true : null, status: newStatus, updated_at: now() });
+  await addEvent(c.id, { actor_id: actor.id, type: 'assign', from_status: c.status, to_status: newStatus, message: selfTake ? `Dossier pris en charge par ${lawyer.display_name}` : `Dossier confié à ${lawyer.display_name}` });
   await setReferentIfNone(c.client_id, lawyerId);
   const updated = { ...c, lawyer_id: lawyerId, status: newStatus };
   await notify('active', embeds.assign(updated, lawyer.display_name, displayName(actor)));
-  if (lawyer.discord_id) {
+  if (selfTake) {
+    if (c.client_discord_id) await dm(c.client_discord_id, { title: `Votre dossier ${c.number}`, description: `Votre dossier est pris en charge par **${lawyer.display_name}**.` }, [['Voir mon dossier', `/dossier.html?n=${c.number}`]]);
+  } else if (lawyer.discord_id) {
     await dm(lawyer.discord_id, { title: `Nouveau dossier attribué : ${c.number}`, description: `${c.title}\n\nAcceptez ou refusez la prise en charge depuis votre espace avocat.` }, [['Ouvrir le dossier', `/dossier.html?n=${c.number}`]]);
   }
   return { ...updated, lawyer_name: lawyer.display_name };
@@ -152,4 +155,41 @@ export async function setReferentIfNone(clientId, lawyerId) {
     await update('cases', c.id, { lawyer_id: lawyerId, lawyer_accepted: true, status: 'attribue', updated_at: now() });
     await addEvent(c.id, { type: 'assign', to_status: 'attribue', message: 'Dossier confié à votre avocat référent' });
   }
+}
+
+// ── Avis clients : bouton envoyé au client à la clôture de son dossier
+export const reviewButton = number => [{ type: 1, components: [{ type: 2, style: 1, label: 'Laisser un avis', emoji: { name: '⭐' }, custom_id: `review:${number}` }] }];
+
+export async function saveReview(c, clientDiscordId, rating, comment) {
+  if (c.client_discord_id !== clientDiscordId) fail(403, 'Seul le client du dossier peut laisser un avis.');
+  if (c.status !== 'cloture') fail(400, 'Vous pourrez laisser un avis une fois le dossier clôturé.');
+  if (c.review) fail(400, 'Vous avez déjà laissé un avis pour ce dossier. Merci !');
+  const r = Number(String(rating).trim().replace(/\/5$/, '').replace(',', '.'));
+  if (!Number.isInteger(r) || r < 1 || r > 5) fail(400, 'La note doit être un nombre entier entre 1 et 5.');
+  const text = String(comment || '').trim().slice(0, 800);
+  const row = await insert('reviews', { case_id: c.id, client_id: c.client_id, lawyer_id: c.lawyer_id || null, domain: c.domain, rating: r, comment: text });
+  await update('cases', c.id, { review: r });
+  await addEvent(c.id, { type: 'review', message: `Avis du client : ${r}/5`, internal: true });
+  await notify('reviews', embeds.review({ rating: r, comment: text }, c.client_name, c));
+  return row;
+}
+
+// ── Convocation du client au cabinet (site ou /convocation)
+export async function convoke(c, actor, { date, time, place, reason }) {
+  if (isClosed(c.status)) fail(400, 'Ce dossier est clôturé.');
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date || '') || !/^\d{2}:\d{2}$/.test(time || '')) fail(400, 'Date ou heure invalide.');
+  if (new Date(`${date}T23:59:59Z`) < new Date(Date.now() - 864e5)) fail(400, 'Cette date est déjà passée.');
+  place = String(place || '').trim(); reason = String(reason || '').trim();
+  if (place.length < 2 || place.length > 200) fail(400, 'Indiquez le lieu (200 caractères maximum).');
+  if (reason.length < 3 || reason.length > 800) fail(400, 'Indiquez le motif (3 à 800 caractères).');
+  const v = { date, time, place, reason };
+  await addEvent(c.id, { actor_id: actor.id, type: 'convocation', message: `Convocation le ${formatDateFr(date, time)} — ${place}. Motif : ${reason}` });
+  await update('cases', c.id, { updated_at: now() });
+  const by = displayName(actor);
+  const sent = await dm(c.client_discord_id, { title: `Convocation — dossier ${c.number}`, description: `Vous êtes convoqué(e) par **Dominion Law Firm**.`,
+    fields: [{ name: 'Date', value: formatDateFr(date, time), inline: true }, { name: 'Lieu', value: place, inline: true }, { name: 'Motif', value: reason }, { name: 'Convoqué par', value: by }] },
+    [['Voir mon dossier', `/dossier.html?n=${c.number}`]]);
+  const ping = /^\d{15,22}$/.test(c.client_discord_id || '') ? c.client_discord_id : null;
+  await notify('convocations', embeds.convocation(v, c, c.client_name, by), ping ? { content: `<@${ping}>`, mentions: [ping] } : {});
+  return { dm: !!sent?.ok };
 }

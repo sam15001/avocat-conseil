@@ -142,9 +142,21 @@ async function applySitePhotos() {
 }
 applySitePhotos();
 
+const MAX_DOC = 3 * 1024 * 1024;
+async function shrinkToFile(f) {
+  for (const [w, q] of [[2000, 0.86], [1600, 0.8], [1200, 0.75]]) {
+    const { preview } = await resizeImage(f, w, q);
+    const blob = await (await fetch(preview)).blob();
+    if (blob.size <= MAX_DOC) return new File([blob], f.name.replace(/\.\w+$/, '') + '.jpg', { type: 'image/jpeg' });
+  }
+  return f;
+}
+
 export async function uploadFiles(caseNumber, files, { internal = false } = {}) {
-  for (const f of files) {
-    if (f.size > 4 * 1024 * 1024) throw new Error(`${f.name} dépasse 4 Mo.`);
+  for (let f of files) {
+    // Captures d'écran trop lourdes : réduites automatiquement dans le navigateur
+    if (f.size > MAX_DOC && /^image\/(png|jpeg|webp)$/.test(f.type)) f = await shrinkToFile(f);
+    if (f.size > MAX_DOC) throw new Error(`${f.name} dépasse 3 Mo.`);
     await api(`/cases/${encodeURIComponent(caseNumber)}/documents`, { method: 'POST', body: { filename: f.name, mime: f.type || 'application/octet-stream', data: await fileToBase64(f), internal } });
   }
 }
@@ -152,11 +164,11 @@ export async function uploadFiles(caseNumber, files, { internal = false } = {}) 
 // Zone de dépôt de fichiers réutilisable
 export function dropzone(root) {
   const files = [];
-  root.innerHTML = `<div class="dropzone" tabindex="0" role="button">Déposez vos pièces ici ou <u>parcourez</u><br><small>PNG, JPG, WEBP, GIF, PDF ou TXT · 4 Mo maximum par fichier</small></div>
+  root.innerHTML = `<div class="dropzone" tabindex="0" role="button">Déposez vos pièces ici ou <u>parcourez</u><br><small>PNG, JPG, WEBP, GIF, PDF ou TXT · 3 Mo maximum par fichier (images réduites automatiquement)</small></div>
     <input type="file" multiple hidden accept=".png,.jpg,.jpeg,.webp,.gif,.pdf,.txt"><ul class="file-list"></ul>`;
   const dz = $('.dropzone', root), input = $('input', root), list = $('.file-list', root);
   const render = () => { list.innerHTML = files.map((f, i) => `<li><span>${esc(f.name)} · ${fmtSize(f.size)}</span><button type="button" data-i="${i}" aria-label="Retirer ${esc(f.name)}">Retirer</button></li>`).join(''); };
-  const add = fl => { for (const f of fl) { if (f.size > 4 * 1024 * 1024) toast(`${f.name} dépasse 4 Mo.`, 'error'); else files.push(f); } render(); };
+  const add = fl => { for (const f of fl) { if (f.size > MAX_DOC && !/^image\/(png|jpeg|webp)$/.test(f.type)) toast(`${f.name} dépasse 3 Mo.`, 'error'); else files.push(f); } render(); };
   dz.onclick = () => input.click();
   dz.onkeydown = e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); input.click(); } };
   input.onchange = () => { add(input.files); input.value = ''; };

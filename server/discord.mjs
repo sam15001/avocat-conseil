@@ -4,7 +4,7 @@ import { DISCORD_API, SITE_URL, getSettings } from './config.mjs';
 import { STATUS_BY_KEY, DOMAIN_BY_SLUG } from '../shared/domains.mjs';
 
 const GOLD = 0xB08D57;
-const COLORS = { requests: GOLD, appointments: 0x8A9BA8, active: 0xC9A96E, closed: 0x6B6B6B, admin: 0x9E4B3C };
+const COLORS = { requests: GOLD, appointments: 0x8A9BA8, active: 0xC9A96E, closed: 0x6B6B6B, admin: 0x9E4B3C, reviews: 0xD4AF37, convocations: 0x5B6B8C };
 
 export async function discordFetch(path, { method = 'GET', body, bot = true, token, form } = {}) {
   const headers = {};
@@ -21,7 +21,7 @@ export async function discordFetch(path, { method = 'GET', body, bot = true, tok
 }
 
 // Envoi dans un salon configuré. Ne bloque jamais l'action principale en cas d'échec.
-export async function notify(channelKey, embed) {
+export async function notify(channelKey, embed, { components, content, mentions } = {}) {
   try {
     if (!process.env.DISCORD_BOT_TOKEN) return { skipped: 'no-token' };
     const settings = await getSettings();
@@ -29,7 +29,8 @@ export async function notify(channelKey, embed) {
     if (!channel) return { skipped: 'no-channel' };
     const r = await discordFetch(`/channels/${channel}/messages`, {
       method: 'POST',
-      body: { embeds: [{ color: COLORS[channelKey] ?? GOLD, timestamp: new Date().toISOString(), footer: { text: 'Dominion Law Firm - Avocat & Conseil' }, ...embed }], allowed_mentions: { parse: [] } }
+      body: { ...(content ? { content } : {}), embeds: [{ color: COLORS[channelKey] ?? GOLD, timestamp: new Date().toISOString(), footer: { text: 'Dominion Law Firm - Avocat & Conseil' }, ...embed }],
+        ...(components ? { components } : {}), allowed_mentions: mentions ? { users: mentions } : { parse: [] } }
     });
     if (!r.ok) console.error('[discord] notify', channelKey, r.status, r.data);
     return r;
@@ -73,14 +74,14 @@ export async function postMessage(channelId, body) {
   return discordFetch(`/channels/${channelId}/messages`, { method: 'POST', body });
 }
 
-export async function dm(discordId, embed, buttons = [['Ouvrir mon espace client', '/espace-client.html']]) {
+export async function dm(discordId, embed, buttons = [['Ouvrir mon espace client', '/espace-client.html']], extraRows = []) {
   try {
     if (!/^\d{15,22}$/.test(discordId || '')) return { skipped: 'no-discord' };
     if (!process.env.DISCORD_BOT_TOKEN || process.env.DISCORD_DM_CONFIRMATIONS === 'false') return { skipped: true };
     const ch = await discordFetch('/users/@me/channels', { method: 'POST', body: { recipient_id: discordId } });
     if (!ch.ok) return ch;
     return await discordFetch(`/channels/${ch.data.id}/messages`, {
-      method: 'POST', body: { embeds: [{ color: GOLD, footer: { text: 'Dominion Law Firm - Avocat & Conseil' }, ...embed }], ...(buttons?.length ? { components: linkButtons(...buttons) } : {}) }
+      method: 'POST', body: { embeds: [{ color: GOLD, footer: { text: 'Dominion Law Firm - Avocat & Conseil' }, ...embed }], components: [...extraRows, ...(buttons?.length ? linkButtons(...buttons) : [])] }
     });
   } catch (e) { return { error: e.message }; }
 }
@@ -122,6 +123,34 @@ export const embeds = {
         : a.service ? [{ name: 'Prestation', value: trunc(a.service, 200), inline: true }] : []),
       ...(a.case_number ? [{ name: 'Dossier', value: a.case_number, inline: true }] : []),
       { name: 'Motif', value: trunc(a.reason, 500) }
+    ]
+  }),
+  deleteAppointment: (a, who) => ({
+    title: 'Rendez-vous supprimé',
+    description: 'Le rendez-vous a été retiré de l’agenda (erreur ou test).',
+    fields: [
+      { name: 'Date', value: formatDateFr(a.date, a.time), inline: true },
+      { name: 'Avocat', value: a.lawyer_name || '—', inline: true },
+      { name: 'Supprimé par', value: who, inline: true }
+    ]
+  }),
+  review: (r, clientName, c) => ({
+    title: `${'★'.repeat(r.rating)}${'☆'.repeat(5 - r.rating)} — Avis client`,
+    description: r.comment ? `« ${trunc(r.comment, 900)} »` : '_Sans commentaire._',
+    fields: [
+      { name: 'Client', value: clientName, inline: true },
+      { name: 'Domaine', value: domainName(c.domain), inline: true },
+      ...(c.lawyer_name ? [{ name: 'Avocat', value: c.lawyer_name, inline: true }] : [])
+    ]
+  }),
+  convocation: (v, c, clientName, by) => ({
+    title: `Convocation — ${c.number}`,
+    description: `${clientName} est convoqué(e) au cabinet.`,
+    fields: [
+      { name: 'Date', value: formatDateFr(v.date, v.time), inline: true },
+      { name: 'Lieu', value: trunc(v.place, 200), inline: true },
+      { name: 'Convoqué par', value: by, inline: true },
+      { name: 'Motif', value: trunc(v.reason, 800) }
     ]
   }),
   cancelAppointment: (a, who, lawyerName) => ({

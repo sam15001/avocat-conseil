@@ -444,9 +444,9 @@ with sync_playwright() as p:
     pub.request.post(BASE + '/api/public/contact', headers=H, data=json.dumps({'name': 'Test', 'contact': 'x', 'subject': 'Salon modifié', 'message': 'Vérifie le nouveau salon admin.'}))
     check('Salon modifié dans l’administration pris en compte par le bot', any('Salon modifié' in m['embeds'][0]['title'] for m in messages('300000000000000099')))
     st, cm = api(d, '/admin/discord/commands', 'POST')
-    check('Bouton « Installer les commandes Discord » (10 commandes)', st == 200 and len(cm['commands']) == 10 and '/contrat' in cm['commands'], cm)
+    check('Bouton « Installer les commandes Discord » (11 commandes)', st == 200 and len(cm['commands']) == 11 and '/contrat' in cm['commands'] and '/convocation' in cm['commands'], cm)
     st, tc = api(d, '/admin/discord/test', 'POST')
-    check('Bouton « Tester les salons » : 5 salons joignables', st == 200 and all(x['ok'] for x in tc['results']) and len(tc['results']) == 5, tc)
+    check('Bouton « Tester les salons » : 5 salons joignables (+ #avis et #convocation signalés si vides)', st == 200 and all(x['ok'] for x in tc['results'][:5]) and [x['key'] for x in tc['results'][5:]] == ['reviews', 'convocations'] and all(x['error'] == 'Identifiant non renseigné' for x in tc['results'][5:]), tc)
     check('Outils Discord réservés à la direction', api(r, '/admin/discord/commands', 'POST')[0] == 403)
     st, _ = api(d, '/admin/discord/welcome', 'POST')
     check('Message d’accueil refusé tant que le salon n’est pas renseigné', st == 400)
@@ -627,6 +627,104 @@ with sync_playwright() as p:
     c.screenshot(path=f'{SHOTS}/20-dossier-contrats.png', full_page=True)
     r.goto(BASE + f'/dossier.html?n={enum}'); r.wait_for_selector('#attach-contract')
     check('Équipe : bouton « Joindre un contrat » sur le dossier', r.locator('[data-detach]').count() == 2)
+
+    print('\n[10e] Automatisations Discord : boutons des demandes, avis, convocations, suppression de RDV')
+    CH['reviews'], CH['convoc'] = '300000000000000006', '300000000000000007'
+    st, _ = api(d, '/admin/settings', 'PUT', {'settings': {'channel_reviews': CH['reviews'], 'channel_convocations': CH['convoc']}})
+    check('Paramètres : salons #avis et #convocation enregistrés', st == 200, st)
+    RESP, AV1, AV2, CIT1, JADE = '500000000000000006', '500000000000000004', '500000000000000005', '500000000000000002', '500000000000000008'
+    j_ctx, j = login(browser, 'citoyen3')
+    api(r, f"/admin/clients/{api(j, '/me')[1]['user']['id']}/referent", 'PUT', {'lawyer_id': None})
+    nums = []
+    for t in ('Litige avec mon garage', 'Bail commercial à relire', 'Recours contre une amende'):
+        nums.append(api(j, '/cases', 'POST', {'domain': 'civil', 'title': t, 'description': 'Description suffisamment longue pour être acceptée par le formulaire du site.'})[1]['case']['number'])
+    A, B, C = nums
+    msgA = [m for m in messages(CH['requests']) if A in m['embeds'][0]['title']][-1]
+    comps = json.dumps(msgA.get('components', []))
+    check('Nouvelle demande : boutons « Prendre », « Refuser » et liste « Attribuer à »', f'dtake:{A}' in comps and f'drefuse:{A}' in comps and f'dassign:{A}' in comps and 'Harvey Collins' in comps, comps[:300])
+    def press(cid, who, roles, values=None, kind=3, fields=None, msg=None):
+        data = {'custom_id': cid, 'component_type': 3 if values else 2}
+        if values: data['values'] = values
+        if fields is not None: data = {'custom_id': cid, 'components': [{'type': 1, 'components': [{'type': 4, 'custom_id': k, 'value': v}]} for k, v in fields.items()]}
+        return interaction({'type': kind, 'data': data, 'member': member(who, roles), 'message': msg or {'embeds': msgA['embeds']}})
+    resp = press(f'dtake:{C}', CIT1, [])
+    check('« Prendre le dossier » refusé à un citoyen', resp['type'] == 4 and 'avocats' in resp['data']['content'], resp)
+    resp = press(f'dtake:{C}', AV1, ['400000000000000001'])
+    cc = api(r, f'/cases/{C}')[1]['case']
+    check('« Prendre le dossier » : avocat attribué, prise en charge acceptée', resp['type'] == 7 and 'Harvey Collins' in json.dumps(resp) and resp['data']['components'] == [] and cc['lawyer_name'] == 'Harvey Collins' and cc['status'] == 'en_cours' and cc['lawyer_accepted'] is True, (resp, cc))
+    check('… le client est prévenu en message privé', any(m['channel'] == 'dm-' + JADE and 'pris en charge par' in json.dumps(m) for m in messages()))
+    resp = press(f'dtake:{C}', AV2, ['400000000000000001'])
+    check('Dossier déjà pris : second avocat refusé', resp['type'] == 4 and 'déjà confié' in resp['data']['content'], resp)
+    resp = press(f'dassign:{A}', AV2, ['400000000000000001'], values=[str(a1_id)])
+    check('« Attribuer à » refusé à un simple avocat', resp['type'] == 4 and 'responsables' in resp['data']['content'], resp)
+    resp = press(f'dassign:{A}', RESP, ['400000000000000002'], values=[str(a1_id)])
+    check('« Attribuer à » par le responsable', resp['type'] == 7 and api(r, f'/cases/{A}')[1]['case']['lawyer_name'] == 'Harvey Collins', resp)
+    resp = press(f'drefuse:{B}', RESP, ['400000000000000002'])
+    check('« Refuser » ouvre un formulaire de motif', resp['type'] == 9 and resp['data']['custom_id'] == f'drefusem:{B}', resp)
+    resp = press(f'drefusem:{B}', RESP, ['400000000000000002'], kind=5, fields={'motif': 'Hors de nos domaines.'})
+    cb = api(r, f'/cases/{B}')[1]['case']
+    check('Demande refusée depuis Discord : statut « refusée », motif envoyé au client', resp['type'] == 7 and cb['status'] == 'refuse' and any(m['channel'] == 'dm-' + JADE and 'Hors de nos domaines' in json.dumps(m) for m in messages()), (resp, cb['status']))
+
+    # Avis : Harvey clôture le dossier A de Jade
+    api(a1, f'/cases/{A}/status', 'POST', {'status': 'cloture', 'message': 'Litige réglé à l’amiable.'})
+    rnum, CIT1, JADE_ = A, JADE, CIT1
+    dmrev = [m for m in messages('dm-' + CIT1) if f'review:{rnum}' in json.dumps(m)]
+    check('Clôture : bouton « Laisser un avis » envoyé au client', len(dmrev) == 1, len(dmrev))
+    rv = lambda cid, uid, kind=3, fields=None: interaction({'type': kind, 'user': {'id': uid, 'username': 'x'}, 'message': {'embeds': dmrev[0]['embeds']},
+        'data': {'custom_id': cid} if fields is None else {'custom_id': cid, 'components': [{'type': 1, 'components': [{'type': 4, 'custom_id': k, 'value': v}]} for k, v in fields.items()]}})
+    check('Avis : un autre utilisateur ne peut pas noter', rv(f'review:{rnum}', JADE_)['type'] == 4)
+    resp = rv(f'review:{rnum}', CIT1)
+    check('Avis : le bouton ouvre le formulaire (note + commentaire)', resp['type'] == 9 and 'note' in json.dumps(resp), resp)
+    resp = rv(f'reviewm:{rnum}', CIT1, 5, {'note': '7', 'commentaire': ''})
+    check('Avis : note hors de 1 à 5 refusée', resp['type'] == 4 and 'entre 1 et 5' in resp['data']['content'], resp)
+    resp = rv(f'reviewm:{rnum}', CIT1, 5, {'note': '5', 'commentaire': 'Avocat très réactif, litige réglé !'})
+    pub = [m for m in messages(CH['reviews']) if 'Avis client' in m['embeds'][0]['title']]
+    check('Avis publié dans #avis (5 étoiles, commentaire)', resp['type'] == 7 and 'Merci' in resp['data']['content'] and len(pub) == 1 and '★★★★★' in pub[0]['embeds'][0]['title'] and 'réactif' in pub[0]['embeds'][0]['description'], (resp, pub))
+    check('Avis : un seul avis par dossier', 'déjà' in json.dumps(ensure_ascii=False, obj=rv(f'reviewm:{rnum}', CIT1, 5, {'note': '1', 'commentaire': ''})))
+    CIT1 = JADE_
+
+    # Convocations
+    st, cv = api(a1, f'/cases/{C}/convocation', 'POST', {'date': (date.today() + timedelta(days=3)).isoformat(), 'time': '18:30', 'place': 'Cabinet, Rockford Hills', 'reason': 'Signature de la plainte'})
+    pubc = [m for m in messages(CH['convoc']) if C in m['embeds'][0]['title']]
+    check('Convocation depuis le site : MP au client + annonce mentionnant le client', st == 200 and any(m['channel'] == 'dm-' + JADE and 'Convocation' in json.dumps(m) for m in messages()) and pubc and pubc[0]['content'] == f'<@{JADE}>' and pubc[0]['allowed_mentions'] == {'users': [JADE]}, (st, cv, pubc))
+    check('Convocation ajoutée à l’historique visible du client', any(e['type'] == 'convocation' for e in api(j, f'/cases/{C}')[1]['events']))
+    check('Convocation refusée à un avocat non attribué', api(a2, f'/cases/{C}/convocation', 'POST', {'date': '2030-01-01', 'time': '10:00', 'place': 'X lieu', 'reason': 'Motif test'})[0] == 404)
+    check('Convocation : date passée refusée', api(a1, f'/cases/{C}/convocation', 'POST', {'date': '2020-01-01', 'time': '10:00', 'place': 'X lieu', 'reason': 'Motif test'})[0] == 400)
+    opts = lambda **k: [{'name': n, 'value': v} for n, v in k.items()]
+    resp = interaction({'type': 2, 'data': {'name': 'convocation', 'options': opts(numero=C, date='31/02/20xx', heure='18:30', lieu='Cabinet', motif='Audition')}, 'member': member(AV1, ['400000000000000001'])})
+    check('/convocation : date invalide expliquée', 'JJ/MM/AAAA' in resp['data']['content'], resp)
+    resp = interaction({'type': 2, 'data': {'name': 'convocation', 'options': opts(numero=C, date='20/12/2030', heure='18h30', lieu='Palais de justice', motif='Audience')}, 'member': member(AV1, ['400000000000000001'])})
+    check('/convocation (« 18h30 » accepté) : envoyée', 'Convocation envoyée' in resp['data']['content'] and '20/12/2030 à 18:30' in resp['data']['content'], resp)
+    a1.goto(BASE + f'/dossier.html?n={C}'); a1.wait_for_selector('#convoke'); a1.click('#convoke')
+    a1.fill('#cv-r', 'Remise des pièces du dossier'); a1.screenshot(path=f'{SHOTS}/23-convocation.png')
+    a1.click('dialog button[type=submit]'); a1.wait_for_selector('.toast'); a1.wait_for_timeout(600)
+    check('Bouton « Convoquer le client » sur la fiche dossier', 'Convocation envoyée' in a1.inner_text('body') and len([m for m in messages(CH['convoc']) if C in m['embeds'][0]['title']]) == 3)
+
+    # Suppression d'un rendez-vous (test ou erreur)
+    for k in range(1, 15):
+        dd = (date.today() + timedelta(days=k)).isoformat()
+        free = api(a1, f'/public/slots?lawyer={a1_id}&date={dd}')[1]['slots']
+        if free: break
+    st, _ = api(a1, '/lawyer/appointments', 'POST', {'case_number': C, 'date': dd, 'time': free[0]['time'], 'reason': 'Rendez-vous de test'})
+    check('RDV de test programmé (dossier passe en « Rendez-vous programmé »)', st == 201 and api(r, f'/cases/{C}')[1]['case']['status'] == 'rdv', st)
+    appts = api(r, '/lawyer/appointments?all=1')[1]['appointments']
+    up = [x for x in appts if x['reason'] == 'Rendez-vous de test'][0]
+    check('Suppression d’un RDV refusée à un avocat', api(a1, f"/appointments/{up['id']}", 'DELETE')[0] == 403)
+    n_before = len(appts)
+    r.goto(BASE + '/administration.html#rendez-vous'); r.wait_for_selector('[data-panel="rendez-vous"] [data-del-appt]')
+    r.screenshot(path=f'{SHOTS}/22-admin-rdv-supprimer.png', full_page=True)
+    r.click(f'[data-del-appt="{up["id"]}"]'); r.wait_for_selector('dialog'); r.click('dialog button[type=submit]'); r.wait_for_timeout(800)
+    after = api(r, '/lawyer/appointments?all=1')[1]['appointments']
+    check('Bouton « Supprimer » : le RDV disparaît de l’agenda', len(after) == n_before - 1 and all(x['id'] != up['id'] for x in after))
+    check('… son annonce est retirée du salon #rendez-vous', any(m.get('deleted') and m['channel'] == CH['appts'] for m in messages()))
+    slots = api(c, f"/public/slots?lawyer={up['lawyer_id']}&date={up['date']}")[1]['slots']
+    check('… et le créneau est de nouveau libre', any(x['time'] == up['time'] for x in slots), slots)
+    check('… et le dossier repasse « En cours de traitement »', api(r, f'/cases/{C}')[1]['case']['status'] == 'en_cours')
+    past = [x for x in after if x['status'] == 'annule']
+    if past:
+        st, _ = api(r, f"/appointments/{past[0]['id']}", 'DELETE')
+        check('Suppression d’un RDV déjà annulé', st == 200 and all(x['id'] != past[0]['id'] for x in api(r, '/lawyer/appointments?all=1')[1]['appointments']))
+    j_ctx.close()
 
     print('\n[11] Mobile')
     m_ctx, m = login(browser, 'citoyen', mobile=True)

@@ -3,16 +3,17 @@
   "version": "1.0.0",
   "private": true,
   "type": "module",
-  "description": "Site du cabinet AVOCAT & CONSEIL — GTA V RP (Netlify + Firebase + Discord)",
+  "description": "Site du cabinet AVOCAT & CONSEIL — GTA V RP (Vercel ou Netlify + Firebase + Discord)",
   "scripts": {
     "build": "node scripts/build.mjs",
     "dev": "node scripts/build.mjs && node scripts/dev-server.mjs",
     "discord:commands": "node scripts/register-commands.mjs"
   },
   "engines": {
-    "node": ">=20"
+    "node": "24.x"
   },
   "dependencies": {
+    "@vercel/functions": "^2.2.13",
     "pdf-lib": "^1.17.1"
   }
 }

@@ -1,6 +1,8 @@
 import { route } from '../router.mjs';
 import { json, readJson, str, int, fail } from '../http.mjs';
-import { all, get, insert, update, nextId, addEvent, now, lockSlot, unlockSlot } from '../store.mjs';
+import { all, get, insert, update, remove, nextId, addEvent, now, lockSlot, unlockSlot } from '../store.mjs';
+import { discordFetch } from '../discord.mjs';
+import { getSettings } from '../config.mjs';
 import { notify, dm, embeds, formatDateFr } from '../discord.mjs';
 import { freeSlots, getCase, canManageCase, displayName, setReferentIfNone, isClosed } from '../services.mjs';
 import { todayInTz, nowTimeInTz } from './public.mjs';
@@ -14,7 +16,7 @@ async function apptViews(filter) {
   return appts.filter(filter).map(a => {
     const u = U.get(a.client_id);
     return { id: a.id, date: a.date, time: a.time, duration: a.duration, domain: a.domain, domains: a.domains || [a.domain], service: a.service, services: a.services || null, reason: a.reason, status: a.status,
-      lawyer_name: L.get(a.lawyer_id)?.display_name ?? null, lawyer_id: a.lawyer_id, case_number: C.get(a.case_id)?.number ?? null,
+      lawyer_name: L.get(a.lawyer_id)?.display_name ?? null, lawyer_id: a.lawyer_id, case_id: a.case_id ?? null, case_number: C.get(a.case_id)?.number ?? null,
       client_name: displayName(u), client_discord_id: u?.discord_id ?? null, client_id: a.client_id };
   });
 }
@@ -51,12 +53,27 @@ async function book({ user, client, lawyerId, date, time, reason, domain, servic
     await addEvent(caseRow.id, { actor_id: createdBy.id, type: 'appointment', from_status: caseRow.status, to_status: 'rdv', message: `Rendez-vous le ${formatDateFr(date, time)} avec ${lawyer.display_name}` });
   }
 
-  await notify('appointments', embeds.newAppointment({ ...appt, date, time, service, case_number: caseRow?.number }, client, lawyer.display_name));
+  const sent = await notify('appointments', embeds.newAppointment({ ...appt, date, time, service, case_number: caseRow?.number }, client, lawyer.display_name));
+  if (sent?.ok && sent.data?.id) await update('appointments', appt.id, { discord_message: sent.data.id });
   await dm(client.discord_id, { title: 'Rendez-vous confirmé', description: `Le ${formatDateFr(date, time)} avec ${lawyer.display_name}.${service ? `\n${picks?.length > 1 ? `Prestations (${picks.length})` : 'Prestation'} : ${service.length > 1500 ? service.slice(0, 1500) + '…' : service}` : ''}\nMotif : ${reason}` }, [['Mes rendez-vous', '/espace-client.html#rendez-vous']]);
   if (lawyer.discord_id && lawyer.discord_id !== client.discord_id) {
     await dm(lawyer.discord_id, { title: 'Nouveau rendez-vous', description: `${displayName(client)} — ${formatDateFr(date, time)}\n${reason}` }, [['Mon calendrier', '/espace-avocat.html#calendrier']]);
   }
   return appt;
+}
+
+
+// Quand le rendez-vous d'un dossier disparaît : le dossier quitte « Rendez-vous programmé » s'il n'en a plus d'autre
+async function releaseCase(a, actor, why) {
+  if (!a.case_id) return;
+  const c = await get('cases', a.case_id);
+  if (!c || c.status !== 'rdv') return;
+  const today = todayInTz();
+  const other = (await all('appointments')).some(x => x.id !== a.id && x.case_id === c.id && x.status === 'confirme' && x.date >= today);
+  if (other) return;
+  const back = c.lawyer_accepted ? 'en_cours' : (c.lawyer_id ? 'attribue' : 'attente');
+  await update('cases', c.id, { status: back, updated_at: now() });
+  await addEvent(c.id, { actor_id: actor.id, type: 'status', from_status: 'rdv', to_status: back, message: why });
 }
 
 // ── Citoyen
@@ -99,10 +116,32 @@ route('POST', '/api/appointments/:id/cancel', async ({ params, user }) => {
   if (a.status !== 'confirme') fail(400, 'Ce rendez-vous ne peut plus être annulé.');
   await update('appointments', a.id, { status: 'annule' });
   await unlockSlot(slotKey(a.lawyer_id, a.date, a.time));
+  await releaseCase(a, user, `Rendez-vous du ${formatDateFr(a.date, a.time)} annulé`);
   await notify('appointments', embeds.cancelAppointment(a, displayName(user), a.lawyer_name));
   if (staff && a.client_discord_id) await dm(a.client_discord_id, { title: 'Rendez-vous annulé', description: `Votre rendez-vous du ${formatDateFr(a.date, a.time)} avec ${a.lawyer_name} a été annulé par le cabinet.` }, [['Reprendre rendez-vous', '/rendez-vous.html']]);
   return json({ ok: true });
 }, { auth: 'user' });
+
+// Suppression définitive (rendez-vous de test ou saisi par erreur) : responsable juridique et direction
+route('DELETE', '/api/appointments/:id', async ({ params, user }) => {
+  const aid = int(params.id, 'id');
+  const raw = await get('appointments', aid);
+  const a = raw && (await apptViews(x => x.id === aid))[0];
+  if (!a) fail(404, 'Rendez-vous introuvable.');
+  if (a.status === 'confirme') {
+    await unlockSlot(slotKey(a.lawyer_id, a.date, a.time));
+    await releaseCase(a, user, `Rendez-vous du ${formatDateFr(a.date, a.time)} supprimé par le cabinet`);
+  }
+  await remove('appointments', aid);
+  // Retire aussi l'annonce publiée dans le salon des rendez-vous, si on la connaît
+  let discordRemoved = false;
+  if (raw.discord_message && process.env.DISCORD_BOT_TOKEN) {
+    const ch = (await getSettings()).channel_appointments;
+    if (ch) discordRemoved = (await discordFetch(`/channels/${ch}/messages/${raw.discord_message}`, { method: 'DELETE' })).ok;
+  }
+  if (!discordRemoved) await notify('appointments', embeds.deleteAppointment(a, displayName(user)));
+  return json({ ok: true, discord_removed: discordRemoved });
+}, { auth: 2 });
 
 // ── Avocat
 route('GET', '/api/lawyer/appointments', async ({ user, query }) => {

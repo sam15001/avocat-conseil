@@ -3,7 +3,7 @@
 import crypto from 'node:crypto';
 import { all, withCache } from './store.mjs';
 import { getSettings, roleFromDiscordRoles, SITE_URL } from './config.mjs';
-import { getCase, changeStatus, assignCase, canManageCase, stats, isClosed } from './services.mjs';
+import { getCase, changeStatus, assignCase, canManageCase, stats, isClosed, saveReview, convoke } from './services.mjs';
 const recent = (a, b) => String(b.updated_at).localeCompare(String(a.updated_at));
 import { HttpError } from './http.mjs';
 import { STATUSES, STATUS_BY_KEY, DOMAIN_BY_SLUG } from '../shared/domains.mjs';
@@ -35,8 +35,88 @@ export const COMMANDS = [
       { type: 3, name: 'numero', description: 'Numéro du dossier', required: true },
       { type: 3, name: 'statut', description: 'Nouveau statut', required: true, choices: STATUSES.map(s => ({ name: s.label, value: s.key })) },
       { type: 3, name: 'commentaire', description: 'Message transmis au client', required: false }] },
+  { name: 'convocation', description: 'Convoquer le client d’un dossier (message privé + salon #convocation)',
+    options: [
+      { type: 3, name: 'numero', description: 'Numéro du dossier', required: true },
+      { type: 3, name: 'date', description: 'Date (JJ/MM/AAAA)', required: true },
+      { type: 3, name: 'heure', description: 'Heure (HH:MM)', required: true },
+      { type: 3, name: 'lieu', description: 'Lieu de la convocation', required: true },
+      { type: 3, name: 'motif', description: 'Motif de la convocation', required: true }] },
   { name: 'stats', description: 'Nombre de dossiers actifs et statistiques du cabinet' }
 ];
+
+// ── Boutons sous chaque nouvelle demande (#nouveaux-dossiers)
+export async function caseButtons(number) {
+  const lawyers = (await all('lawyers')).filter(l => l.active).sort((a, b) => String(a.display_name).localeCompare(String(b.display_name), 'fr')).slice(0, 25);
+  return [
+    { type: 1, components: [
+      { type: 2, style: 3, label: 'Prendre le dossier', emoji: { name: '✋' }, custom_id: `dtake:${number}` },
+      { type: 2, style: 4, label: 'Refuser la demande', custom_id: `drefuse:${number}` },
+      { type: 2, style: 5, label: 'Ouvrir sur le site', url: `${SITE_URL()}/dossier.html?n=${number}` }] },
+    ...(lawyers.length ? [{ type: 1, components: [{ type: 3, custom_id: `dassign:${number}`, placeholder: 'Attribuer à un avocat…', min_values: 1, max_values: 1,
+      options: lawyers.map(l => ({ label: String(l.display_name).slice(0, 100), value: String(l.user_id) })) }] }] : [])
+  ];
+}
+
+// Remplace les boutons du message par la suite donnée
+function settle(interaction, text) {
+  const e = (interaction.message?.embeds || [])[0] || {};
+  const fields = (e.fields || []).filter(f => f.name !== 'Suite donnée');
+  return { type: 7, data: { embeds: [{ ...e, fields: [...fields, { name: 'Suite donnée', value: text.slice(0, 1000) }] }], components: [] } };
+}
+
+const modalValue = (i, id) => i.data.components?.flatMap(r => r.components || []).find(x => x.custom_id === id)?.value ?? '';
+
+async function caseComponent(interaction) {
+  const [kind, number] = interaction.data.custom_id.split(':');
+  const actor = await actorFrom(interaction);
+  if (!actor) return reply('Action possible uniquement sur le serveur du cabinet.');
+  if (!actor.id) return reply('Connectez-vous une fois au site avec Discord pour lier votre compte, puis réessayez.');
+  const c = await getCase(number);
+  if (!c) return reply('Dossier introuvable.');
+  if (isClosed(c.status)) return settle(interaction, `Dossier déjà ${STATUS_BY_KEY[c.status].label.toLowerCase()}.`);
+
+  if (kind === 'dtake') {
+    if (actor.role < 1) return reply('Réservé aux avocats du cabinet.');
+    if (c.lawyer_id && c.lawyer_id !== actor.id) return reply(`Ce dossier est déjà confié à ${c.lawyer_name}.`);
+    if (c.lawyer_id === actor.id) return settle(interaction, `Pris en charge par **${c.lawyer_name}**.`);
+    const lawyer = (await all('lawyers')).find(l => l.user_id === actor.id && l.active);
+    if (!lawyer) return reply("Vous n'avez pas de fiche avocat active sur le site.");
+    const u = await assignCase(c, actor.id, actor, { selfTake: true });
+    return settle(interaction, `✋ Pris en charge par **${u.lawyer_name}** (<t:${Math.floor(Date.now() / 1000)}:R>).`);
+  }
+  if (actor.role < 2) return reply('Seuls les responsables juridiques et la direction peuvent attribuer ou refuser une demande.');
+  if (kind === 'dassign') {
+    const u = await assignCase(c, Number(interaction.data.values?.[0]), actor);
+    return settle(interaction, `Attribué à **${u.lawyer_name}** par ${actor.rp_name || actor.global_name || actor.username}.`);
+  }
+  if (kind === 'drefuse') {
+    return { type: 9, data: { custom_id: `drefusem:${number}`, title: `Refuser ${number}`.slice(0, 45), components: [
+      { type: 1, components: [{ type: 4, custom_id: 'motif', label: 'Motif (envoyé au client)', style: 2, required: true, min_length: 5, max_length: 800, placeholder: 'Ex. : la demande ne relève pas de nos domaines.' }] }] } };
+  }
+  if (kind === 'drefusem') {
+    const motif = modalValue(interaction, 'motif').trim();
+    await changeStatus(c, 'refuse', actor, motif);
+    return settle(interaction, `Refusée par ${actor.rp_name || actor.global_name || actor.username} : ${motif}`);
+  }
+  return reply('Action inconnue.');
+}
+
+// ── Avis : bouton reçu en message privé à la clôture du dossier
+async function reviewComponent(interaction) {
+  const [kind, number] = interaction.data.custom_id.split(':');
+  const who = interaction.user?.id || interaction.member?.user?.id;
+  const c = await getCase(number);
+  if (!c || c.client_discord_id !== who) return reply('Dossier introuvable.');
+  if (c.review) return { type: 7, data: { components: [], embeds: interaction.message?.embeds, content: 'Merci, votre avis a déjà été enregistré.' } };
+  if (kind === 'review') {
+    return { type: 9, data: { custom_id: `reviewm:${number}`, title: 'Votre avis sur le cabinet', components: [
+      { type: 1, components: [{ type: 4, custom_id: 'note', label: 'Note de 1 à 5', style: 1, required: true, min_length: 1, max_length: 3, placeholder: '5' }] },
+      { type: 1, components: [{ type: 4, custom_id: 'commentaire', label: 'Commentaire (facultatif, publié)', style: 2, required: false, max_length: 800 }] }] } };
+  }
+  await saveReview(c, who, modalValue(interaction, 'note'), modalValue(interaction, 'commentaire'));
+  return { type: 7, data: { components: [], embeds: interaction.message?.embeds, content: '⭐ Merci pour votre avis ! Il a été transmis au cabinet.' } };
+}
 
 // Vérification Ed25519 exigée par Discord
 export function verifySignature(rawBody, signature, timestamp, publicKeyHex) {
@@ -96,6 +176,14 @@ async function handleInner(interaction) {
     if (interaction.type === 3 && /^(csign|crefuse|cvalid):/.test(interaction.data?.custom_id || '')) return await contractButton(interaction);
     if (interaction.type === 2 && interaction.data?.name === 'contrat') return await contractCommand(interaction);
   } catch (e) { console.error('[contrat]', e); return reply('Erreur lors du traitement du contrat, réessayez.'); }
+  try {
+    const cid = interaction.data?.custom_id || '';
+    if ((interaction.type === 3 || interaction.type === 5) && /^(dtake|dassign|drefuse|drefusem):/.test(cid)) return await caseComponent(interaction);
+    if ((interaction.type === 3 || interaction.type === 5) && /^(review|reviewm):/.test(cid)) return await reviewComponent(interaction);
+  } catch (e) {
+    if (e instanceof HttpError) return reply(e.message);
+    console.error('[boutons]', e); return reply('Erreur interne, réessayez.');
+  }
   if (interaction.type !== 2) return reply('Interaction non prise en charge.');
   if (PUBLIC_COMMANDS.some(c => c.name === interaction.data?.name)) return publicReply(interaction.data.name);
 
@@ -164,6 +252,19 @@ async function handleInner(interaction) {
       const to = opt(interaction, 'statut');
       await changeStatus(c, to, actor, opt(interaction, 'commentaire') || null);
       return reply(`Dossier ${link(c.number)} : ${STATUS_BY_KEY[c.status].label} → **${STATUS_BY_KEY[to].label}**.`, { ephemeral: false });
+    }
+
+    if (name === 'convocation') {
+      if (!actor.id) return reply("Connectez-vous une fois au site pour lier votre compte avant d'utiliser cette commande.");
+      const c = await getCase(opt(interaction, 'numero'));
+      if (!c || !canManageCase(actor, c)) return reply('Dossier introuvable ou non attribué à vous.');
+      const m = String(opt(interaction, 'date') || '').trim().match(/^(\d{1,2})[/.-](\d{1,2})[/.-](\d{4})$/);
+      const h = String(opt(interaction, 'heure') || '').trim().replace(/h/i, ':').match(/^(\d{1,2}):?(\d{2})?$/);
+      if (!m) return reply('Date invalide : utilisez le format JJ/MM/AAAA (ex. 14/11/2026).');
+      if (!h || +h[1] > 23 || +(h[2] || 0) > 59) return reply('Heure invalide : utilisez le format HH:MM (ex. 18:30).');
+      const date = `${m[3]}-${m[2].padStart(2, '0')}-${m[1].padStart(2, '0')}`, time = `${h[1].padStart(2, '0')}:${h[2] || '00'}`;
+      const r = await convoke(c, actor, { date, time, place: opt(interaction, 'lieu'), reason: opt(interaction, 'motif') });
+      return reply(`Convocation envoyée pour ${link(c.number)} : ${c.client_name}, le ${formatDateFr(date, time)}.${r.dm ? '' : ' (Message privé impossible : le client a peut-être bloqué les MP. Il est mentionné dans #convocation.)'}`);
     }
 
     if (name === 'stats') {
