@@ -228,7 +228,8 @@ route('PATCH', '/api/admin/users/:id', async ({ req, params, user }) => {
 
 // ── Contrats générés depuis Discord
 route('GET', '/api/admin/contracts', async () => { const nums = new Map((await all('cases')).map(k => [k.id, k.number])); return json({ contracts: (await listContracts()).slice(0, 2000).map(c => ({ case_number: nums.get(c.case_id) || null,
-  ...contractSummary(c), employer_name: c.employer_name, signatures: c.signatures || {}, refused_by: c.refused_by || null })) }); }, { auth: 1 });
+  ...contractSummary(c), employer_name: c.employer_name, signatures: c.signatures || {}, refused_by: c.refused_by || null,
+  sign_link: c.status === 'signature' && c.sign_token && !c.signatures?.employee ? `${(process.env.SITE_URL || '').replace(/\/$/, '')}/signer-contrat.html?t=${c.sign_token}` : null })) }); }, { auth: 1 });
 
 route('GET', '/api/admin/contracts/:id/pdf', async ({ params }) => {
   const c = await getContract(int(params.id, 'id'));
