@@ -304,3 +304,19 @@ document.addEventListener('click', e => {
   syncThemeBtn();
 });
 syncThemeBtn();
+
+// ── Envoi (ou renvoi) d'un contrat au salarié en message privé Discord, avec la cause en cas d'échec
+export async function sendToEmployee(c) {
+  const r = await modal({ title: `Envoyer ${c.ref} au salarié`, confirm: 'Envoyer sur Discord',
+    body: `<p>${esc(c.employee_name || 'Le salarié')} reçoit le PDF et le bouton « Signer » en message privé Discord.</p>
+      <div class="field"><label for="snd-id">Identifiant Discord du salarié${c.has_discord ? ' <span class="muted" style="font-weight:400">(déjà connu : laissez vide)</span>' : ''}</label>
+      <input class="input" id="snd-id" name="discord_id" inputmode="numeric" maxlength="22" placeholder="Ex. : 512345678901234567"></div>
+      <p class="hint">Sur Discord : Paramètres → Avancés → Mode développeur, puis clic droit sur son profil → « Copier l’identifiant ».</p>`,
+    onSubmit: data => api(`/contracts/${c.id}/send`, { method: 'POST', body: { discord_id: data.discord_id } }) });
+  if (!r) return false;
+  if (r.ok) { toast('Contrat envoyé au salarié en message privé.'); return true; }
+  await modal({ title: 'Message privé impossible', confirm: 'Copier le lien', cancel: 'Fermer',
+    body: `<p>${esc(r.reason)}</p><p class="muted">En attendant, envoyez-lui ce lien : il se connecte avec Discord et signe sur le site.</p><input class="input" readonly value="${esc(r.sign_link)}">`,
+    onSubmit: async () => { try { await navigator.clipboard.writeText(r.sign_link); toast('Lien copié.'); } catch { prompt('Lien de signature :', r.sign_link); } } });
+  return true;
+}

@@ -1,5 +1,5 @@
 // Administration du cabinet (responsable juridique et direction)
-import { api, $, $$, esc, toast, resizeImage, tabs, requireRole, roleName, statusPill, domainName, fmtDate, fmtDateTime, fmtDay, fmtShort, withLoading, modal, confirmModal, dashShell, discordBadge, kpiCard, initials, ICONS } from './app.mjs';
+import { api, $, $$, esc, toast, resizeImage, tabs, requireRole, roleName, statusPill, domainName, fmtDate, fmtDateTime, fmtDay, fmtShort, withLoading, modal, confirmModal, dashShell, discordBadge, kpiCard, initials, ICONS, sendToEmployee } from './app.mjs';
 import { lawyerFields, bindPhoto, readLawyerForm } from './lawyer-form.mjs';
 import { DOMAINS, STATUSES, WEEKDAYS, ROLES, PRICE_UNITS, fmtPrice, SITE_PHOTOS } from './domains.mjs';
 import { SECTORS, SECTOR_BY_KEY } from './sectors.mjs';
@@ -336,7 +336,7 @@ const loaders = {
         <td data-label="Entreprise">${esc(c.company)}<br><span class="muted" style="font-size:.82rem">${esc(c.employer_name)}${c.sector_label ? ` · ${esc(c.sector_label)}` : ''}${c.source === 'site' ? ' · site' : ''}</span></td><td data-label="Salarié">${esc(c.employee_name)}<br><span class="muted" style="font-size:.82rem">${esc(c.position)}</span></td>
         <td data-label="Signatures">${['employer', 'employee', 'cabinet'].map(k => `${c.signatures[k] ? '✔' : '○'} ${{ employer: 'Entreprise', employee: 'Salarié', cabinet: 'Cabinet' }[k]}`).join('<br>')}</td>
         <td data-label="État">${pill(c)}${c.refused_by ? `<br><span class="muted" style="font-size:.82rem">par ${esc(c.refused_by)}</span>` : ''}${c.status === 'signature' ? `<br><span class="muted" style="font-size:.82rem">${c.signatures.employer ? `Attend la signature ${c.doc ? 'de l’autre partie' : 'du salarié'}${c.sign_link ? ' (lien)' : ' (Discord)'}` : 'Attend la signature de l’entreprise'} : la validation s’ouvre ensuite.</span>` : ''}</td>
-        <td><div style="display:flex;gap:6px;flex-wrap:wrap">${c.status === 'validation' ? `<button class="btn btn-sm" data-validate="${c.id}">Valider</button>` : ''}${c.sign_link ? `<button class="btn btn-ghost btn-sm" data-sign-link="${esc(c.sign_link)}">Lien de signature</button>` : ''}<a class="btn btn-ghost btn-sm" href="/api/admin/contracts/${c.id}/pdf" target="_blank" rel="noopener">PDF</a><button class="btn btn-quiet btn-sm" data-del-ct="${c.id}">Supprimer</button></div></td></tr>`;
+        <td><div style="display:flex;gap:6px;flex-wrap:wrap">${c.status === 'validation' ? `<button class="btn btn-sm" data-validate="${c.id}">Valider</button>` : ''}${c.can_send ? `<button class="btn btn-sm" data-send="${c.id}">${c.has_discord ? 'Renvoyer au salarié' : 'Envoyer au salarié'}</button>` : ''}${c.sign_link ? `<button class="btn btn-ghost btn-sm" data-sign-link="${esc(c.sign_link)}">Lien de signature</button>` : ''}<a class="btn btn-ghost btn-sm" href="/api/admin/contracts/${c.id}/pdf" target="_blank" rel="noopener">PDF</a><button class="btn btn-quiet btn-sm" data-del-ct="${c.id}">Supprimer</button></div></td></tr>`;
     const hay = contracts.map(c => norm([c.ref, c.type, c.company, c.employer_name, c.employee_name, c.position, c.case_number, c.status_label, c.status, c.refused_by, c.sector_label].join(' ')));
     p.innerHTML = `<p class="muted" style="margin-top:0">Les représentants des entreprises abonnées rédigent leurs contrats dans leur espace client (onglet Contrats) ou avec <b>/contrat</b> sur Discord. Après les deux signatures, un avocat valide le contrat ici ou depuis le salon des nouvelles demandes.</p>
       ${contracts.length ? `<div class="toolbar">
@@ -363,6 +363,7 @@ const loaders = {
         if (!await confirmModal(`Supprimer le contrat ${k.ref} ?`, `${k.employee_name} (${k.position}) chez ${k.company}. Le contrat disparaît définitivement, pour l’entreprise comme pour le salarié.`, { confirm: 'Supprimer', danger: true })) return;
         try { await api(`/contracts/${k.id}`, { method: 'DELETE' }); toast('Contrat supprimé.'); loaders.contrats(); } catch (e) { toast(e.message, 'error'); }
       });
+      $$('[data-send]', p).forEach(b => b.onclick = async () => { if (await sendToEmployee(contracts.find(x => x.id === +b.dataset.send))) loaders.contrats(); });
       $$('[data-sign-link]', p).forEach(b => b.onclick = async () => {
         try { await navigator.clipboard.writeText(b.dataset.signLink); toast('Lien copié : envoyez-le au salarié.'); } catch { prompt('Lien de signature à envoyer :', b.dataset.signLink); }
       });

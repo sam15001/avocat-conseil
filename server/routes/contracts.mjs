@@ -4,7 +4,7 @@ import { route } from '../router.mjs';
 import { json, readJson, str, int, fail } from '../http.mjs';
 import { all, insert, update, remove, now } from '../store.mjs';
 import { CONTRACT_TYPES, contractStatus, contractPdf, createContract, getContract, listContracts, signContract, refuseContract, parseBirth, dateFr,
-  findCaseForContract, attachToCase, caseNote, contractSummary, partyName, titleOf } from '../contracts.mjs';
+  findCaseForContract, attachToCase, caseNote, contractSummary, partyName, titleOf, needsCounter } from '../contracts.mjs';
 import { listCompanies, getCompany, companiesOf, canDraftOnSite, cleanCompany } from '../companies.mjs';
 import { SECTOR_BY_KEY, requiredClauses, sectorLabel, suggestedClauses } from '../../shared/sectors.mjs';
 import { STANDARD_MAX_CLAUSES } from '../../shared/offers.mjs';
@@ -158,7 +158,8 @@ route('GET', '/api/contracts/mine', async ({ user }) => {
     || (user.discord_id && (c.employee_discord_id === user.discord_id || c.employer_discord_id === user.discord_id)));
   return json({ contracts: list.map(c => {
     const asEmployer = c.employer_user_id === user.id || mine.has(c.company_id) || (user.discord_id && c.employer_discord_id === user.discord_id);
-    return { ...contractSummary(c), role: asEmployer ? 'employeur' : 'salarie', start_date: c.start_date, can_delete: canDelete(c, user),
+    return { ...contractSummary(c), role: asEmployer ? 'employeur' : 'salarie', start_date: c.start_date, can_delete: canDelete(c, user), has_discord: !!c.employee_discord_id,
+      can_send: (user.role >= 1 || c.employer_user_id === user.id) && c.status === 'signature' && !c.signatures?.employee && needsCounter(c),
       sign_link: asEmployer && c.status === 'signature' && !c.signatures?.employee && c.sign_token ? signLink(c) : null };
   }) });
 }, { auth: 'user' });
@@ -232,4 +233,38 @@ route('POST', '/api/contracts/sign/:token', async ({ req, params, user }) => {
   if (s.status === 'validation') await askCabinet(s);
   await tell(`✍️ ${name} a signé ${c.doc ? 'le document' : 'le contrat'} **${c.ref}**. Un avocat du cabinet le valide maintenant.`);
   return json({ ok: true, status: s.status });
+}, { auth: 'user' });
+
+// Renvoi au salarié (ou à l'autre partie) : identifiant Discord ajouté si besoin, cause d'échec expliquée
+route('POST', '/api/contracts/:id/send', async ({ req, params, user }) => {
+  const c = await getContract(int(params.id, 'id'));
+  if (!c || !(await mayRead(c, user))) fail(404, 'Contrat introuvable.');
+  const author = user.role >= 1 || c.employer_user_id === user.id;
+  if (!author) fail(403, 'Seul l’auteur du contrat ou le cabinet peut l’envoyer.');
+  if (c.status !== 'signature' || c.signatures?.employee) fail(400, 'Ce document n’attend plus de signature.');
+  const b = await readJson(req, 2000);
+  let to = c.employee_discord_id;
+  const given = String(b.discord_id || '').trim();
+  if (given) {
+    if (!/^\d{15,22}$/.test(given)) fail(400, 'Identifiant Discord : 15 à 22 chiffres (clic droit sur le profil → « Copier l’identifiant »).');
+    if (given === c.employer_discord_id) fail(400, 'C’est l’identifiant de l’employeur, pas celui du salarié.');
+    to = given;
+    await update('contracts', c.id, { employee_discord_id: given, updated_at: now() });
+  }
+  if (!to) fail(400, 'Aucun identifiant Discord pour le salarié : indiquez-le, ou envoyez-lui le lien de signature.');
+  if (!c.sign_token) {
+    const tok = crypto.randomBytes(18).toString('base64url');
+    await update('contracts', c.id, { sign_token: tok }); c.sign_token = tok;
+  }
+  const pdf = await contractPdf(c);
+  const r = await dmFile(to, { embeds: [{ color: GOLD, title: `${titleOf(c)} — ${c.ref}`,
+    description: `**${c.company}** vous a envoyé ${c.doc ? 'un document' : 'un contrat de travail'} à signer.\n\nLisez le PDF joint, puis signez avec le bouton ci-dessous ou sur le site : ${signLink(c)}`,
+    footer: { text: 'Dominion Law Firm - Avocat & Conseil · Signature électronique' } }], components: signButtons(c.id) }, filename(c), pdf);
+  if (r.ok) return json({ ok: true, sign_link: signLink(c) });
+  const code = r.data?.code;
+  const why = code === 50007 ? 'Discord refuse le message : le salarié a fermé ses messages privés, ou il n’est pas sur le serveur du cabinet. Il doit activer « Autoriser les messages privés des membres du serveur » (Paramètres de confidentialité du serveur).'
+    : code === 10013 || r.status === 404 ? 'Cet identifiant Discord ne correspond à aucun compte : vérifiez-le.'
+    : r.status === 401 || r.status === 403 ? 'Le bot du cabinet n’a pas le droit d’envoyer ce message (jeton du bot ou permissions).'
+    : 'Discord n’a pas répondu.';
+  return json({ ok: false, reason: why, sign_link: signLink(c) });
 }, { auth: 'user' });
