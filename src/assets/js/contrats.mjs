@@ -265,7 +265,7 @@ function paymentsCard(pay) {
   return `<div class="card"><h3 style="margin-top:0">Mes paiements</h3><div class="table-wrap"><table class="data stack"><thead><tr><th>Date</th><th>Formule</th><th>Montant</th><th>État</th><th></th></tr></thead><tbody>
     ${pay.payments.map(x => `<tr><td data-label="Date">${fmtDateTime(x.created_at)}</td><td data-label="Formule">${esc(x.items_label)}<br><span class="muted" style="font-size:.82rem">${esc(x.period_label)}${x.company ? ` · ${esc(x.company)}` : ''}</span></td>
       <td data-label="Montant">${money(x.amount)}</td><td data-label="État"><span class="pill ${PAY_PILL[x.status]}">${esc(x.status_label)}</span>${x.reason && x.status === 'refuse' ? `<br><span class="muted" style="font-size:.82rem">Motif : ${esc(x.reason)}</span>` : ''}${x.decided_by ? `<br><span class="muted" style="font-size:.82rem">par ${esc(x.decided_by)}</span>` : ''}</td>
-      <td><div style="display:flex;gap:6px;flex-wrap:wrap"><a class="btn btn-ghost btn-sm" href="/api/payments/${x.id}/proof" target="_blank" rel="noopener">Preuve</a>${x.status === 'attente' ? `<button class="btn btn-quiet btn-sm" data-pay-cancel="${x.id}">Annuler</button>` : ''}</div></td></tr>`).join('')}
+      <td><div style="display:flex;gap:6px;flex-wrap:wrap">${x.manual ? '<span class="muted" style="font-size:.82rem">Enregistré par le cabinet</span>' : `<a class="btn btn-ghost btn-sm" href="/api/payments/${x.id}/proof" target="_blank" rel="noopener">Preuve</a>`}${x.status === 'attente' ? `<button class="btn btn-quiet btn-sm" data-pay-cancel="${x.id}">Annuler</button>` : ''}</div></td></tr>`).join('')}
   </tbody></table></div></div>`;
 }
 

@@ -224,9 +224,9 @@ const loaders = {
       ${companies.length ? `<div class="table-wrap"><table class="data stack"><thead><tr><th>Entreprise</th><th>Secteur d’activité</th><th>Représentants</th><th>Contrats</th><th></th></tr></thead><tbody>
       ${companies.map(c => `<tr><td data-label="Entreprise"><b>${esc(c.name)}</b>${c.internal ? ' <span class="pill s-cloture">Le cabinet</span>' : ''}${c.address ? `<br><span class="muted" style="font-size:.82rem">${esc(c.address)}</span>` : ''}</td>
         <td data-label="Secteur"><span class="pill">${esc(c.sector_label)}</span>${c.activity ? `<br><span class="muted" style="font-size:.82rem">${esc(c.activity)}</span>` : ''}</td>
-        <td data-label="Représentants">${c.internal ? '<span class="muted">Direction et responsables (gratuit)</span>' : c.reps.length ? c.reps.map(r => `${esc(r.name)}${r.documents_access ? '' : ' <span class="muted" style="font-size:.78rem">(sans accès offert)</span>'}`).join('<br>') : '<span class="muted">Aucun</span>'}</td>
+        <td data-label="Représentants">${c.internal ? '<span class="muted">Direction et responsables (gratuit)</span>' : c.reps.length ? c.reps.map(r => `${esc(r.name)}<br><span class="muted" style="font-size:.78rem">${r.documents_access ? 'Accès offert (tout)' : r.access_until ? `Abonné jusqu’au ${fmtDate(r.access_until)} · ${r.modules.length <= 4 ? r.modules.map(m => `${esc(m.key)}${m.premium ? ' ★' : ''}`).join(', ') : `${r.modules.length} modules`}` : 'Aucun abonnement'}</span>`).join('<br>') : '<span class="muted">Aucun</span>'}</td>
         <td data-label="Contrats">${c.contracts}</td>
-        <td><div style="display:flex;gap:6px"><button class="btn btn-ghost btn-sm" data-co-edit="${c.id}">Modifier</button><button class="btn btn-quiet btn-sm" data-co-del="${c.id}">Supprimer</button></div></td></tr>`).join('')}
+        <td><div style="display:flex;gap:6px;flex-wrap:wrap">${c.internal ? '' : `<button class="btn btn-sm" data-co-sub="${c.id}">Abonnement</button>`}<button class="btn btn-ghost btn-sm" data-co-edit="${c.id}">Modifier</button><button class="btn btn-quiet btn-sm" data-co-del="${c.id}">Supprimer</button></div></td></tr>`).join('')}
       </tbody></table></div>` : '<div class="empty"><h3>Aucune entreprise</h3><p>Ajoutez les entreprises clientes avec leur secteur d’activité (par exemple : PDM, Automobile, vente de véhicules).</p></div>'}`;
     const form = (c = {}) => `<div class="form" style="gap:16px">
       <div class="field"><label for="co-n">Nom de l’entreprise</label><input class="input" id="co-n" name="name" required maxlength="80" value="${esc(c.name || '')}" placeholder="Ex. : Premium Deluxe Motorsport"></div>
@@ -261,6 +261,37 @@ const loaders = {
     };
     $('#co-new', p).onclick = () => open();
     $$('[data-co-edit]', p).forEach(b => b.onclick = () => open(companies.find(c => c.id === +b.dataset.coEdit)));
+    // Abonnement activé par l'administration (payé au cabinet en main propre, ou offert) pour les représentants de l'entreprise
+    $$('[data-co-sub]', p).forEach(b => b.onclick = async () => {
+      const c = companies.find(x => x.id === +b.dataset.coSub);
+      if (!c.reps.length) { toast('Ajoutez d’abord un représentant à cette entreprise (bouton Modifier).', 'error'); return; }
+      const pay = await api('/payments');
+      const money = n => `${Number(n).toLocaleString('fr-FR')} $`;
+      const mods = pay.offers.filter(o => !o.required);
+      const fams = Object.entries(pay.families).map(([k, l]) => [k, l, mods.filter(o => o.family === k)]).filter(x => x[2].length);
+      const r = await modal({ title: `Abonnement — ${c.name}`, confirm: 'Activer l’abonnement', wide: true,
+        body: `<div class="form" style="gap:14px">
+          <p class="muted" style="margin:0">Pour ${c.reps.map(x => esc(x.name)).join(', ')}. L’accès au service est inclus d’office ; un abonnement en cours est prolongé.</p>
+          <div class="chips">${Object.entries(pay.periods).map(([k, v], i) => `<label class="chip"><input type="radio" name="period" value="${k}" ${i ? '' : 'checked'}><span>${esc(v.tier)} · ${esc(v.label)}</span></label>`).join('')}</div>
+          <div id="sub-items">${fams.map(([k, l, list]) => `<details class="pay-fam" ${k === 'travail' ? 'open' : ''}><summary>${esc(l)} <span class="muted">· ${list.length} modules</span></summary>
+            ${list.map(o => `<label class="check" style="padding:6px 14px;display:flex;gap:10px"><input type="checkbox" name="m_${o.key}" data-sub-item="${o.key}" ${['CDI', 'CDD', 'CTT'].includes(o.key) ? 'checked' : ''}> <span style="flex:1">${esc(o.label.replace(/^Module /, ''))}</span><span class="muted" data-sub-price="${o.key}"></span></label>`).join('')}</details>`).join('')}</div>
+          <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px">
+            <div class="field"><label for="sub-m">Règlement</label><select class="input" id="sub-m" name="method"><option value="especes">Payé en espèces au cabinet</option><option value="virement">Payé par virement</option><option value="cheque">Payé par chèque</option><option value="offert">Offert (0 $)</option></select></div>
+            <div class="field"><label for="sub-r">Référence (facultatif)</label><input class="input" id="sub-r" name="reference" maxlength="120"></div></div>
+          <p class="pay-total" style="margin:0">Total : <b id="sub-total">0 $</b></p></div>`,
+        onOpen: d => {
+          const calc = () => {
+            const per = $('input[name=period]:checked', d).value, offert = $('#sub-m', d).value === 'offert';
+            $$('[data-sub-price]', d).forEach(x => { x.textContent = money(pay.prices[x.dataset.subPrice][per] || 0); });
+            const items = ['acces', ...$$('[data-sub-item]:checked', d).map(x => x.dataset.subItem)];
+            $('#sub-total', d).textContent = offert ? '0 $ (offert)' : money(items.reduce((t, k) => t + (pay.prices[k][per] || 0), 0));
+          };
+          d.addEventListener('change', calc); calc();
+        },
+        onSubmit: (data, f) => api(`/admin/companies/${c.id}/subscription`, { method: 'POST', body: { period: data.period, method: data.method, reference: data.reference,
+          items: $$('[data-sub-item]:checked', f).map(x => x.dataset.subItem) } }) });
+      if (r) { toast(`Abonnement activé pour ${c.name}.`); loaders.entreprises(); }
+    });
     $$('[data-co-del]', p).forEach(b => b.onclick = async () => {
       const c = companies.find(x => x.id === +b.dataset.coDel);
       if (!await confirmModal(`Supprimer ${c.name} ?`, 'Ses représentants ne pourront plus rédiger de contrats pour elle. Les contrats déjà rédigés sont conservés.', { confirm: 'Supprimer', danger: true })) return;

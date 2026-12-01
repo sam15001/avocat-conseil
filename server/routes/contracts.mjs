@@ -24,7 +24,9 @@ route('GET', '/api/admin/companies', async () => {
   const U = new Map(users.map(u => [u.id, u]));
   return json({
     companies: companies.map(c => ({ ...c, sector_label: sectorLabel(c.sector), contracts: contracts.filter(k => k.company_id === c.id).length,
-      reps: c.rep_ids.map(id => U.get(id)).filter(Boolean).map(u => ({ id: u.id, name: displayName(u), documents_access: !!u.documents_access })) })),
+      reps: c.rep_ids.map(id => U.get(id)).filter(Boolean).map(u => { const R = draftRights(u);
+        return { id: u.id, name: displayName(u), documents_access: !!u.documents_access, access_until: R.subs.acces.active ? R.subs.acces.until : null,
+          modules: Object.entries(R.modules).filter(([, m]) => m.active).map(([k, m]) => ({ key: k, premium: m.premium })) }; }) })),
     users: users.filter(u => !u.disabled).map(u => ({ id: u.id, name: displayName(u), username: u.username, documents_access: !!u.documents_access }))
       .sort((a, b) => a.name.localeCompare(b.name, 'fr'))
   });
@@ -197,7 +199,8 @@ async function byToken(token) {
 }
 function signerCheck(c, user) {
   if (c.employer_user_id === user.id) fail(403, 'Vous avez rédigé ce contrat pour l’entreprise : seul le salarié peut le signer avec ce lien.');
-  if (c.employee_discord_id && c.employee_discord_id !== user.discord_id) fail(403, 'Ce contrat est destiné à un autre compte Discord. Connectez-vous avec le compte du salarié.');
+  if (c.employee_discord_id && c.employee_discord_id !== user.discord_id)
+    fail(403, `Ce document est destiné à un autre compte Discord (identifiant se terminant par …${c.employee_discord_id.slice(-4)}). Vous êtes connecté avec le compte ${user.username ? `@${user.username}` : 'actuel'} (identifiant …${String(user.discord_id || '').slice(-4)}). Si c’est bien vous, demandez à l’entreprise de corriger votre identifiant Discord avec le bouton « Renvoyer au salarié » : votre lien fonctionnera aussitôt.`);
   if (c.employee_user_id && c.employee_user_id !== user.id) fail(403, 'Ce contrat a déjà été signé avec un autre compte.');
 }
 route('GET', '/api/contracts/sign/:token', async ({ params, user }) => {

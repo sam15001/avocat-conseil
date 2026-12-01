@@ -63,7 +63,7 @@ const loaders = {
     const draw = () => {
       const shown = payments.filter(x => (!f.status || x.status === f.status) && norm([x.user_name, x.company, x.reference, x.items_label].join(' ')).includes(norm(f.q)));
       $('#pay-list', p).innerHTML = shown.length ? shown.map(x => `<div class="card pay-card">
-        <button class="pay-proof" data-proof="${x.id}" title="Agrandir la preuve"><img src="/api/payments/${x.id}/proof" alt="Preuve du paiement de ${esc(x.user_name)}" loading="lazy"></button>
+        ${x.manual ? '<div class="pay-proof" style="display:grid;place-items:center;cursor:default;font-size:.82rem;color:var(--muted);text-align:center;padding:10px">Enregistré par l’administration</div>' : `<button class="pay-proof" data-proof="${x.id}" title="Agrandir la preuve"><img src="/api/payments/${x.id}/proof" alt="Preuve du paiement de ${esc(x.user_name)}" loading="lazy"></button>`}
         <div class="pay-body">
           <div class="card-head" style="margin-bottom:8px"><h3 style="margin:0">${money(x.amount)} <span class="muted" style="font:400 .95rem var(--sans)">· ${esc(x.items_label)} · ${esc(x.period_label)}</span></h3><span class="pill ${PAY_PILL[x.status]}">${esc(x.status_label)}</span></div>
           <p style="margin:0 0 4px"><b>${esc(x.user_name)}</b>${x.company ? ` · ${esc(x.company)}` : ''}</p>

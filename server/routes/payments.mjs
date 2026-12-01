@@ -2,7 +2,7 @@
 import { route } from '../router.mjs';
 import { json, readJson, str, int, fail } from '../http.mjs';
 import { all, get, insert, update, remove, now, putBlob, delBlob } from '../store.mjs';
-import { OFFERS, OFFER_BY_KEY, PERIODS, FAMILIES, TIER_FEATURES, offerPrice } from '../../shared/offers.mjs';
+import { OFFERS, OFFER_BY_KEY, PERIODS, FAMILIES, TIER_FEATURES, offerPrice, extendSub } from '../../shared/offers.mjs';
 import { draftRights, decidePayment, paymentView, proofOf, itemsLabel, money, settlePaymentMessage } from '../payments.mjs';
 import { companiesOf } from '../companies.mjs';
 import { sendFile } from '../discord.mjs';
@@ -10,6 +10,7 @@ import { getSettings } from '../config.mjs';
 import { displayName } from '../services.mjs';
 
 const METHODS = { virement: 'Virement bancaire', especes: 'Espèces', cheque: 'Chèque' };
+const ALL_METHODS = { ...METHODS, offert: 'Offert par le cabinet' };
 const MAX_PROOF = 3 * 1024 * 1024;
 const GOLD = 0xB08D57;
 
@@ -81,12 +82,42 @@ route('GET', '/api/payments/:id/proof', async ({ params, user }) => {
   return new Response(Buffer.from(blob.data, 'base64'), { headers: { 'content-type': blob.mime, 'cache-control': 'private, no-store', 'x-content-type-options': 'nosniff' } });
 }, { auth: 'user' });
 
+// ── Administration : activer un abonnement pour une entreprise (payé au cabinet en main propre, ou offert)
+route('POST', '/api/admin/companies/:id/subscription', async ({ req, params, user }) => {
+  const b = await readJson(req, 10000);
+  const co = await get('companies', int(params.id, 'id'));
+  if (!co) fail(404, 'Entreprise introuvable.');
+  const reps = (Array.isArray(co.rep_ids) ? co.rep_ids : Object.values(co.rep_ids || {})).map(Number).filter(Boolean);
+  if (!reps.length) fail(400, 'Ajoutez d’abord un représentant à cette entreprise (bouton Modifier) : l’abonnement est attaché à son compte.');
+  const period = PERIODS[b.period] ? b.period : fail(400, 'Choisissez la formule : Standard (1 semaine) ou Premium (3 semaines).');
+  const items = [...new Set(['acces', ...(Array.isArray(b.items) ? b.items : []).filter(k => OFFER_BY_KEY[k])])];
+  if (items.length < 2) fail(400, 'Choisissez au moins un module (CDI, CDD…).');
+  const method = ['especes', 'virement', 'cheque', 'offert'].includes(b.method) ? b.method : 'especes';
+  const services = await all('services');
+  const amount = method === 'offert' ? 0 : items.reduce((t, k) => t + (offerPrice(services, k, period) || 0), 0);
+  const lawyer = (await all('lawyers')).find(l => l.user_id === user.id);
+  const by = lawyer?.display_name || user.rp_name || displayName(user);
+  for (const id of reps) {
+    const u = await get('users', id);
+    if (!u) continue;
+    const subs = { ...(u.subs || {}) };
+    for (const k of items) subs[k] = extendSub(subs[k], period);
+    await update('users', id, { subs });
+  }
+  // Une seule ligne de paiement, au nom du premier représentant (trace comptable, sans preuve)
+  const first = await get('users', reps[0]);
+  await insert('payments', { user_id: reps[0], user_name: first?.rp_name || displayName(first || {}), company: co.name, period, items, amount, method,
+    reference: str(b.reference, 'Référence', { optional: true, max: 120 }) || null, status: 'valide', manual: true, reason: method === 'offert' ? 'Abonnement offert par le cabinet' : 'Payé au cabinet',
+    decided_by: by, decided_by_id: user.id, decided_at: now(), created_at: now() });
+  return json({ ok: true, amount, reps: reps.length });
+}, { auth: 2 });
+
 // ── Avocats : liste et décision
 route('GET', '/api/lawyer/payments', async () => {
   const U = new Map((await all('users')).map(u => [u.id, u.rp_name || displayName(u)]));
   const list = (await all('payments')).map(p => paymentView({ ...p, items: Array.isArray(p.items) ? p.items : Object.values(p.items || {}) }, U))
     .sort((a, b) => (a.status === 'attente' ? 0 : 1) - (b.status === 'attente' ? 0 : 1) || String(b.created_at).localeCompare(String(a.created_at)));
-  return json({ payments: list, methods: METHODS });
+  return json({ payments: list, methods: ALL_METHODS });
 }, { auth: 1 });
 
 route('POST', '/api/lawyer/payments/:id/decide', async ({ req, params, user }) => {
