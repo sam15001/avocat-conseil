@@ -186,7 +186,7 @@ export async function convoke(c, actor, { date, time, place, reason }) {
   await addEvent(c.id, { actor_id: actor.id, type: 'convocation', message: `Convocation le ${formatDateFr(date, time)} — ${place}. Motif : ${reason}` });
   await update('cases', c.id, { updated_at: now() });
   const by = displayName(actor);
-  const sent = await dm(c.client_discord_id, { title: `Convocation — dossier ${c.number}`, description: `Vous êtes convoqué(e) par **Dominion Law Firm**.`,
+  const sent = await dm(c.client_discord_id, { title: `Convocation — dossier ${c.number}`, description: `Vous êtes convoqué(e) par **BullHead Law Firm**.`,
     fields: [{ name: 'Date', value: formatDateFr(date, time), inline: true }, { name: 'Lieu', value: place, inline: true }, { name: 'Motif', value: reason }, { name: 'Convoqué par', value: by }] },
     [['Voir mon dossier', `/dossier.html?n=${c.number}`]]);
   const ping = /^\d{15,22}$/.test(c.client_discord_id || '') ? c.client_discord_id : null;
