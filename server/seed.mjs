@@ -2,7 +2,7 @@
 // catalogue des prestations (module pénal + actes) et 3 actualités d'exemple.
 import { rtdb } from './store.mjs';
 import { seedServiceRows, DOC_MODULES } from '../shared/domains.mjs';
-import { all } from './store.mjs';
+import { all, insert } from './store.mjs';
 import { REVERT, ADDED } from './revert-legal.mjs';
 
 const NEWS = [
@@ -39,7 +39,20 @@ export async function ensureSeeded() {
     await rtdb.patch('', patch);
   }
   await upgradeCatalog();
+  await seedCompanies();
   done = true;
+}
+
+// Entreprises du groupe enregistrées d'office (une seule fois) : la direction peut rédiger leurs contrats tout de suite
+async function seedCompanies() {
+  const r = await rtdb.txn('meta/companies_v', v => (Number(v) >= 1 ? undefined : 1));
+  if (!r.committed) return;
+  const { findCompanyByName } = await import('./companies.mjs');
+  const t = new Date().toISOString();
+  for (const c of [
+    { name: 'Premium Deluxe Motorsport', sector: 'automobile', activity: 'Vente de véhicules neufs et d’occasion', address: null },
+    { name: 'Vanilla Unicorn', sector: 'nuit', activity: 'Club, bar et spectacles', address: null }
+  ]) if (!await findCompanyByName(c.name)) await insert('companies', { ...c, rep_ids: [], created_at: t, updated_at: t });
 }
 
 // Mises à jour du catalogue sur une base déjà en ligne (exécutées une seule fois chacune).

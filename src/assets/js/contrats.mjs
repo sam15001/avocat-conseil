@@ -1,5 +1,5 @@
 // Espace client › Contrats : générateur de contrats de travail pour les entreprises clientes, et suivi des contrats
-import { api, $, $$, esc, toast, fmtDate, fmtDateTime, resizeImage } from './app.mjs';
+import { api, $, $$, esc, toast, fmtDate, fmtDateTime, resizeImage, confirmModal } from './app.mjs';
 import { SECTOR_BY_KEY, suggestedClauses, requiredClauses, ageAt } from './sectors.mjs';
 
 const TYPES = { CDI: 'CDI — durée indéterminée', CDD: 'CDD — durée déterminée', CTT: 'CTT — travail temporaire' };
@@ -18,7 +18,7 @@ export async function contractsPanel(p) {
         <td data-label="Entreprise">${esc(c.company)}${c.sector_label ? `<br><span class="muted" style="font-size:.82rem">${esc(c.sector_label)}</span>` : ''}</td>
         <td data-label="Salarié">${esc(c.employee_name)}<br><span class="muted" style="font-size:.82rem">${esc(c.position)}${c.role === 'salarie' ? ' · vous' : ''}</span></td>
         <td data-label="État">${pill(c)}</td>
-        <td><div style="display:flex;gap:6px;flex-wrap:wrap">${c.sign_link ? `<button class="btn btn-ghost btn-sm" data-copy="${esc(c.sign_link)}">Copier le lien de signature</button>` : ''}<a class="btn btn-ghost btn-sm" href="/api/contracts/${c.id}/pdf" target="_blank" rel="noopener">PDF</a></div></td></tr>`).join('')}
+        <td><div style="display:flex;gap:6px;flex-wrap:wrap">${c.sign_link ? `<button class="btn btn-ghost btn-sm" data-copy="${esc(c.sign_link)}">Copier le lien de signature</button>` : ''}<a class="btn btn-ghost btn-sm" href="/api/contracts/${c.id}/pdf" target="_blank" rel="noopener">PDF</a>${c.can_delete ? `<button class="btn btn-quiet btn-sm" data-del-ct="${c.id}" data-ref="${esc(c.ref)}">Supprimer</button>` : ''}</div></td></tr>`).join('')}
       </tbody></table></div>` : `<p class="muted" style="margin:0">Aucun contrat pour le moment.</p>`}
     </div>
     ${!ctx.access ? ''
@@ -29,6 +29,10 @@ export async function contractsPanel(p) {
   $('#pay-new', p)?.addEventListener('click', () => { openPayment($('#ct-form', p), pay, () => contractsPanel(p)); $('#ct-form', p).scrollIntoView({ behavior: 'smooth' }); });
   $$('[data-pay-cancel]', p).forEach(b => b.onclick = async () => { try { await api(`/payments/${b.dataset.payCancel}`, { method: 'DELETE' }); toast('Déclaration annulée.'); contractsPanel(p); } catch (e) { toast(e.message, 'error'); } });
   $$('[data-copy]', p).forEach(b => b.onclick = () => copy(b.dataset.copy));
+  $$('[data-del-ct]', p).forEach(b => b.onclick = async () => {
+    if (!await confirmModal(`Supprimer le contrat ${b.dataset.ref} ?`, 'Il disparaît définitivement du site, pour vous comme pour le salarié. Le lien de signature ne fonctionnera plus.', { confirm: 'Supprimer', danger: true })) return;
+    try { await api(`/contracts/${b.dataset.delCt}`, { method: 'DELETE' }); toast('Contrat supprimé.'); contractsPanel(p); } catch (e) { toast(e.message, 'error'); }
+  });
   $('#ct-new', p)?.addEventListener('click', () => { openForm($('#ct-form', p), ctx, () => contractsPanel(p)); $('#ct-form', p).scrollIntoView({ behavior: 'smooth' }); });
   if (canNew && new URLSearchParams(location.search).get('contrat') === 'nouveau') $('#ct-new', p).click();
 }

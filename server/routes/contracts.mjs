@@ -137,9 +137,20 @@ route('GET', '/api/contracts/mine', async ({ user }) => {
     || (user.discord_id && (c.employee_discord_id === user.discord_id || c.employer_discord_id === user.discord_id)));
   return json({ contracts: list.map(c => {
     const asEmployer = c.employer_user_id === user.id || mine.has(c.company_id) || (user.discord_id && c.employer_discord_id === user.discord_id);
-    return { ...contractSummary(c), role: asEmployer ? 'employeur' : 'salarie', start_date: c.start_date,
+    return { ...contractSummary(c), role: asEmployer ? 'employeur' : 'salarie', start_date: c.start_date, can_delete: canDelete(c, user),
       sign_link: asEmployer && c.status === 'signature' && !c.signatures?.employee && c.sign_token ? signLink(c) : null };
   }) });
+}, { auth: 'user' });
+
+// Suppression : la direction et les responsables, ou l'auteur tant que le contrat n'est pas validé par le cabinet
+const canDelete = (c, user) => user.role >= 2 || (c.employer_user_id === user.id && c.status !== 'valide');
+route('DELETE', '/api/contracts/:id', async ({ params, user }) => {
+  const c = await getContract(int(params.id, 'id'));
+  if (!c || !(await mayRead(c, user))) fail(404, 'Contrat introuvable.');
+  if (!canDelete(c, user)) fail(403, c.status === 'valide' ? 'Ce contrat est validé par le cabinet : seuls les responsables et la direction peuvent le supprimer.' : 'Vous ne pouvez pas supprimer ce contrat.');
+  await caseNote(c, `supprimé par ${user.rp_name || displayName(user)}`);
+  await remove('contracts', c.id);
+  return json({ ok: true });
 }, { auth: 'user' });
 
 async function mayRead(c, user) {

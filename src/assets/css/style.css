@@ -83,7 +83,7 @@ p { margin: 0 0 1em; max-width: 68ch; }
   backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px);
   border-bottom: 1px solid var(--line-soft);
 }
-.site-header .wrap { display: flex; align-items: center; gap: 28px; height: var(--header-h); max-width: 1400px; }
+.site-header .wrap { display: flex; align-items: center; gap: 28px; height: var(--header-h); max-width: 1600px; }
 .brand { display: flex; align-items: center; gap: 12px; text-decoration: none; flex-shrink: 0; }
 .brand svg { width: 34px; height: 34px; color: var(--bronze); }
 .brand-name { font-family: var(--display); font-size: 1.22rem; letter-spacing: .02em; line-height: 1; white-space: nowrap; }
@@ -939,7 +939,7 @@ details > .recap-list { margin-top: 8px; }
 .doc-terms dd { margin: 0; color: var(--paper-dim); font-size: .92rem; line-height: 1.55; }
 .doc-terms p { margin: 0; font-size: .9rem; }
 /* En-tête : nom long « Dominion Law Firm » + boutons thème et recherche */
-@media (max-width: 1520px) and (min-width: 1181px) {
+@media (max-width: 1640px) and (min-width: 1181px) {
   .site-header .wrap { gap: 18px; }
   .main-nav { gap: 18px; margin-right: 0; }
   .main-nav a { font-size: .9rem; }
@@ -1013,3 +1013,8 @@ details > .recap-list { margin-top: 8px; }
 .proof-zoom { display: grid; gap: 12px; justify-items: end; }
 .proof-zoom img { max-width: 100%; max-height: 78vh; justify-self: center; }
 @media (max-width: 640px) { .pay-card { grid-template-columns: 1fr; } }
+
+/* Bouton du compte : le nom tient toujours dans son encadré */
+.account-btn { flex: none; max-width: 260px; }
+.account-btn .account-name { overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.header-actions { flex: none; }

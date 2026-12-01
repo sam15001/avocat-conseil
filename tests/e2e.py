@@ -740,9 +740,11 @@ with sync_playwright() as p:
     st, _ = api(c, '/admin/companies')
     check('Registre des entreprises réservé à l’administration', st == 403)
     PDM = {'name': 'Premium Deluxe Motorsport', 'sector': 'automobile', 'activity': 'Vente de véhicules neufs et d’occasion', 'address': 'Portola Drive, Rockford Hills', 'rep_ids': [cid]}
-    st, co = api(r, '/admin/companies', 'POST', PDM)
-    check('Admin : entreprise PDM créée, secteur Automobile', st == 201 and co['company']['sector'] == 'automobile', (st, co))
-    pdm_id = co['company']['id']
+    seeded = {x['name']: x for x in api(r, '/admin/companies')[1]['companies']}
+    check('Entreprises du groupe déjà enregistrées : PDM (Automobile) et Vanilla Unicorn (vie nocturne)', seeded.get('Premium Deluxe Motorsport', {}).get('sector') == 'automobile' and seeded.get('Vanilla Unicorn', {}).get('sector') == 'nuit', list(seeded))
+    pdm_id = seeded['Premium Deluxe Motorsport']['id']
+    st, _ = api(r, f'/admin/companies/{pdm_id}', 'PUT', PDM)
+    check('Admin : fiche PDM complétée (adresse, représentant)', st == 200, st)
     check('Doublon de nom refusé (casse et accents ignorés)', api(r, '/admin/companies', 'POST', {**PDM, 'name': 'premium deluxe MOTORSPORT'})[0] == 409)
     check('Secteur inconnu refusé', api(r, '/admin/companies', 'POST', {**PDM, 'name': 'X Corp', 'sector': 'pirate'})[0] == 400)
     check('« Autre activité » sans précision refusée', api(r, '/admin/companies', 'POST', {**PDM, 'name': 'X Corp', 'sector': 'autre', 'activity': ''})[0] == 400)
@@ -904,6 +906,18 @@ with sync_playwright() as p:
     resp = interaction({'type': 2, 'data': {'name': 'contrat', 'options': copts}, 'member': member(JADE, [])})
     interaction({'type': 5, 'data': {'custom_id': resp['data']['custom_id'], 'components': fields({'formulaire': cddtxt.replace('LTD - F4L', 'Bahama Mamas'), 'clauses': ''})}, 'member': member(JADE, [])})
     check('/contrat Discord : module CDD non payé → refusé avec explication', 'module CDD' in followup().get('content', ''), followup())
+    # Suppression des contrats
+    st, kdel = api(c, '/contracts', 'POST', {**base, 'employee': {**base['employee'], 'discord_id': ''}})
+    check('L’auteur supprime un contrat pas encore validé', api(c, f"/contracts/{kdel['contract']['id']}", 'DELETE')[0] == 200 and api(c, f"/contracts/{kdel['contract']['id']}/pdf")[0] == 404)
+    check('… le lien de signature ne marche plus', api(j3, f"/contracts/sign/{kdel['sign_link'].split('t=')[1]}")[0] == 404)
+    check('Contrat validé : l’auteur ne peut plus le supprimer', api(c, f"/contracts/{k1['contract']['id']}", 'DELETE')[0] == 403)
+    check('Un tiers ne peut pas supprimer', api(j3, f"/contracts/{k1['contract']['id']}", 'DELETE')[0] == 404)
+    st, kd2 = api(c, '/contracts', 'POST', {**base, 'employee': {**base['employee'], 'discord_id': ''}})
+    check('La direction supprime n’importe quel contrat', api(d, f"/contracts/{kd2['contract']['id']}", 'DELETE')[0] == 200)
+    st, ctxd = api(d, '/contracts/context')
+    check('Direction : générateur ouvert pour PDM et Vanilla Unicorn sans paiement', ctxd['access'] and {'Premium Deluxe Motorsport', 'Vanilla Unicorn'} <= {x['name'] for x in ctxd['companies']}, ctxd)
+    st, kd3 = api(d, '/contracts', 'POST', {**base, 'company_id': seeded['Vanilla Unicorn']['id'], 'position': 'Barman', 'employee': {**base['employee'], 'discord_id': ''}})
+    check('Direction : contrat Vanilla Unicorn rédigé, clause alcool d’office', st == 201 and '430-3' in pdf_text(d, f"/contracts/{kd3['contract']['id']}/pdf"), (st, kd3))
     # Interfaces
     j3.goto(BASE + '/espace-client.html#contrats'); j3.wait_for_selector('#pay-new'); j3.click('#pay-new'); j3.wait_for_selector('#pf')
     j3.check('[data-item="CDD"]'); j3.set_input_files('#pf-file', proof_file); j3.wait_for_selector('#pf-prev:not([hidden])')
