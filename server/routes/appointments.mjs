@@ -128,6 +128,11 @@ route('DELETE', '/api/appointments/:id', async ({ params, user }) => {
   const raw = await get('appointments', aid);
   const a = raw && (await apptViews(x => x.id === aid))[0];
   if (!a) fail(404, 'Rendez-vous introuvable.');
+  // Un avocat efface ses propres rendez-vous passés, annulés ou terminés ; l'administration efface tout
+  if (user.role < 2) {
+    if (a.lawyer_id !== user.id) fail(403, 'Vous ne pouvez effacer que vos propres rendez-vous.');
+    if (a.status === 'confirme' && a.date >= new Date().toISOString().slice(0, 10)) fail(403, 'Rendez-vous à venir : annulez-le plutôt (le client est prévenu).');
+  }
   if (a.status === 'confirme') {
     await unlockSlot(slotKey(a.lawyer_id, a.date, a.time));
     await releaseCase(a, user, `Rendez-vous du ${formatDateFr(a.date, a.time)} supprimé par le cabinet`);
@@ -141,7 +146,7 @@ route('DELETE', '/api/appointments/:id', async ({ params, user }) => {
   }
   if (!discordRemoved) await notify('appointments', embeds.deleteAppointment(a, displayName(user)));
   return json({ ok: true, discord_removed: discordRemoved });
-}, { auth: 2 });
+}, { auth: 1 });
 
 // ── Avocat
 route('GET', '/api/lawyer/appointments', async ({ user, query }) => {

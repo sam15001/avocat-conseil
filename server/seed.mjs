@@ -45,14 +45,17 @@ export async function ensureSeeded() {
 
 // Entreprises du groupe enregistrées d'office (une seule fois) : la direction peut rédiger leurs contrats tout de suite
 async function seedCompanies() {
-  const r = await rtdb.txn('meta/companies_v', v => (Number(v) >= 1 ? undefined : 1));
+  let from = 0;
+  const r = await rtdb.txn('meta/companies_v', v => { from = Number(v) || 0; return from >= 2 ? undefined : 2; });
   if (!r.committed) return;
   const { findCompanyByName } = await import('./companies.mjs');
   const t = new Date().toISOString();
   for (const c of [
     { name: 'Premium Deluxe Motorsport', sector: 'automobile', activity: 'Vente de véhicules neufs et d’occasion', address: null },
-    { name: 'Vanilla Unicorn', sector: 'nuit', activity: 'Club, bar et spectacles', address: null }
-  ]) if (!await findCompanyByName(c.name)) await insert('companies', { ...c, rep_ids: [], created_at: t, updated_at: t });
+    { name: 'Vanilla Unicorn', sector: 'nuit', activity: 'Club, bar et spectacles', address: null },
+    // v2 : le cabinet lui-même, pour les contrats de ses avocats et de son personnel (gratuits)
+    { name: 'Dominion Law Firm', sector: 'juridique', activity: 'Avocats et conseil juridique', address: 'Portola Drive, Rockford Hills', internal: true }
+  ].slice(from >= 1 ? 2 : 0)) if (!await findCompanyByName(c.name)) await insert('companies', { ...c, rep_ids: [], created_at: t, updated_at: t });
 }
 
 // Mises à jour du catalogue sur une base déjà en ligne (exécutées une seule fois chacune).

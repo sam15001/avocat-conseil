@@ -1004,6 +1004,29 @@ with sync_playwright() as p:
     j3.check('#df-ok'); j3.click('#df-send'); j3.wait_for_selector('.cf-done')
     check('Formulaire document : envoyé, lien de signature affiché', 'signer-contrat.html' in j3.inner_html('.cf-done'))
     j3.screenshot(path=f'{SHOTS}/32-mes-documents.png', full_page=True)
+
+    print('\n[10i] Contrats de l’équipe du cabinet et effacement des rendez-vous passés')
+    ctxd2 = api(d, '/contracts/context')[1]
+    dom = [x for x in ctxd2['companies'] if x['name'] == 'Dominion Law Firm']
+    check('Le cabinet est enregistré (secteur juridique) et visible par la direction', len(dom) == 1 and dom[0]['sector'] == 'juridique', ctxd2['companies'])
+    check('… invisible pour un avocat et pour un client', all(x['name'] != 'Dominion Law Firm' for x in api(a1, '/contracts/context')[1]['companies'] + api(j3, '/contracts/context')[1]['companies']))
+    st, kav = api(d, '/contracts', 'POST', {**base, 'company_id': dom[0]['id'], 'position': 'Avocat', 'missions': ['Recevoir, conseiller et défendre les clients du cabinet'],
+        'clauses': [{'id': 'secret', 'title': 'Secret professionnel', 'text': 'Le Salarié garde le secret sur tout ce qu’il apprend.'}], 'employee': {**base['employee'], 'discord_id': ''}})
+    tav2 = flat(pdf_text(d, f"/contracts/{kav['contract']['id']}/pdf")) if st == 201 else ''
+    check('Direction : contrat d’un avocat du cabinet rédigé gratuitement (Premium), clause secret professionnel', st == 201 and kav['contract']['tier'] == 'premium' and 'Secret professionnel' in tav2 and 'Cabinet d’avocats' in tav2, (st, kav))
+    check('Un avocat ne peut pas rédiger pour le cabinet', api(a1, '/contracts', 'POST', {**base, 'company_id': dom[0]['id']})[0] == 403)
+    st, ap = api(a1, '/lawyer/appointments')
+    today_ = date.today().isoformat()
+    up = [x for x in ap['appointments'] if x['status'] == 'confirme' and x['date'] >= today_]
+    old = [x for x in ap['appointments'] if not (x['status'] == 'confirme' and x['date'] >= today_)]
+    if up: check('Avocat : rendez-vous à venir non effaçable (il faut l’annuler)', api(a1, f"/appointments/{up[0]['id']}", 'DELETE')[0] == 403)
+    a1.goto(BASE + '/espace-avocat.html#calendrier'); a1.reload(); a1.wait_for_selector('[data-panel=calendrier] h2')
+    check('Calendrier : bouton « Effacer » sur chaque rendez-vous passé', a1.locator('[data-erase]').count() == min(30, len(old)), (a1.locator('[data-erase]').count(), len(old)))
+    a1.screenshot(path=f'{SHOTS}/33-calendrier-effacer.png', full_page=True)
+    if old:
+        a1.click('#erase-all'); a1.click('.modal-foot button[type=submit]'); a1.wait_for_function("document.querySelectorAll('[data-erase]').length === 0", timeout=20000)
+        left = [x for x in api(a1, '/lawyer/appointments')[1]['appointments'] if not (x['status'] == 'confirme' and x['date'] >= today_)]
+        check('Avocat : « Tout effacer » vide l’historique des rendez-vous passés', not left, left)
     j3_ctx.close()
 
     print('\n[11] Mobile')

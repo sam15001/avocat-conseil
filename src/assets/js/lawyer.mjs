@@ -128,17 +128,27 @@ const loaders = {
     const today = new Date().toISOString().slice(0, 10);
     const upcoming = appointments.filter(a => a.status === 'confirme' && a.date >= today);
     const past = appointments.filter(a => !(a.status === 'confirme' && a.date >= today)).reverse().slice(0, 30);
+    const isPast = a => !(a.status === 'confirme' && a.date >= today);
     const byDay = upcoming.reduce((m, a) => ((m[a.date] ||= []).push(a), m), {});
     const row = (a, actions) => `<div class="appt"><div class="t">${esc(a.time)}</div>
       <div class="w"><b>${esc(a.client_name)}</b>${a.case_number ? ` · <a href="/dossier.html?n=${a.case_number}">${esc(a.case_number)}</a>` : ''}<small>${(a.domains || [a.domain]).map(domainName).map(esc).join(' + ')}${a.service ? ` · ${esc(a.service)}` : ''} — ${esc(a.reason)}</small></div>
-      <div style="display:flex;gap:6px">${actions ? `<button class="btn btn-ghost btn-sm" data-done="${a.id}">Terminé</button><button class="btn btn-quiet btn-sm" data-cancel="${a.id}">Annuler</button>` : `<span class="pill s-${a.status}">${{ confirme: 'Non clôturé', annule: 'Annulé', termine: 'Terminé' }[a.status]}</span>`}</div></div>`;
+      <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center">${actions ? `<button class="btn btn-ghost btn-sm" data-done="${a.id}">Terminé</button>` : ''}${actions && !isPast(a) ? `<button class="btn btn-quiet btn-sm" data-cancel="${a.id}">Annuler</button>` : ''}${!actions ? `<span class="pill s-${a.status}">${{ confirme: 'Non clôturé', annule: 'Annulé', termine: 'Terminé' }[a.status]}</span>` : ''}${isPast(a) ? `<button class="btn btn-quiet btn-sm" data-erase="${a.id}" aria-label="Effacer ce rendez-vous">Effacer</button>` : ''}</div></div>`;
     p.innerHTML = `<div class="grid-main"><div>
         <h2 style="font-size:1.6rem">À venir</h2>
         ${Object.keys(byDay).length ? Object.entries(byDay).map(([d, list]) => `<div class="agenda-day"><h4>${esc(fmtDay(d))}</h4>${list.map(a => row(a, true)).join('')}</div>`).join('') : '<p class="muted">Aucun rendez-vous à venir.</p>'}
-        <h2 style="font-size:1.6rem;margin-top:40px">Passés</h2>${past.length ? past.map(a => `<div style="opacity:.75">${row(a, a.status === 'confirme')}</div>`).join('') : '<p class="muted">Aucun.</p>'}
+        <div class="card-head" style="margin-top:40px;align-items:center"><h2 style="font-size:1.6rem;margin:0">Passés</h2>${past.length ? '<button class="btn btn-quiet btn-sm" id="erase-all">Tout effacer</button>' : ''}</div>${past.length ? past.map(a => `<div style="opacity:.75">${row(a, a.status === 'confirme')}</div>`).join('') : '<p class="muted">Aucun.</p>'}
       </div>
       <aside class="card"><h3>Programmer un rendez-vous</h3><p class="muted">Ouvrez un dossier et utilisez « Programmer ». Les créneaux proposés sont ceux de l'onglet Disponibilités.</p></aside></div>`;
     $$('[data-done]', p).forEach(b => b.onclick = async () => { try { await api(`/appointments/${b.dataset.done}/complete`, { method: 'POST' }); toast('Rendez-vous marqué comme terminé.'); loaders.calendrier(); } catch (e) { toast(e.message, 'error'); } });
+    const erase = async ids => { for (const id of ids) await api(`/appointments/${id}`, { method: 'DELETE' }); };
+    $$('[data-erase]', p).forEach(b => b.onclick = async () => {
+      if (!await confirmModal('Effacer ce rendez-vous ?', 'Il disparaît de votre calendrier et de l’historique du site. Cette action est définitive.', { confirm: 'Effacer', cancel: 'Garder', danger: true })) return;
+      try { await erase([b.dataset.erase]); toast('Rendez-vous effacé.'); loaders.calendrier(); } catch (e) { toast(e.message, 'error'); }
+    });
+    $('#erase-all', p)?.addEventListener('click', async () => {
+      if (!await confirmModal(`Effacer les ${past.length} rendez-vous passés ?`, 'Ils disparaissent de votre calendrier et de l’historique du site. Les rendez-vous à venir sont conservés.', { confirm: 'Tout effacer', cancel: 'Garder', danger: true })) return;
+      try { await erase(past.map(a => a.id)); toast('Rendez-vous passés effacés.'); loaders.calendrier(); } catch (e) { toast(e.message, 'error'); loaders.calendrier(); }
+    });
     $$('[data-cancel]', p).forEach(b => b.onclick = async () => {
       if (!await confirmModal('Annuler ce rendez-vous ?', 'Le client sera prévenu sur Discord.', { confirm: 'Annuler le rendez-vous', cancel: 'Garder', danger: true })) return;
       try { await api(`/appointments/${b.dataset.cancel}/cancel`, { method: 'POST' }); toast('Rendez-vous annulé.'); loaders.calendrier(); } catch (e) { toast(e.message, 'error'); }

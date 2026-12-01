@@ -169,6 +169,20 @@ export const SECTORS = [
       { id: 'droits', title: 'Droits sur les créations', text: 'Les contenus créés par le Salarié dans le cadre de ses fonctions appartiennent à l’Entreprise.' },
       { id: 'image', title: 'Droit à l’image', text: 'Le Salarié autorise l’Employeur à utiliser son image pour la communication de l’Entreprise, pendant la durée du contrat.' }
     ] },
+  { key: 'juridique', label: 'Cabinet d’avocats et services juridiques', example: 'Conseil, défense et rédaction d’actes',
+    positions: [
+      { title: 'Avocat', missions: ['Recevoir, conseiller et défendre les clients du cabinet', 'Instruire les dossiers qui lui sont attribués', 'Représenter les clients devant les juridictions', 'Rédiger et relire les actes et contrats des clients'] },
+      { title: 'Avocat associé', missions: ['Encadrer et répartir les dossiers entre les avocats', 'Valider les actes et contrats rédigés par le cabinet', 'Suivre les clients entreprises', 'Participer aux décisions de la direction'] },
+      { title: 'Avocat stagiaire', missions: ['Assister les avocats dans l’étude des dossiers', 'Préparer les recherches et les projets d’actes', 'Accompagner les avocats aux audiences'] },
+      { title: 'Juriste', missions: ['Effectuer les recherches juridiques', 'Préparer les projets de contrats et de courriers', 'Assurer la veille de la législation de FratWorld'] },
+      { title: 'Secrétaire juridique', missions: ['Accueillir les clients et gérer les rendez-vous', 'Ouvrir et classer les dossiers', 'Tenir les registres du cabinet'] }
+    ],
+    clauses: [
+      { id: 'secret', title: 'Secret professionnel', text: 'Le Salarié garde le secret sur tout ce qu’il apprend des clients et des dossiers du cabinet, pendant le contrat et sans limite de durée après sa fin. Il ne communique aucune pièce à un tiers sans l’accord de l’avocat en charge.' },
+      { id: 'conflit', title: 'Conflits d’intérêts', text: 'Le Salarié signale à la direction tout lien personnel ou professionnel avec une partie adverse. Il ne peut pas conseiller ou défendre deux parties aux intérêts opposés dans la même affaire.' },
+      { id: 'clientele', title: 'Clientèle du cabinet', text: 'Les clients suivis par le Salarié restent clients du cabinet. Pendant 14 jours après la fin du contrat, il s’interdit de les démarcher pour son propre compte ou pour un autre cabinet.' },
+      { id: 'documents', title: 'Exactitude des documents', text: 'Le Salarié s’interdit d’établir ou d’utiliser un document inexact (Code pénal, art. 340-3) et conserve les pièces selon les consignes du cabinet.' }
+    ] },
   { key: 'autre', label: 'Autre activité', example: 'Précisez l’activité exacte', positions: [], clauses: [] }
 ];
 

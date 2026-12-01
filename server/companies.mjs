@@ -15,7 +15,9 @@ export const findCompanyByName = async name => (await listCompanies()).find(c =>
 // Entreprises pour lesquelles un utilisateur peut rédiger : l'équipe du cabinet voit tout, un client ses entreprises
 export async function companiesOf(user) {
   const list = await listCompanies();
-  return (user.role ?? 0) >= 1 ? list : list.filter(c => c.rep_ids.includes(user.id));
+  // Le cabinet lui-même (interne) : réservé aux responsables et à la direction, qui rédigent les contrats de l'équipe
+  const role = user.role ?? 0;
+  return role >= 1 ? list.filter(c => !c.internal || role >= 2) : list.filter(c => c.rep_ids.includes(user.id) && !c.internal);
 }
 export const canDraftOnSite = user => draftRights(user).access;
 

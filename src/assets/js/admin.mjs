@@ -222,9 +222,9 @@ const loaders = {
     p.innerHTML = `<div class="toolbar" style="justify-content:space-between"><p class="muted" style="margin:0;max-width:62ch">Le secteur d’activité fixe les postes et les clauses proposés dans les contrats, et ajoute d’office les clauses imposées par la loi (alcool, jeux, armes). Les représentants rédigent les contrats de l’entreprise depuis leur espace client.</p>
       <button class="btn" id="co-new">Ajouter une entreprise</button></div>
       ${companies.length ? `<div class="table-wrap"><table class="data stack"><thead><tr><th>Entreprise</th><th>Secteur d’activité</th><th>Représentants</th><th>Contrats</th><th></th></tr></thead><tbody>
-      ${companies.map(c => `<tr><td data-label="Entreprise"><b>${esc(c.name)}</b>${c.address ? `<br><span class="muted" style="font-size:.82rem">${esc(c.address)}</span>` : ''}</td>
+      ${companies.map(c => `<tr><td data-label="Entreprise"><b>${esc(c.name)}</b>${c.internal ? ' <span class="pill s-cloture">Le cabinet</span>' : ''}${c.address ? `<br><span class="muted" style="font-size:.82rem">${esc(c.address)}</span>` : ''}</td>
         <td data-label="Secteur"><span class="pill">${esc(c.sector_label)}</span>${c.activity ? `<br><span class="muted" style="font-size:.82rem">${esc(c.activity)}</span>` : ''}</td>
-        <td data-label="Représentants">${c.reps.length ? c.reps.map(r => `${esc(r.name)}${r.documents_access ? '' : ' <span class="muted" style="font-size:.78rem">(sans accès offert)</span>'}`).join('<br>') : '<span class="muted">Aucun</span>'}</td>
+        <td data-label="Représentants">${c.internal ? '<span class="muted">Direction et responsables (gratuit)</span>' : c.reps.length ? c.reps.map(r => `${esc(r.name)}${r.documents_access ? '' : ' <span class="muted" style="font-size:.78rem">(sans accès offert)</span>'}`).join('<br>') : '<span class="muted">Aucun</span>'}</td>
         <td data-label="Contrats">${c.contracts}</td>
         <td><div style="display:flex;gap:6px"><button class="btn btn-ghost btn-sm" data-co-edit="${c.id}">Modifier</button><button class="btn btn-quiet btn-sm" data-co-del="${c.id}">Supprimer</button></div></td></tr>`).join('')}
       </tbody></table></div>` : '<div class="empty"><h3>Aucune entreprise</h3><p>Ajoutez les entreprises clientes avec leur secteur d’activité (par exemple : PDM, Automobile, vente de véhicules).</p></div>'}`;
