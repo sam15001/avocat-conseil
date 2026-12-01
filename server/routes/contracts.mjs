@@ -4,9 +4,10 @@ import { route } from '../router.mjs';
 import { json, readJson, str, int, fail } from '../http.mjs';
 import { all, insert, update, remove, now } from '../store.mjs';
 import { CONTRACT_TYPES, contractStatus, contractPdf, createContract, getContract, listContracts, signContract, refuseContract, parseBirth, dateFr,
-  findCaseForContract, attachToCase, caseNote, contractSummary } from '../contracts.mjs';
+  findCaseForContract, attachToCase, caseNote, contractSummary, partyName, titleOf } from '../contracts.mjs';
 import { listCompanies, getCompany, companiesOf, canDraftOnSite, cleanCompany } from '../companies.mjs';
-import { SECTOR_BY_KEY, requiredClauses, sectorLabel } from '../../shared/sectors.mjs';
+import { SECTOR_BY_KEY, requiredClauses, sectorLabel, suggestedClauses } from '../../shared/sectors.mjs';
+import { STANDARD_MAX_CLAUSES } from '../../shared/offers.mjs';
 import { askCabinet, sendFinal, signButtons, filename } from '../contract-bot.mjs';
 import { dmFile, channelFile } from '../discord.mjs';
 import { displayName } from '../services.mjs';
@@ -79,7 +80,8 @@ async function readForm(req, user) {
   if (!co) fail(403, 'Choisissez une entreprise dont vous êtes représentant auprès du cabinet.');
   const type = String(b.type || '').toUpperCase();
   if (!CONTRACT_TYPES[type]) fail(400, 'Type de contrat : CDI, CDD ou CTT.');
-  if (!draftRights(user).types[type]) fail(403, `Le module ${type} n’est pas souscrit ou a expiré : déclarez un paiement dans l’onglet Contrats.`);
+  const mod = draftRights(user).modules[type];
+  if (!mod.active) fail(403, `Le module ${type} n’est pas souscrit ou a expiré : déclarez un paiement dans l’onglet Contrats.`);
   const e = b.employee || {};
   const employee = { last_name: str(e.last_name, 'Nom du salarié', { max: 60 }), first_name: str(e.first_name, 'Prénom du salarié', { max: 60 }),
     birth_date: parseBirth(e.birth_date) || fail(400, 'Date de naissance du salarié invalide.'), birth_place: str(e.birth_place, 'Lieu de naissance', { max: 80 }) };
@@ -91,7 +93,17 @@ async function readForm(req, user) {
   const discord = String(e.discord_id || '').trim();
   if (discord && !/^\d{15,22}$/.test(discord)) fail(400, 'Identifiant Discord du salarié : 15 à 22 chiffres (clic droit sur son profil, « Copier l’identifiant »).');
   if (discord && discord === user.discord_id) fail(400, 'Le salarié doit être une autre personne que vous.');
-  const clause_list = (Array.isArray(b.clauses) ? b.clauses : []).slice(0, 15).map(k => ({ title: str(k.title, 'Titre de clause', { max: 80 }), text: str(k.text, 'Clause', { max: 900 }) }));
+  // Standard : 3 clauses proposées au maximum, au texte du cabinet. Premium : toutes, modifiables, et clause libre.
+  const picked = (Array.isArray(b.clauses) ? b.clauses : []).slice(0, 15);
+  const extra = str(b.extra_clauses, 'Clause libre', { optional: true, max: 1500 }) || null;
+  let clause_list;
+  if (mod.premium) clause_list = picked.map(k => ({ title: str(k.title, 'Titre de clause', { max: 80 }), text: str(k.text, 'Clause', { max: 900 }) }));
+  else {
+    if (picked.length > STANDARD_MAX_CLAUSES) fail(403, `Formule Standard : ${STANDARD_MAX_CLAUSES} clauses proposées au maximum. La formule Premium (3 semaines) ouvre toutes les clauses.`);
+    if (extra) fail(403, 'La clause libre est réservée à la formule Premium (module payé pour 3 semaines).');
+    const known = new Map(suggestedClauses(co.sector).map(k => [k.id, k]));
+    clause_list = picked.map(k => known.get(k.id) || [...known.values()].find(x => x.title === k.title) || fail(400, 'Clause inconnue pour ce secteur.')).map(k => ({ title: k.title, text: k.text }));
+  }
   return { co, case_number: String(b.case_number || '').trim() || null, data: {
     type, company: co.name, company_id: co.id, sector: co.sector, activity: co.activity || null, company_address: co.address || null,
     employer_title: str(b.employer_title, 'Votre fonction', { optional: true, max: 60 }) || 'Employeur',
@@ -99,7 +111,7 @@ async function readForm(req, user) {
     position: str(b.position, 'Poste', { max: 80 }), missions: (Array.isArray(b.missions) ? b.missions : []).map(m => String(m).trim().slice(0, 160)).filter(Boolean).slice(0, 12),
     salary: Math.round(salary), salary_period: b.salary_period === 'semaine' ? 'semaine' : 'mois', workplace: str(b.workplace, 'Lieu de travail', { optional: true, max: 120 }),
     start_date, duration, trial_days: num(b.trial_days, 30, 0, 365), hours: num(b.hours, 40, 1, 80), employee, employee_discord_id: discord || null,
-    required_clauses: requiredClauses(co.sector, employee, start_date), clause_list, clauses: str(b.extra_clauses, 'Clause libre', { optional: true, max: 1500 }) || null,
+    required_clauses: requiredClauses(co.sector, employee, start_date), clause_list, clauses: extra, tier: mod.premium ? 'premium' : 'standard',
     source: 'site'
   } };
 }
@@ -181,7 +193,7 @@ function signerCheck(c, user) {
 route('GET', '/api/contracts/sign/:token', async ({ params, user }) => {
   const c = await byToken(params.token);
   signerCheck(c, user);
-  return json({ contract: { ...contractSummary(c), start_date: c.start_date, salary: c.salary, salary_period: c.salary_period, hours: c.hours,
+  return json({ contract: { ...contractSummary(c), party: c.party || null, start_date: c.start_date, salary: c.salary, salary_period: c.salary_period, hours: c.hours,
     employer_name: c.employer_name, employee: c.employee, refused_by: c.refused_by || null, signed: !!c.signatures?.employee } });
 }, { auth: 'user' });
 route('GET', '/api/contracts/sign/:token/pdf', async ({ params, user }) => {
@@ -195,20 +207,20 @@ route('POST', '/api/contracts/sign/:token', async ({ req, params, user }) => {
   const { action } = await readJson(req, 2000);
   if (c.status === 'refuse') fail(400, `Ce contrat a été refusé par ${c.refused_by}.`);
   if (c.signatures?.employee) fail(400, `Vous avez déjà signé ce contrat le ${dateFr(c.signatures.employee.at)}.`);
-  const name = `${c.employee.first_name} ${c.employee.last_name}`;
+  const name = partyName(c);
   await update('contracts', c.id, { employee_user_id: user.id, employee_discord_id: c.employee_discord_id || user.discord_id || null });
   const bound = { ...c, employee_user_id: user.id, employee_discord_id: c.employee_discord_id || user.discord_id || null };
-  const tell = text => bound.employer_discord_id && dmFile(bound.employer_discord_id, { embeds: [{ color: GOLD, title: `Contrat ${c.ref}`, description: text }] });
+  const tell = text => bound.employer_discord_id && dmFile(bound.employer_discord_id, { embeds: [{ color: GOLD, title: `${c.doc ? 'Document' : 'Contrat'} ${c.ref}`, description: text }] });
   if (action === 'refuse') {
     await refuseContract(bound, { name });
     await caseNote(bound, `refusé par ${name}`);
-    await tell(`❌ ${name} a refusé le contrat **${c.ref}** (${c.position}). Il n’est pas valable.`);
+    await tell(`❌ ${name} a refusé ${c.doc ? `le document **${c.ref}** (${titleOf(c)})` : `le contrat **${c.ref}** (${c.position})`}. Il n’est pas valable.`);
     return json({ ok: true, status: 'refuse' });
   }
   if (action !== 'sign') fail(400, 'Action inconnue.');
   const s = await signContract(bound, 'employee', { name, discord_id: bound.employee_discord_id });
-  await caseNote(s, `signé par ${name} (salarié) sur le site`);
+  await caseNote(s, `signé par ${name} (${c.doc ? 'autre partie' : 'salarié'}) sur le site`);
   if (s.status === 'validation') await askCabinet(s);
-  await tell(`✍️ ${name} a signé le contrat **${c.ref}**. Un avocat du cabinet le valide maintenant.`);
+  await tell(`✍️ ${name} a signé ${c.doc ? 'le document' : 'le contrat'} **${c.ref}**. Un avocat du cabinet le valide maintenant.`);
   return json({ ok: true, status: s.status });
 }, { auth: 'user' });

@@ -1,0 +1,101 @@
+// Documents des modules RH, rupture, commercial et sociétés, rédigés depuis l'espace client.
+// Même circuit que les contrats de travail : signature de l'entreprise, signature de l'autre partie s'il y en a une, validation d'un avocat.
+import crypto from 'node:crypto';
+import { route } from '../router.mjs';
+import { json, readJson, str, fail } from '../http.mjs';
+import { now } from '../store.mjs';
+import { contractPdf, createContract, signContract, parseBirth, findCaseForContract, attachToCase, caseNote, contractSummary, titleOf, needsCounter } from '../contracts.mjs';
+import { companiesOf, canDraftOnSite } from '../companies.mjs';
+import { requiredClauses, sectorLabel } from '../../shared/sectors.mjs';
+import { DOC_BY_KEY, FAMILIES, PREMIUM_CLAUSES } from '../../shared/documents.mjs';
+import { askCabinet, signButtons, filename } from '../contract-bot.mjs';
+import { dmFile, channelFile } from '../discord.mjs';
+import { displayName } from '../services.mjs';
+import { draftRights } from '../payments.mjs';
+
+const GOLD = 0xB08D57;
+const SITE_URL = () => (process.env.SITE_URL || '').replace(/\/$/, '');
+const signLink = c => `${SITE_URL()}/signer-contrat.html?t=${c.sign_token}`;
+
+// Valeur d'un champ selon son type (le modèle du document fixe les champs attendus)
+function fieldValue(f, raw) {
+  const v = raw == null ? '' : String(raw).trim();
+  if (!v) return f.required ? fail(400, `Complétez : ${f.label}.`) : null;
+  switch (f.type) {
+    case 'date': return parseBirth(v) || fail(400, `${f.label} : date invalide.`);
+    case 'money': case 'number': {
+      const n = Number(v.replace(/[\s$]/g, '').replace(',', '.'));
+      if (!Number.isFinite(n) || n < (f.min ?? 0) || n > (f.max ?? 100_000_000)) fail(400, `${f.label} : nombre invalide${f.min != null ? ` (minimum ${f.min})` : ''}${f.max != null ? ` (maximum ${f.max})` : ''}.`);
+      return Math.round(n);
+    }
+    case 'select': return f.options.includes(v) ? v : fail(400, `${f.label} : choix invalide.`);
+    case 'textarea': return str(v, f.label, { max: 2000 });
+    default: return str(v, f.label, { max: 200 });
+  }
+}
+
+async function readDoc(req, user) {
+  if (!canDraftOnSite(user)) fail(403, 'La rédaction est réservée aux entreprises abonnées au service documentaire du cabinet : déclarez votre paiement dans l’onglet Contrats.');
+  const b = await readJson(req, 80000);
+  const d = DOC_BY_KEY[b.doc] || fail(400, 'Document inconnu.');
+  const mod = draftRights(user).modules[d.key];
+  if (!mod?.active) fail(403, `Le module « ${d.service} » n’est pas souscrit ou a expiré : déclarez un paiement dans l’onglet Contrats.`);
+  const co = (await companiesOf(user)).find(c => c.id === Number(b.company_id)) || fail(403, 'Choisissez une entreprise dont vous êtes représentant auprès du cabinet.');
+  const src = b.fields || {};
+  const fields = Object.fromEntries(d.fields.map(f => [f.k, fieldValue(f, src[f.k])]));
+  // L'autre partie (salarié ou cocontractant)
+  let party = null;
+  if (d.party) {
+    const p = b.party || {};
+    const discord = String(p.discord_id || '').trim();
+    if (discord && !/^\d{15,22}$/.test(discord)) fail(400, 'Identifiant Discord : 15 à 22 chiffres (clic droit sur le profil, « Copier l’identifiant »).');
+    if (discord && discord === user.discord_id) fail(400, 'L’autre partie doit être une autre personne que vous.');
+    party = { name: str(p.name, d.party.kind === 'salarie' ? 'Nom du salarié' : 'Nom de l’autre partie', { min: 2, max: 80 }),
+      title: str(p.title, 'Qualité', { optional: true, max: 80 }) || null, address: str(p.address, 'Adresse', { optional: true, max: 120 }) || null,
+      discord_id: discord || null };
+  }
+  // Formule : Standard = le document seul ; Premium = clauses avancées et clause libre
+  const picked = Array.isArray(b.clauses) ? b.clauses.slice(0, 10) : [];
+  const extra = str(b.extra_clauses, 'Clause libre', { optional: true, max: 1500 }) || null;
+  if (!mod.premium && (picked.length || extra)) fail(403, 'Les clauses supplémentaires et la clause libre sont réservées à la formule Premium (module payé pour 3 semaines).');
+  const known = new Map((PREMIUM_CLAUSES[d.family] || []).map(k => [k.id, k]));
+  const clause_list = picked.map(k => { const base = known.get(k.id) || fail(400, 'Clause inconnue pour ce document.'); return { title: base.title, text: str(k.text ?? base.text, base.title, { max: 900 }) }; });
+  const employer_name = user.rp_name || displayName(user);
+  return { co, case_number: String(b.case_number || '').trim() || null, d, data: {
+    doc: d.key, type: 'DOC', family: d.family, tier: mod.premium ? 'premium' : 'standard',
+    company: co.name, company_id: co.id, sector: co.sector, activity: co.activity || null, company_address: co.address || null,
+    employer_title: str(b.employer_title, 'Votre fonction', { optional: true, max: 60 }) || 'Gérant',
+    employer_name, employer_user_id: user.id, employer_discord_id: user.discord_id || null,
+    fields, party, employee: { first_name: party?.name || '', last_name: '' }, employee_discord_id: party?.discord_id || null,
+    position: titleOf({ doc: d.key }), missions: [],
+    required_clauses: d.sectorRules ? requiredClauses(co.sector) : [], clause_list, clauses: extra, source: 'site'
+  } };
+}
+
+route('POST', '/api/documents/preview', async ({ req, user }) => {
+  const { data } = await readDoc(req, user);
+  return new Response(await contractPdf({ ...data, ref: 'APERÇU', created_at: now(), signatures: {} }),
+    { headers: { 'content-type': 'application/pdf', 'content-disposition': 'inline; filename="apercu.pdf"', 'cache-control': 'private, no-store', 'x-content-type-options': 'nosniff' } });
+}, { auth: 'user' });
+
+route('POST', '/api/documents', async ({ req, user }) => {
+  const { co, case_number, d, data } = await readDoc(req, user);
+  const found = await findCaseForContract({ number: case_number, company: co.name, siteUserId: user.id, staff: user.role >= 1 });
+  if (found.err) fail(400, found.err);
+  const counter = needsCounter(data);
+  let c = await createContract({ ...data, ...(counter ? { sign_token: crypto.randomBytes(18).toString('base64url') } : {}) });
+  if (found.kase) c = await attachToCase(c, found.kase, user.id);
+  c = await signContract(c, 'employer', { name: data.employer_name, discord_id: user.discord_id || null });
+  await caseNote(c, `rédigé sur le site et signé par ${data.employer_name} (entreprise)`);
+  const pdf = await contractPdf(c);
+  let dm = null;
+  if (c.status === 'validation') await askCabinet(c);
+  else {
+    if (c.employee_discord_id) dm = await dmFile(c.employee_discord_id, { embeds: [{ color: GOLD, title: `${d.title} — ${c.ref}`,
+      description: `**${c.company}** vous adresse le document « ${d.title} » : vous signez **${d.party.ack ? 'pour accuser réception' : `en tant que ${d.party.who.toLowerCase()}`}**.\n\nLisez le document joint, puis signez-le avec le bouton ci-dessous ou sur le site : ${signLink(c)}`,
+      footer: { text: 'Dominion Law Firm - Avocat & Conseil · Signature électronique' } }], components: signButtons(c.id) }, filename(c), pdf);
+    await channelFile('requests', { embeds: [{ color: GOLD, title: `Document rédigé sur le site — ${c.ref}`,
+      description: `${d.title} · ${FAMILIES[d.family]}${c.tier === 'premium' ? ' · Premium' : ''}\n**Entreprise :** ${c.company} · ${sectorLabel(c.sector, c.activity)}\n**Signé par :** ${c.employer_name}\n**${d.party.who} :** ${c.party.name}\nEn attente de sa signature.` }] }, filename(c), pdf);
+  }
+  return json({ contract: contractSummary(c), sign_link: counter ? signLink(c) : null, dm: dm ? !!dm.ok : null, case_number: found.kase?.number || null }, 201);
+}, { auth: 'user' });

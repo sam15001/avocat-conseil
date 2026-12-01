@@ -19,22 +19,28 @@ async function render() {
   catch (e) { app.innerHTML = `<div class="gate"><h1 style="font-size:2.2rem">Contrat indisponible</h1><p>${esc(e.message)}</p><a class="btn btn-ghost" href="/espace-client.html">Aller à mon espace client</a></div>`; return; }
   const state = c.status === 'refuse' ? `<p class="cf-warn">Ce contrat a été refusé${c.refused_by ? ` par ${esc(c.refused_by)}` : ''}. Il n’est pas valable.</p>`
     : c.signed ? `<p class="cf-note">Vous avez signé ce contrat. ${c.status === 'valide' ? 'Il est validé par le cabinet : la version définitive est dans votre espace client.' : 'Un avocat du cabinet le valide maintenant ; vous recevrez la version définitive.'}</p>` : '';
-  app.innerHTML = `<p class="eyebrow" style="color:var(--bronze);letter-spacing:.18em;font-size:.78rem;text-transform:uppercase;margin:0 0 10px">Contrat de travail · ${esc(c.ref)}</p>
+  const who = c.doc ? (c.party?.name || c.employee_name) : `${c.employee.first_name} ${c.employee.last_name}`;
+  const word = c.doc ? 'document' : 'contrat';
+  app.innerHTML = `<p class="eyebrow" style="color:var(--bronze);letter-spacing:.18em;font-size:.78rem;text-transform:uppercase;margin:0 0 10px">${c.doc ? 'Document' : 'Contrat de travail'} · ${esc(c.ref)}${c.tier === 'premium' ? ' · Édition Premium' : ''}</p>
     <h1 style="font-size:clamp(2rem,5vw,2.8rem);margin:0 0 18px">${esc(c.type_label)}</h1>
-    <dl>
+    ${c.doc ? `<dl>
+      <dt>Entreprise</dt><dd>${esc(c.company)}${c.sector_label ? ` <span class="muted">· ${esc(c.sector_label)}</span>` : ''}</dd>
+      <dt>Signé pour l’entreprise par</dt><dd>${esc(c.employer_name)}</dd>
+      <dt>${esc(c.party_label || 'Destinataire')}</dt><dd>${esc(who)}${c.party?.title ? ` <span class="muted">· ${esc(c.party.title)}</span>` : ''}</dd>
+    </dl>` : `<dl>
       <dt>Entreprise</dt><dd>${esc(c.company)}${c.sector_label ? ` <span class="muted">· ${esc(c.sector_label)}</span>` : ''}</dd>
       <dt>Employeur</dt><dd>${esc(c.employer_name)} <span class="muted">(a signé)</span></dd>
       <dt>Salarié</dt><dd>${esc(c.employee.first_name)} ${esc(c.employee.last_name)}</dd>
       <dt>Poste</dt><dd>${esc(c.position)}</dd>
       <dt>Rémunération</dt><dd>${money(c.salary)} par ${esc(c.salary_period)} · ${esc(c.hours)} h par semaine</dd>
       <dt>Prise de fonction</dt><dd>${dateFr(c.start_date)}</dd>
-    </dl>
+    </dl>`}
     ${state}
     <iframe src="/api/contracts/sign/${encodeURIComponent(token)}/pdf" title="Contrat ${esc(c.ref)}"></iframe>
     <p style="margin:10px 0 24px"><a href="/api/contracts/sign/${encodeURIComponent(token)}/pdf" target="_blank" rel="noopener">Ouvrir le contrat dans un nouvel onglet</a></p>
     ${!c.signed && c.status === 'signature' ? `<form class="form" id="sf" style="gap:16px">
-      <label class="check"><input type="checkbox" id="sf-ok" required> J’ai lu le contrat en entier et j’accepte ses conditions. Je le signe électroniquement sous le nom de ${esc(c.employee.first_name)} ${esc(c.employee.last_name)}.</label>
-      <div class="cf-actions"><button class="btn" type="submit">Signer le contrat</button><button class="btn btn-quiet" type="button" id="sf-no">Refuser le contrat</button></div>
+      <label class="check"><input type="checkbox" id="sf-ok" required> ${c.ack ? `J’ai reçu ce document en main propre. Je signe sous le nom de ${esc(who)} pour en accuser réception : ma signature ne vaut pas accord sur son contenu.` : `J’ai lu le ${word} en entier et j’accepte ses conditions. Je le signe électroniquement sous le nom de ${esc(who)}.`}</label>
+      <div class="cf-actions"><button class="btn" type="submit">Signer le ${word}</button><button class="btn btn-quiet" type="button" id="sf-no">Refuser le ${word}</button></div>
     </form>` : '<a class="btn btn-ghost" href="/espace-client.html#contrats">Voir mes contrats</a>'}`;
   const f = $('#sf');
   if (!f) return;

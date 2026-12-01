@@ -1,9 +1,13 @@
 // Espace client › Contrats : générateur de contrats de travail pour les entreprises clientes, et suivi des contrats
 import { api, $, $$, esc, toast, fmtDate, fmtDateTime, resizeImage, confirmModal } from './app.mjs';
 import { SECTOR_BY_KEY, suggestedClauses, requiredClauses, ageAt } from './sectors.mjs';
+import { DOCS, DOC_BY_KEY, FAMILIES, PREMIUM_CLAUSES } from './documents.mjs';
+
+const STD_MAX = 3;
+const tierPill = premium => premium ? '<span class="pill tier-premium">Premium</span>' : '<span class="pill tier-std">Standard</span>';
 
 const TYPES = { CDI: 'CDI — durée indéterminée', CDD: 'CDD — durée déterminée', CTT: 'CTT — travail temporaire' };
-const STATUS = { signature: ['En attente du salarié', 's-attente'], validation: ['À valider par le cabinet', 's-attribue'], valide: ['Validé', 's-cloture'], refuse: ['Refusé', 's-refuse'] };
+const STATUS = { signature: ['En attente de signature', 's-attente'], validation: ['À valider par le cabinet', 's-attribue'], valide: ['Validé', 's-cloture'], refuse: ['Refusé', 's-refuse'] };
 const pill = c => { const [l, k] = STATUS[c.status] || [c.status_label, 's-recue']; return `<span class="pill ${k}">${esc(l)}</span>`; };
 const today = () => new Date().toISOString().slice(0, 10);
 
@@ -11,19 +15,21 @@ export async function contractsPanel(p) {
   p.innerHTML = '<span class="loader">Chargement</span>';
   const [ctx, { contracts }, pay] = await Promise.all([api('/contracts/context'), api('/contracts/mine'), api('/payments')]);
   const canNew = ctx.access && ctx.companies.length;
+  const M = ctx.rights.modules || {};
+  const canWork = canNew && ['CDI', 'CDD', 'CTT'].some(k => M[k]?.active), canDoc = canNew && DOCS.some(d => M[d.key]?.active);
   p.innerHTML = `${subscriptionCard(pay)}
-    <div class="card"><div class="card-head"><h3>Mes contrats</h3>${canNew ? '<button class="btn" id="ct-new">Rédiger un contrat</button>' : ''}</div>
-      ${contracts.length ? `<div class="table-wrap"><table class="data stack"><thead><tr><th>Référence</th><th>Entreprise</th><th>Salarié</th><th>État</th><th></th></tr></thead><tbody>
-      ${contracts.map(c => `<tr><td data-label="Référence"><b>${esc(c.ref)}</b><br><span class="muted" style="font-size:.82rem">${esc(c.type)} · ${fmtDate(c.created_at)}</span></td>
+    <div class="card"><div class="card-head"><h3>Mes contrats et documents</h3><div style="display:flex;gap:8px;flex-wrap:wrap">${canWork ? '<button class="btn" id="ct-new">Contrat de travail</button>' : ''}${canDoc ? '<button class="btn btn-ghost" id="doc-new">Autre document</button>' : ''}</div></div>
+      ${contracts.length ? `<div class="table-wrap"><table class="data stack"><thead><tr><th>Référence</th><th>Entreprise</th><th>Destinataire</th><th>État</th><th></th></tr></thead><tbody>
+      ${contracts.map(c => `<tr><td data-label="Référence"><b>${esc(c.ref)}</b>${c.tier === 'premium' ? ' ' + tierPill(true) : ''}<br><span class="muted" style="font-size:.82rem">${esc(c.type)} · ${fmtDate(c.created_at)}</span></td>
         <td data-label="Entreprise">${esc(c.company)}${c.sector_label ? `<br><span class="muted" style="font-size:.82rem">${esc(c.sector_label)}</span>` : ''}</td>
-        <td data-label="Salarié">${esc(c.employee_name)}<br><span class="muted" style="font-size:.82rem">${esc(c.position)}${c.role === 'salarie' ? ' · vous' : ''}</span></td>
+        <td data-label="Destinataire">${c.employee_name ? esc(c.employee_name) : '<span class="muted">—</span>'}${c.position || c.role === 'salarie' ? `<br><span class="muted" style="font-size:.82rem">${esc(c.position || '')}${c.role === 'salarie' ? ' · vous' : ''}</span>` : ''}</td>
         <td data-label="État">${pill(c)}</td>
         <td><div style="display:flex;gap:6px;flex-wrap:wrap">${c.sign_link ? `<button class="btn btn-ghost btn-sm" data-copy="${esc(c.sign_link)}">Copier le lien de signature</button>` : ''}<a class="btn btn-ghost btn-sm" href="/api/contracts/${c.id}/pdf" target="_blank" rel="noopener">PDF</a>${c.can_delete ? `<button class="btn btn-quiet btn-sm" data-del-ct="${c.id}" data-ref="${esc(c.ref)}">Supprimer</button>` : ''}</div></td></tr>`).join('')}
       </tbody></table></div>` : `<p class="muted" style="margin:0">Aucun contrat pour le moment.</p>`}
     </div>
     ${!ctx.access ? ''
     : !ctx.companies.length ? `<div class="card"><h3 style="margin-top:0">Aucune entreprise enregistrée</h3>
-      <p class="muted" style="margin:0">Pour rédiger des contrats, le cabinet doit d’abord enregistrer votre entreprise et son secteur d’activité, avec vous comme représentant. Contactez votre avocat ou écrivez-nous.</p></div>` : ''}
+      <p class="muted" style="margin:0">Pour rédiger des contrats et documents, le cabinet doit d’abord enregistrer votre entreprise et son secteur d’activité, avec vous comme représentant. Contactez votre avocat ou écrivez-nous.</p></div>` : ''}
     <div id="ct-form"></div>
     ${pay.payments.length ? paymentsCard(pay) : ''}`;
   $('#pay-new', p)?.addEventListener('click', () => { openPayment($('#ct-form', p), pay, () => contractsPanel(p)); $('#ct-form', p).scrollIntoView({ behavior: 'smooth' }); });
@@ -34,7 +40,8 @@ export async function contractsPanel(p) {
     try { await api(`/contracts/${b.dataset.delCt}`, { method: 'DELETE' }); toast('Contrat supprimé.'); contractsPanel(p); } catch (e) { toast(e.message, 'error'); }
   });
   $('#ct-new', p)?.addEventListener('click', () => { openForm($('#ct-form', p), ctx, () => contractsPanel(p)); $('#ct-form', p).scrollIntoView({ behavior: 'smooth' }); });
-  if (canNew && new URLSearchParams(location.search).get('contrat') === 'nouveau') $('#ct-new', p).click();
+  $('#doc-new', p)?.addEventListener('click', () => { openDocForm($('#ct-form', p), ctx, () => contractsPanel(p)); $('#ct-form', p).scrollIntoView({ behavior: 'smooth' }); });
+  if (canWork && new URLSearchParams(location.search).get('contrat') === 'nouveau') $('#ct-new', p).click();
 }
 
 async function copy(text) {
@@ -94,8 +101,9 @@ function openForm(box, ctx, done) {
 
     <fieldset class="cf-step"><legend><span class="n">5</span>Clauses</legend>
       <div id="cf-req"></div>
-      <div class="field"><span class="label">Clauses proposées <span class="muted" style="font-weight:400">(cochez puis adaptez le texte si besoin)</span></span><div id="cf-clauses" class="cf-clauses"></div></div>
-      <div class="field"><label for="cf-x">Clause libre (facultatif)</label><textarea class="input" id="cf-x" name="extra_clauses" maxlength="1500" rows="3" placeholder="Une clause par ligne"></textarea></div>
+      <p class="cf-tier" id="cf-tier"></p>
+      <div class="field"><span class="label">Clauses proposées <span class="muted" style="font-weight:400" id="cf-cl-hint"></span></span><div id="cf-clauses" class="cf-clauses"></div></div>
+      <div class="field" id="cf-x-f"><label for="cf-x">Clause libre (facultatif)</label><textarea class="input" id="cf-x" name="extra_clauses" maxlength="1500" rows="3" placeholder="Une clause par ligne"></textarea></div>
     </fieldset>
 
     ${ctx.cases.length ? `<fieldset class="cf-step"><legend><span class="n">6</span>Dossier du cabinet (facultatif)</legend>
@@ -140,14 +148,28 @@ function openForm(box, ctx, done) {
     if (!$('#cf-wp', f).value || $('#cf-wp', f).dataset.auto) { $('#cf-wp', f).value = st.company?.address || ''; $('#cf-wp', f).dataset.auto = '1'; }
     $('#cf-clauses', f).innerHTML = st.company ? suggestedClauses(st.company.sector).map(c => `<div class="cf-clause"><label class="check"><input type="checkbox" data-cl="${esc(c.id)}"> <span><b>${esc(c.title)}</b></span></label>
       <textarea class="input" data-clt="${esc(c.id)}" data-title="${esc(c.title)}" rows="3" maxlength="900" hidden>${esc(c.text)}</textarea></div>`).join('') : '';
-    $$('[data-cl]', f).forEach(c => c.onchange = () => { $(`[data-clt="${c.dataset.cl}"]`, f).hidden = !c.checked; });
+    $$('[data-cl]', f).forEach(c => c.onchange = () => { $(`[data-clt="${c.dataset.cl}"]`, f).hidden = !c.checked; applyTier(); });
+    applyTier();
     $$('#cf-case option[data-company]', f).forEach(o => { o.hidden = st.company && o.dataset.company.toLowerCase() !== st.company.name.toLowerCase(); });
     pickPosition(); renderRequired();
   };
   $('#cf-co', f).onchange = e => { st.company = ctx.companies.find(c => c.id === +e.target.value) || null; renderCompany(); };
   $('#cf-pp', f).onchange = e => { st.positionIdx = e.target.value === 'autre' ? 'autre' : +e.target.value; pickPosition(); };
   $('#cf-wp', f).oninput = e => { delete e.target.dataset.auto; };
-  $$('input[name=type]', f).forEach(r => r.onchange = () => { $('#cf-dur', f).hidden = $('input[name=type]:checked', f).value === 'CDI'; });
+  // Formule du module choisi : Standard (3 clauses au texte du cabinet) ou Premium (tout, modifiable, clause libre, fiche de poste)
+  const premium = () => !!ctx.rights?.modules?.[$('input[name=type]:checked', f)?.value]?.premium;
+  function applyTier() {
+    const pr = premium(), boxes = $$('[data-cl]', f), n = boxes.filter(b => b.checked).length;
+    if (!pr && n > STD_MAX) boxes.filter(b => b.checked).slice(STD_MAX).forEach(b => { b.checked = false; $(`[data-clt="${b.dataset.cl}"]`, f).hidden = true; });
+    boxes.forEach(b => { b.disabled = !pr && !b.checked && boxes.filter(x => x.checked).length >= STD_MAX; });
+    $$('[data-clt]', f).forEach(t => { t.readOnly = !pr; });
+    $('#cf-x', f).disabled = !pr; $('#cf-x-f', f).classList.toggle('off', !pr);
+    $('#cf-x', f).placeholder = pr ? 'Une clause par ligne' : 'Réservée à la formule Premium (3 semaines)';
+    $('#cf-cl-hint', f).textContent = pr ? '(cochez puis adaptez le texte si besoin)' : `(${STD_MAX} au maximum, texte du cabinet)`;
+    $('#cf-tier', f).innerHTML = pr ? `${tierPill(true)} Toutes les clauses, modifiables, clause libre et fiche de poste en annexe.`
+      : `${tierPill(false)} ${STD_MAX} clauses proposées au maximum. Passez ce module en Premium (3 semaines) pour toutes les clauses, la clause libre et la fiche de poste.`;
+  }
+  $$('input[name=type]', f).forEach(r => r.onchange = () => { $('#cf-dur', f).hidden = $('input[name=type]:checked', f).value === 'CDI'; applyTier(); });
   ['#cf-bd', '#cf-sd'].forEach(s => $(s, f).addEventListener('change', renderRequired));
   const addMission = () => { const v = $('#cf-addm', f).value.trim(); if (!v) return; st.missions.push({ text: v, on: true }); $('#cf-addm', f).value = ''; renderMissions(); };
   $('#cf-addm-b', f).onclick = addMission;
@@ -161,8 +183,8 @@ function openForm(box, ctx, done) {
       employee: { last_name: v('last_name'), first_name: v('first_name'), birth_date: v('birth_date'), birth_place: v('birth_place'), discord_id: v('discord_id').trim() },
       position: v('position'), missions: st.missions.filter(m => m.on).map(m => m.text),
       salary: Number(v('salary')), salary_period: v('salary_period'), hours: Number(v('hours')), trial_days: Number(v('trial_days')), start_date: v('start_date'), workplace: v('workplace'),
-      clauses: $$('[data-cl]:checked', f).map(c => { const t = $(`[data-clt="${c.dataset.cl}"]`, f); return { title: t.dataset.title, text: t.value }; }),
-      extra_clauses: v('extra_clauses'), case_number: v('case_number')
+      clauses: $$('[data-cl]:checked', f).map(c => { const t = $(`[data-clt="${c.dataset.cl}"]`, f); return { id: c.dataset.cl, title: t.dataset.title, text: t.value }; }),
+      extra_clauses: premium() ? v('extra_clauses') : '', case_number: v('case_number')
     };
   };
   const check = () => {
@@ -209,17 +231,18 @@ function subscriptionCard(pay) {
   const R = pay.rights;
   if (R.staff) return '';
   const pending = pay.payments.filter(x => x.status === 'attente');
-  const line = o => {
-    const s = R.subs[o.key];
-    const st = R.offered ? '<span class="pill s-cloture">Offert par le cabinet</span>'
-      : s.active ? `<span class="pill s-cloture">Actif</span> <span class="muted">jusqu’au ${dayFr(s.until)} · ${s.days_left} j</span>`
-      : s.until ? `<span class="pill s-refuse">Expiré le ${dayFr(s.until)}</span>` : '<span class="pill s-recue">Non souscrit</span>';
-    return `<div class="sub-row"><span>${esc(o.label)}${o.required ? ' <span class="muted">(obligatoire)</span>' : ''}</span><span>${st}</span></div>`;
-  };
+  const state = s => s.active ? `${tierPill(s.premium)} <span class="muted">jusqu’au ${dayFr(s.until)} · ${s.days_left} j</span>`
+    : s.until ? `<span class="pill s-refuse">Expiré le ${dayFr(s.until)}</span>` : '<span class="pill s-recue">Non souscrit</span>';
+  const acc = pay.offers.find(o => o.required), mods = pay.offers.filter(o => !o.required);
+  const mine = mods.filter(o => R.subs[o.key]?.until);
+  const rows = R.offered ? '<div class="sub-row"><span>Tous les modules</span><span><span class="pill s-cloture">Offert par le cabinet</span> <span class="pill tier-premium">Premium</span></span></div>'
+    : `<div class="sub-row"><span>${esc(acc.label)} <span class="muted">(obligatoire)</span></span><span>${R.subs[acc.key].active ? `<span class="pill s-cloture">Actif</span> <span class="muted">jusqu’au ${dayFr(R.subs[acc.key].until)}</span>` : state(R.subs[acc.key])}</span></div>
+      ${mine.map(o => `<div class="sub-row"><span>${esc(o.label.replace(/^Module /, ''))}</span><span>${state(R.subs[o.key])}</span></div>`).join('')}
+      ${mine.length < mods.length ? `<p class="muted" style="margin:10px 0 0;font-size:.88rem">${mods.length - mine.length} autres modules disponibles : RH, rupture du contrat, activité commerciale, vie des sociétés.</p>` : ''}`;
   return `<div class="card"><div class="card-head"><h3>Mon abonnement au service de rédaction</h3>${R.offered ? '' : '<button class="btn" id="pay-new">Payer ou renouveler</button>'}</div>
-    <div class="sub-rows">${pay.offers.map(line).join('')}</div>
+    <div class="sub-rows">${rows}</div>
     ${pending.length ? `<p class="cf-note" style="margin-top:14px">${pending.length} paiement${pending.length > 1 ? 's' : ''} en attente de validation par un avocat du cabinet. Vous serez prévenu sur Discord.</p>` : ''}
-    ${!R.access && !pending.length ? '<p class="muted" style="margin:14px 0 0;font-size:.9rem">Pour rédiger vos contrats, payez l’accès au service et le module de chaque type de contrat (CDI, CDD, CTT), puis déclarez le paiement ici avec sa preuve. Un avocat le valide et le générateur s’ouvre aussitôt.</p>' : ''}
+    ${!R.access && !pending.length ? '<p class="muted" style="margin:14px 0 0;font-size:.9rem">Pour rédiger, payez l’accès au service et le module de chaque document voulu, en formule Standard (1 semaine) ou Premium (3 semaines), puis déclarez le paiement ici avec sa preuve. Un avocat le valide et le générateur s’ouvre aussitôt.</p>' : ''}
   </div>`;
 }
 
@@ -237,7 +260,9 @@ function openPayment(box, pay, done) {
   box.innerHTML = `<form class="card form contract-form" id="pf" novalidate>
     <div class="card-head" style="margin-bottom:0"><h3>Déclarer un paiement</h3><button type="button" class="btn btn-quiet btn-sm" id="pf-close">Fermer</button></div>
     <fieldset class="cf-step"><legend><span class="n">1</span>Formule</legend>
-      <div class="field"><span class="label">Durée</span><div class="chips">${Object.entries(pay.periods).map(([k, v], i) => `<label class="chip"><input type="radio" name="period" value="${k}" ${i ? '' : 'checked'}><span>${esc(v.label)}</span></label>`).join('')}</div></div>
+      <div class="tier-pick">${Object.entries(pay.periods).map(([k, v], i) => `<label class="tier-card${v.premium ? ' premium' : ''}"><input type="radio" name="period" value="${k}" ${i ? '' : 'checked'}>
+        <span class="tier-name">${esc(v.tier)} <span class="muted">· ${esc(v.label)}</span></span>
+        <ul>${pay.features[v.premium ? 'premium' : 'standard'].map(x => `<li>${esc(x)}</li>`).join('')}</ul></label>`).join('')}</div>
       <div class="field"><span class="label">Ce que vous payez</span><div class="pay-items" id="pf-items"></div></div>
       <p class="pay-total">Total à payer au cabinet : <b id="pf-total">0 $</b></p>
     </fieldset>
@@ -259,13 +284,19 @@ function openPayment(box, pay, done) {
   const period = () => $('input[name=period]:checked', f).value;
   const drawItems = () => {
     const keep = new Set($$('[data-item]:checked', f).map(c => c.dataset.item));
-    $('#pf-items', f).innerHTML = pay.offers.map(o => {
+    const open = new Set($$('details[data-fam][open]', f).map(d => d.dataset.fam));
+    const line = o => {
       const price = pay.prices[o.key][period()], s = R.subs[o.key];
-      const locked = o.required && !s.active, on = locked || keep.has(o.key) || (!keep.size && (o.key === 'CDI' || locked));
+      const short = o.required && s.active && Date.parse(s.until) < Date.now() + (pay.periods[period()].days - 1) * 864e5;
+      const locked = o.required && (!s.active || short), on = locked || keep.has(o.key) || (!keep.size && (o.key === 'CDI' || locked));
       return `<label class="check pay-item${price == null ? ' off' : ''}"><input type="checkbox" data-item="${o.key}" ${on && price != null ? 'checked' : ''} ${locked || price == null ? 'disabled' : ''}>
-        <span>${esc(o.label)}${locked ? ' <span class="muted">(obligatoire)</span>' : ''}${s.active ? ` <span class="muted">· actif jusqu’au ${dayFr(s.until)}, prolongé</span>` : ''}</span><b>${price == null ? 'Prix non fixé' : money(price)}</b></label>`;
-    }).join('');
-    $$('[data-item]', f).forEach(c => c.onchange = total);
+        <span>${esc(o.label.replace(/^Module /, ''))}${locked ? ` <span class="muted">(obligatoire${short ? ' : votre accès expire avant la fin de la formule' : ''})</span>` : ''}${s.active ? ` <span class="muted">· actif jusqu’au ${dayFr(s.until)}, prolongé</span>` : ''}</span><b>${price == null ? 'Prix non fixé' : money(price)}</b></label>`;
+    };
+    const fams = Object.entries(pay.families).map(([k, label]) => [k, label, pay.offers.filter(o => o.family === k)]).filter(x => x[2].length);
+    $('#pf-items', f).innerHTML = pay.offers.filter(o => o.required).map(line).join('')
+      + fams.map(([k, label, list]) => { const n = list.filter(o => keep.has(o.key) || (!keep.size && o.key === 'CDI')).length;
+        return `<details class="pay-fam" data-fam="${k}" ${open.has(k) || (!open.size && k === 'travail') ? 'open' : ''}><summary>${esc(label)} <span class="muted">· ${list.length} modules${n ? ` · ${n} choisi${n > 1 ? 's' : ''}` : ''}</span></summary>${list.map(line).join('')}</details>`; }).join('');
+    $$('[data-item]', f).forEach(c => c.onchange = () => { drawItems(); });
     total();
   };
   const items = () => $$('[data-item]', f).filter(c => c.checked).map(c => c.dataset.item);
@@ -294,6 +325,121 @@ function openPayment(box, pay, done) {
       toast('Paiement envoyé : un avocat va le vérifier.');
       document.removeEventListener('paste', onPaste);
       done();
+    } catch (err) { toast(err.message, 'error'); btn.disabled = false; }
+  };
+}
+
+// ── Autres documents (RH, rupture, commercial, sociétés) : formulaire construit depuis le modèle du document
+function openDocForm(box, ctx, done) {
+  const M = ctx.rights.modules || {};
+  const fams = Object.entries(FAMILIES).map(([k, l]) => [k, l, DOCS.filter(d => d.family === k)]).filter(x => x[2].length);
+  const first = DOCS.find(d => M[d.key]?.active);
+  box.innerHTML = `<form class="card form contract-form" id="df" novalidate>
+    <div class="card-head" style="margin-bottom:0"><h3>Nouveau document</h3><button type="button" class="btn btn-quiet btn-sm" id="df-close">Fermer</button></div>
+    <fieldset class="cf-step"><legend><span class="n">1</span>Entreprise et document</legend>
+      <div class="cf-grid">
+        <div class="field"><label for="df-co">Entreprise</label><select class="input" id="df-co" name="company_id">${ctx.companies.length > 1 ? '<option value="">Choisir l’entreprise…</option>' : ''}${ctx.companies.map(c => `<option value="${c.id}">${esc(c.name)}</option>`).join('')}</select></div>
+        <div class="field"><label for="df-et">Votre fonction dans l’entreprise</label><input class="input" id="df-et" name="employer_title" maxlength="60" value="Gérant"></div>
+      </div>
+      <div class="field"><label for="df-doc">Document</label><select class="input" id="df-doc">${fams.map(([k, l, list]) => `<optgroup label="${esc(l)}">${list.map(d => `<option value="${d.key}" ${M[d.key]?.active ? '' : 'disabled'} ${d === first ? 'selected' : ''}>${esc(d.title)}${M[d.key]?.active ? (M[d.key].premium ? ' · Premium' : '') : ' · module non souscrit'}</option>`).join('')}</optgroup>`).join('')}</select>
+        <div id="df-info" class="cf-sector"></div></div>
+    </fieldset>
+    <fieldset class="cf-step" id="df-party-s"><legend><span class="n">2</span><span id="df-party-t">L’autre partie</span></legend><div id="df-party"></div></fieldset>
+    <fieldset class="cf-step"><legend><span class="n" id="df-n3">3</span>Contenu</legend><div class="cf-grid" id="df-fields"></div></fieldset>
+    <fieldset class="cf-step"><legend><span class="n" id="df-n4">4</span>Clauses</legend><div id="df-clauses"></div></fieldset>
+    ${ctx.cases.length ? `<fieldset class="cf-step"><legend><span class="n" id="df-n5">5</span>Dossier du cabinet (facultatif)</legend>
+      <div class="field"><label for="df-case">Joindre le document à un dossier</label><select class="input" id="df-case" name="case_number"><option value="">Aucun dossier</option>${ctx.cases.map(k => `<option value="${esc(k.number)}">${esc(k.number)} — ${esc(k.company)} · ${esc(k.title)}</option>`).join('')}</select></div></fieldset>` : ''}
+    <label class="check"><input type="checkbox" id="df-ok"> J’ai relu le document et je le signe électroniquement pour l’entreprise.</label>
+    <div class="cf-actions"><button type="button" class="btn btn-ghost" id="df-prev">Aperçu (PDF)</button><button type="submit" class="btn" id="df-send">Signer et envoyer</button></div>
+    <p class="hint" style="margin:0" id="df-after"></p>
+  </form>`;
+  const f = $('#df', box);
+  $('#df-close', f).onclick = () => { box.innerHTML = ''; };
+  const doc = () => DOC_BY_KEY[$('#df-doc', f).value];
+  const company = () => ctx.companies.find(c => c.id === +$('#df-co', f).value);
+  const input = fl => {
+    const id = `df-f-${fl.k}`, req = fl.required ? '' : ' <span class="muted" style="font-weight:400">(facultatif)</span>';
+    const attrs = `class="input" id="${id}" data-f="${fl.k}" ${fl.placeholder ? `placeholder="${esc(fl.placeholder)}"` : ''}`;
+    const ctl = fl.type === 'textarea' ? `<textarea ${attrs} rows="3" maxlength="2000"></textarea>`
+      : fl.type === 'select' ? `<select ${attrs}>${fl.options.map(o => `<option>${esc(o)}</option>`).join('')}</select>`
+      : fl.type === 'date' ? `<input ${attrs} type="date" value="${today()}">`
+      : fl.type === 'money' || fl.type === 'number' ? `<input ${attrs} type="number" step="1" ${fl.min != null ? `min="${fl.min}"` : 'min="0"'} ${fl.max != null ? `max="${fl.max}"` : ''}>`
+      : `<input ${attrs} maxlength="200">`;
+    return `<div class="field${fl.type === 'textarea' ? ' wide' : ''}"><label for="${id}">${esc(fl.label)}${req}</label>${ctl}</div>`;
+  };
+  const render = () => {
+    const d = doc(), m = M[d.key] || {}, pr = !!m.premium, co = company();
+    const s = co && SECTOR_BY_KEY[co.sector];
+    $('#df-info', f).innerHTML = `${tierPill(pr)} <span class="muted">${esc(FAMILIES[d.family])}${co ? ` · ${esc(s?.label || 'Autre activité')}` : ''}</span>`;
+    const pt = d.party;
+    $('#df-party-s', f).hidden = !pt;
+    ['n3', 'n4', 'n5'].forEach((n, i) => { const el = $(`#df-${n}`, f); if (el) el.textContent = String(i + (pt ? 3 : 2)); });
+    if (pt) {
+      $('#df-party-t', f).textContent = pt.kind === 'salarie' ? 'Le salarié' : pt.who;
+      $('#df-party', f).innerHTML = `<div class="cf-grid">
+        <div class="field"><label for="df-pn">${pt.kind === 'salarie' ? 'Prénom et nom du salarié' : 'Nom (personne ou entreprise)'}</label><input class="input" id="df-pn" maxlength="80"></div>
+        <div class="field"><label for="df-pt">${pt.kind === 'salarie' ? 'Poste' : 'Représenté(e) par'} <span class="muted" style="font-weight:400">(facultatif)</span></label><input class="input" id="df-pt" maxlength="80"></div>
+        ${pt.kind === 'tiers' ? '<div class="field"><label for="df-pa">Adresse <span class="muted" style="font-weight:400">(facultatif)</span></label><input class="input" id="df-pa" maxlength="120"></div>' : ''}
+        ${pt.countersign ? '<div class="field"><label for="df-pd">Identifiant Discord <span class="muted" style="font-weight:400">(facultatif)</span></label><input class="input" id="df-pd" inputmode="numeric" maxlength="22" placeholder="Ex. : 512345678901234567"></div>' : ''}</div>
+        ${pt.countersign ? `<p class="hint">${pt.ack ? 'Le salarié signe pour accuser réception du document, pas pour l’approuver.' : 'L’autre partie signe en ligne avec le lien que vous recevrez ; avec son identifiant Discord, elle reçoit aussi le document en message privé.'}</p>` : '<p class="hint">Document remis à l’intéressé : il ne le signe pas.</p>'}`;
+    }
+    $('#df-fields', f).innerHTML = d.fields.map(input).join('');
+    const extra = PREMIUM_CLAUSES[d.family] || [];
+    const sector = d.sectorRules && co ? requiredClauses(co.sector) : [];
+    $('#df-clauses', f).innerHTML = `${sector.length ? `<div class="cf-required"><b>Obligations imposées par la loi pour cette activité</b> <span class="muted">— ajoutées d’office</span>${sector.map(c => `<p><span class="cf-lock" aria-hidden="true">●</span><b>${esc(c.title)}.</b> ${esc(c.text)}</p>`).join('')}</div>` : ''}
+      <p class="cf-tier">${pr ? `${tierPill(true)} Clauses avancées et clause libre incluses.` : `${tierPill(false)} Le document est complet. Les clauses avancées et la clause libre sont réservées à la formule Premium (module payé pour 3 semaines).`}</p>
+      <div class="cf-clauses">${extra.map(c => `<div class="cf-clause"><label class="check"><input type="checkbox" data-dcl="${c.id}" ${pr ? '' : 'disabled'}> <span><b>${esc(c.title)}</b></span></label>
+        <textarea class="input" data-dclt="${c.id}" rows="3" maxlength="900" hidden>${esc(c.text)}</textarea></div>`).join('')}</div>
+      <div class="field${pr ? '' : ' off'}"><label for="df-x">Clause libre (facultatif)</label><textarea class="input" id="df-x" maxlength="1500" rows="3" ${pr ? 'placeholder="Une clause par ligne"' : 'disabled placeholder="Réservée à la formule Premium (3 semaines)"'}></textarea></div>`;
+    $$('[data-dcl]', f).forEach(c => c.onchange = () => { $(`[data-dclt="${c.dataset.dcl}"]`, f).hidden = !c.checked; });
+    $('#df-send', f).textContent = pt?.countersign ? `Signer et envoyer ${pt.kind === 'salarie' ? 'au salarié' : 'à l’autre partie'}` : 'Signer et envoyer au cabinet';
+    $('#df-after', f).textContent = pt?.countersign ? 'Après votre signature, l’autre partie signe en ligne, puis un avocat du cabinet valide le document.' : 'Après votre signature, un avocat du cabinet valide le document. Vous recevez ensuite la version définitive.';
+  };
+  $('#df-doc', f).onchange = render; $('#df-co', f).onchange = render;
+  render();
+
+  const body = () => {
+    const d = doc(), val = id => $(id, f)?.value?.trim() || '';
+    return { doc: d.key, company_id: +$('#df-co', f).value, employer_title: val('#df-et'), case_number: val('#df-case'),
+      fields: Object.fromEntries($$('[data-f]', f).map(el => [el.dataset.f, el.value])),
+      party: d.party ? { name: val('#df-pn'), title: val('#df-pt'), address: val('#df-pa'), discord_id: val('#df-pd') } : null,
+      clauses: $$('[data-dcl]:checked', f).map(c => ({ id: c.dataset.dcl, text: $(`[data-dclt="${c.dataset.dcl}"]`, f).value })),
+      extra_clauses: M[d.key]?.premium ? val('#df-x') : '' };
+  };
+  const check = () => {
+    if (!$('#df-co', f).value) { $('#df-co', f).focus(); toast('Choisissez l’entreprise.', 'error'); return false; }
+    const d = doc();
+    if (d.party && $('#df-pn', f).value.trim().length < 2) { $('#df-pn', f).focus(); toast('Indiquez le nom de l’autre partie.', 'error'); return false; }
+    for (const fl of d.fields) { const el = $(`[data-f="${fl.k}"]`, f); if (fl.required && !el.value.trim()) { el.focus(); toast(`Complétez : ${fl.label}.`, 'error'); return false; } }
+    return true;
+  };
+  $('#df-prev', f).onclick = async () => {
+    if (!check()) return;
+    const w = window.open('', '_blank');
+    try {
+      const r = await fetch('/api/documents/preview', { method: 'POST', credentials: 'same-origin', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body()) });
+      if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || 'Aperçu impossible.');
+      const url = URL.createObjectURL(await r.blob());
+      if (w) w.location = url; else location.href = url;
+    } catch (e) { w?.close(); toast(e.message, 'error'); }
+  };
+  f.onsubmit = async e => {
+    e.preventDefault();
+    if (!check()) return;
+    if (!$('#df-ok', f).checked) { toast('Cochez la case de signature pour envoyer le document.', 'error'); $('#df-ok', f).focus(); return; }
+    const btn = $('#df-send', f); btn.disabled = true;
+    try {
+      const r = await api('/documents', { method: 'POST', body: body() });
+      const c = r.contract;
+      box.innerHTML = `<div class="card cf-done"><h3 style="margin-top:0">${esc(c.type_label)} ${esc(c.ref)} signé pour l’entreprise</h3>
+        ${r.sign_link ? `<p>Envoyez ce lien à <b>${esc(c.employee_name)}</b> : il se connecte avec Discord, relit le document et le signe en ligne.${r.dm ? ' Il l’a aussi reçu en message privé Discord.' : r.dm === false ? ' <span class="muted">(Message privé Discord impossible : envoyez-lui le lien.)</span>' : ''}</p>
+        <div class="cf-link"><input class="input" readonly value="${esc(r.sign_link)}" aria-label="Lien de signature"><button class="btn" data-copy="${esc(r.sign_link)}">Copier le lien</button></div>`
+        : '<p>Le document part directement en validation auprès d’un avocat du cabinet.</p>'}
+        ${r.case_number ? `<p class="muted">Joint au dossier ${esc(r.case_number)}.</p>` : ''}
+        <p class="muted" style="margin-bottom:0">Vous suivez son état dans « Mes contrats et documents ».</p></div>`;
+      toast('Document signé et envoyé.');
+      const keep = box.innerHTML; await done(); const nb = document.getElementById('ct-form');
+      if (nb) { nb.innerHTML = keep; $('[data-copy]', nb)?.addEventListener('click', ev => copy(ev.target.dataset.copy)); }
     } catch (err) { toast(err.message, 'error'); btn.disabled = false; }
   };
 }

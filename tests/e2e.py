@@ -856,15 +856,17 @@ with sync_playwright() as p:
     jid = api(j3, '/me')[1]['user']['id']
     api(r, f'/admin/companies/{bar_id}', 'PUT', {'name': 'Bahama Mamas', 'sector': 'restauration', 'activity': 'Bar et boîte de nuit', 'address': 'Del Perro', 'rep_ids': [cid, jid]})
     st, pay = api(j3, '/payments')
-    check('Sans paiement : rédaction fermée, tarifs lus dans le catalogue', st == 200 and pay['rights']['access'] is False and pay['prices']['acces']['mois'] == 99900
-          and pay['prices']['acces']['trimestre'] == 279900 and pay['prices']['CDI']['trimestre'] == 14900 * 3, pay.get('prices'))
+    check('Sans paiement : rédaction fermée, prix à la semaine déduits du catalogue (mensuel ÷ 4)', st == 200 and pay['rights']['access'] is False and pay['prices']['acces']['semaine'] == 25000
+          and pay['prices']['acces']['3semaines'] == 75000 and pay['prices']['CDI']['semaine'] == 3700 and pay['prices']['CDI']['3semaines'] == 11100, pay.get('prices'))
+    check('50 modules proposés au paiement (contrats de travail, RH, rupture, commercial, sociétés)', len([o for o in pay['offers'] if not o['required']]) == 50 and set(pay['families']) >= {'rh', 'rupture', 'commercial', 'societe'}, len(pay['offers']))
+    check('Ancienne formule « 1 mois » refusée', api(j3, '/payments', 'POST', {'period': 'mois', 'items': ['acces'], 'method': 'virement', 'proof': {'mime': 'image/png', 'data': PNG}})[0] == 400)
     check('Sans paiement : création de contrat refusée', api(j3, '/contracts', 'POST', {**base, 'company_id': bar_id})[0] == 403)
-    P = {'period': 'mois', 'items': ['acces', 'CDI'], 'method': 'virement', 'reference': 'VIR-001', 'proof': {'mime': 'image/png', 'data': PNG}}
+    P = {'period': 'semaine', 'items': ['acces', 'CDI'], 'method': 'virement', 'reference': 'VIR-001', 'proof': {'mime': 'image/png', 'data': PNG}}
     check('Accès obligatoire : un module seul est refusé', api(j3, '/payments', 'POST', {**P, 'items': ['CDI']})[0] == 400)
     check('Sans preuve : refusé', api(j3, '/payments', 'POST', {**P, 'proof': None})[0] == 400)
     mock('/mock/messages', 'DELETE')
     st, p1 = api(j3, '/payments', 'POST', {**P, 'amount': 1})
-    check('Paiement déclaré : en attente, montant calculé par le site (99 900 + 14 900 $)', st == 201 and p1['payment']['status'] == 'attente' and p1['payment']['amount'] == 114800, (st, p1))
+    check('Paiement déclaré : en attente, montant calculé par le site (25 000 + 3 700 $)', st == 201 and p1['payment']['status'] == 'attente' and p1['payment']['amount'] == 28700, (st, p1))
     pmsg = [x for x in messages(CH['requests']) if 'Paiement à valider' in json.dumps(x, ensure_ascii=False)]
     check('Salon du cabinet : preuve jointe et boutons Valider / Refuser', len(pmsg) == 1 and pmsg[0]['file']['filename'].startswith('preuve-') and 'payok:' in json.dumps(pmsg[0]) and 'payno:' in json.dumps(pmsg[0]), pmsg)
     check('Paiement en attente : toujours pas d’accès', api(j3, '/contracts/context')[1]['access'] is False)
@@ -896,13 +898,27 @@ with sync_playwright() as p:
     check('… message Discord mis à jour (boutons retirés)', any(x.get('edited') and x['components'] == [] and 'Validé par' in x.get('content', '') for x in messages(CH['requests'])), messages(CH['requests']))
     check('… le client est prévenu', any('Paiement validé' in json.dumps(x, ensure_ascii=False) for x in messages(f'dm-{JADE}')))
     st, ctx2 = api(j3, '/contracts/context')
-    check('Accès et module CDI ouverts pour 30 jours, CDD toujours fermé', ctx2['access'] and ctx2['rights']['types']['CDI'] and not ctx2['rights']['types']['CDD'] and 29 <= ctx2['rights']['subs']['acces']['days_left'] <= 30, ctx2['rights'])
-    jbase = {**base, 'company_id': bar_id, 'position': 'Barman', 'employee': {**base['employee'], 'discord_id': ''}}
+    R2 = ctx2['rights']
+    check('Accès et module CDI ouverts pour 7 jours en Standard, CDD toujours fermé', ctx2['access'] and R2['modules']['CDI']['active'] and not R2['modules']['CDI']['premium'] and not R2['types']['CDD'] and 6 <= R2['subs']['acces']['days_left'] <= 7, R2)
+    jbase = {**base, 'company_id': bar_id, 'position': 'Barman', 'employee': {**base['employee'], 'discord_id': ''}, 'clauses': [], 'extra_clauses': ''}
     check('Module CDD non payé : CDD refusé', api(j3, '/contracts', 'POST', {**jbase, 'type': 'CDD', 'duration': '3 mois'})[0] == 403)
-    check('Module CDI payé : CDI rédigé', api(j3, '/contracts', 'POST', jbase)[0] == 201)
-    st, p3 = api(j3, '/payments', 'POST', {**P, 'period': 'trimestre', 'items': ['CDD']})
-    check('Accès actif : module seul accepté, prix trimestriel = 3 × mensuel', st == 201 and p3['payment']['amount'] == 12900 * 3, p3)
-    check('Le client peut annuler une déclaration en attente', api(j3, f"/payments/{p3['payment']['id']}", 'DELETE')[0] == 200)
+    check('Standard : clause libre refusée', api(j3, '/contracts', 'POST', {**jbase, 'extra_clauses': 'Prime de 300 $.'})[0] == 403)
+    check('Standard : 4 clauses proposées refusées (3 au maximum)', api(j3, '/contracts', 'POST', {**jbase, 'clauses': [{'id': k, 'title': k, 'text': 't'} for k in ['confidentialite', 'caisse', 'prime', 'vehicule']]})[0] == 403)
+    st, kstd = api(j3, '/contracts', 'POST', {**jbase, 'clauses': [{'id': 'confidentialite', 'title': 'Confidentialité renforcée', 'text': 'Texte réécrit par le client.'}]})
+    check('Module CDI payé : CDI rédigé en Standard', st == 201 and kstd['contract']['tier'] == 'standard', (st, kstd))
+    tstd = flat(pdf_text(j3, f"/contracts/{kstd['contract']['id']}/pdf"))
+    check('Standard : la clause garde le texte du cabinet, pas d’annexe ni de mention Premium', 'pendant 30 jours après sa fin' in tstd and 'réécrit' not in tstd and 'PREMIUM' not in tstd and 'FICHE DE POSTE' not in tstd, tstd[-900:])
+    check('Module Premium seul refusé si l’accès expire avant la fin des 3 semaines', api(j3, '/payments', 'POST', {**P, 'period': '3semaines', 'items': ['CDI']})[0] == 400)
+    st, p3 = api(j3, '/payments', 'POST', {**P, 'period': '3semaines', 'items': ['acces', 'CDI']})
+    check('Premium = 3 × la semaine (accès 75 000 + CDI 11 100 $)', st == 201 and p3['payment']['amount'] == 75000 + 3700 * 3 and 'Premium' in p3['payment']['period_label'], p3)
+    api(a1, f"/lawyer/payments/{p3['payment']['id']}/decide", 'POST', {'decision': 'valide'})
+    R3 = api(j3, '/contracts/context')[1]['rights']
+    check('CDI passé en Premium, prolongé de 21 jours', R3['modules']['CDI']['premium'] and 26 <= R3['subs']['CDI']['days_left'] <= 28, R3['subs']['CDI'])
+    st, kpre = api(j3, '/contracts', 'POST', {**jbase, 'clauses': [{'id': 'confidentialite', 'title': 'Confidentialité renforcée', 'text': 'Texte adapté par le client.'}], 'extra_clauses': 'Prime de 300 $ par soirée.'})
+    tpre = flat(pdf_text(j3, f"/contracts/{kpre['contract']['id']}/pdf"))
+    check('Premium : clause modifiée, clause libre, fiche de poste en annexe, mention Premium', st == 201 and 'Texte adapté par le client' in tpre and 'Prime de 300 $' in tpre and 'FICHE DE POSTE' in tpre and 'ÉDITION PREMIUM' in tpre, tpre[-1200:])
+    st, p4 = api(j3, '/payments', 'POST', {**P, 'items': ['CDD']})
+    check('Accès actif : module seul accepté ; le client peut annuler une déclaration en attente', st == 201 and api(j3, f"/payments/{p4['payment']['id']}", 'DELETE')[0] == 200)
     resp = interaction({'type': 2, 'data': {'name': 'contrat', 'options': copts}, 'member': member(JADE, [])})
     interaction({'type': 5, 'data': {'custom_id': resp['data']['custom_id'], 'components': fields({'formulaire': cddtxt.replace('LTD - F4L', 'Bahama Mamas'), 'clauses': ''})}, 'member': member(JADE, [])})
     check('/contrat Discord : module CDD non payé → refusé avec explication', 'module CDD' in followup().get('content', ''), followup())
@@ -921,13 +937,73 @@ with sync_playwright() as p:
     # Interfaces
     j3.goto(BASE + '/espace-client.html#contrats'); j3.wait_for_selector('#pay-new'); j3.click('#pay-new'); j3.wait_for_selector('#pf')
     j3.check('[data-item="CDD"]'); j3.set_input_files('#pf-file', proof_file); j3.wait_for_selector('#pf-prev:not([hidden])')
-    check('Formulaire : total recalculé (CDI + CDD, accès actif)', j3.inner_text('#pf-total').replace(' ', ' ').replace('\xa0', ' ') == '27 800 $', j3.inner_text('#pf-total'))
+    norm_ = lambda t: t.replace('\u202f', ' ').replace('\xa0', ' ')
+    check('Formulaire : total recalculé (CDI + CDD, accès actif, 1 semaine)', norm_(j3.inner_text('#pf-total')) == '6 900 $', j3.inner_text('#pf-total'))
+    j3.click('.tier-card.premium'); j3.wait_for_timeout(100)
+    check('Formulaire : Premium = 3 semaines (20 700 $)', norm_(j3.inner_text('#pf-total')) == '20 700 $', j3.inner_text('#pf-total'))
+    j3.screenshot(path=f'{SHOTS}/29b-paiement-premium.png', full_page=True)
+    j3.click('.tier-card:not(.premium)'); j3.wait_for_timeout(100)
     j3.screenshot(path=f'{SHOTS}/29-paiement-client.png', full_page=True)
     j3.click('#pf button[type=submit]'); j3.wait_for_timeout(900)
     check('Formulaire : paiement envoyé depuis l’interface', any(x['status'] == 'attente' for x in api(j3, '/payments')[1]['payments']))
     a1.goto(BASE + '/espace-avocat.html#paiements'); a1.wait_for_selector('.pay-card')
     check('Espace avocat : compteur des paiements en attente', a1.inner_text('[data-count="paiements"]') == '1')
     a1.screenshot(path=f'{SHOTS}/30-paiements-avocat.png', full_page=True)
+
+    print('\n[10h] Autres modules : documents RH, rupture, commercial, sociétés')
+    st, pd = api(j3, '/payments', 'POST', {**P, 'items': ['avertissement']})
+    st2, pn = api(j3, '/payments', 'POST', {**P, 'period': '3semaines', 'items': ['nda']})
+    check('Paiement de modules documentaires (avertissement 1 semaine, NDA 3 semaines)', st == 201 and st2 == 201 and pd['payment']['amount'] == 1200 and pn['payment']['amount'] == 3700 * 3, (pd, pn))
+    for x in (pd, pn): api(a1, f"/lawyer/payments/{x['payment']['id']}/decide", 'POST', {'decision': 'valide'})
+    M = api(j3, '/contracts/context')[1]['rights']['modules']
+    check('Modules ouverts : avertissement en Standard, NDA en Premium, bail fermé', M['avertissement']['active'] and not M['avertissement']['premium'] and M['nda']['premium'] and not M['bail_commercial']['active'], {k: M[k] for k in ('avertissement', 'nda', 'bail_commercial')})
+    AV = {'doc': 'avertissement', 'company_id': bar_id, 'employer_title': 'Gérant', 'party': {'name': 'Lucia Reyes', 'title': 'Barmaid', 'discord_id': CIT2},
+          'fields': {'date_faits': date.today().isoformat(), 'faits': 'Retard de 2 heures sans prévenir.\nRefus d’appliquer les consignes du responsable.', 'attendu': 'Respecter les horaires du planning.'}}
+    check('Module non payé (bail commercial) : refusé', api(j3, '/documents', 'POST', {**AV, 'doc': 'bail_commercial'})[0] == 403)
+    check('Champ obligatoire manquant : refusé', api(j3, '/documents', 'POST', {**AV, 'fields': {**AV['fields'], 'faits': ''}})[0] == 400)
+    check('Standard : clauses avancées refusées', api(j3, '/documents', 'POST', {**AV, 'clauses': [{'id': 'p_conf'}]})[0] == 403)
+    check('Entreprise non représentée : refusée', api(j3, '/documents', 'POST', {**AV, 'company_id': pdm_id})[0] == 403)
+    mock('/mock/messages', 'DELETE')
+    st, dav = api(j3, '/documents', 'POST', AV)
+    check('Lettre d’avertissement signée par l’entreprise, lien pour le salarié', st == 201 and dav['contract']['ref'].startswith('AC-DOC-') and dav['contract']['status'] == 'signature' and dav['sign_link'], (st, dav))
+    check('… salarié prévenu en message privé avec bouton « Signer »', any('csign:' in json.dumps(x) for x in messages(f'dm-{CIT2}')))
+    tav = flat(pdf_text(j3, f"/contracts/{dav['contract']['id']}/pdf"))
+    check('PDF : titre, faits ligne par ligne, « reçu en main propre », sans articles numérotés', 'Lettre d’avertissement' in tav and 'DOCUMENTS RH' in tav and 'Retard de 2 heures sans prévenir.' in tav and 'Refus d’appliquer' in tav and 'REÇU EN MAIN PROPRE' in tav and 'ARTICLE 1' not in tav, tav[:900])
+    resp = interaction({'type': 3, 'data': {'custom_id': f"csign:{dav['contract']['id']}"}, 'member': member(CIT2, [])})
+    st, mine = api(j3, '/contracts/mine')
+    drow = [x for x in mine['contracts'] if x['id'] == dav['contract']['id']][0]
+    check('Le salarié signe sur Discord : document « à valider » par le cabinet', drow['status'] == 'validation' and drow['type'] == 'Lettre d’avertissement' and drow['employee_name'] == 'Lucia Reyes', drow)
+    ND = {'doc': 'nda', 'company_id': bar_id, 'party': {'name': 'Cayo Imports LLC', 'title': 'M. Rubio', 'address': 'Port de Los Santos'},
+          'fields': {'infos': 'Liste des fournisseurs et prix d’achat.', 'but': 'Projet d’approvisionnement en boissons', 'duree': '3 mois après la fin des échanges'},
+          'clauses': [{'id': 'p_med'}, {'id': 'p_pen', 'text': 'Toute divulgation entraîne une pénalité de 50 000 $.'}], 'extra_clauses': 'Les échanges ont lieu uniquement au Bahama Mamas.'}
+    st, dnd = api(j3, '/documents', 'POST', ND)
+    tnd = flat(pdf_text(j3, f"/contracts/{dnd['contract']['id']}/pdf"))
+    check('NDA Premium : articles numérotés, clauses avancées modifiées, clause libre, mention Premium', st == 201 and 'ARTICLE 1' in tnd and 'Médiation préalable' in tnd and '50 000 $' in tnd and 'uniquement au Bahama Mamas' in tnd and 'ÉDITION PREMIUM' in tnd and 'LE BÉNÉFICIAIRE' in tnd, tnd[-1400:])
+    check('Clause inconnue refusée', api(j3, '/documents', 'POST', {**ND, 'clauses': [{'id': 'pirate'}]})[0] == 400)
+    mock('/mock/messages', 'DELETE')
+    RI = {'doc': 'reglement_interieur', 'company_id': seeded['Vanilla Unicorn']['id'], 'fields': {'horaires': 'Ouverture de 20 h à 4 h.', 'tenue': 'Tenue correcte exigée.',
+          'interdits': 'Consommer de l’alcool pendant le service\nUtiliser son téléphone en salle', 'sanctions': 'Rappel à l’ordre\nAvertissement\nLicenciement', 'effet': date.today().isoformat()}}
+    st, dri = api(d, '/documents', 'POST', RI)
+    check('Règlement intérieur (sans autre signataire) : directement en validation, sans lien', st == 201 and dri['contract']['status'] == 'validation' and dri['sign_link'] is None, (st, dri))
+    check('… le cabinet reçoit le bouton « Valider »', any('cvalid:' in json.dumps(x) and dri['contract']['ref'] in json.dumps(x) for x in messages(CH['requests'])))
+    tri = flat(pdf_text(d, f"/contracts/{dri['contract']['id']}/pdf"))
+    check('PDF : obligations du secteur « vie nocturne » d’office (CP 430-3), 2 signatures seulement', '430-3' in tri and '410-4' in tri and 'LE SALARIÉ' not in tri and 'POUR LE CABINET' in tri, tri[-1200:])
+    check('Un avocat valide le document depuis le site', api(a1, f"/admin/contracts/{dri['contract']['id']}/validate", 'POST')[1].get('status') == 'valide')
+    st, adm = api(r, '/admin/contracts')
+    check('Administration : documents listés avec leur titre', any(x['type'] == 'Règlement intérieur' and x['status'] == 'valide' for x in adm['contracts']))
+    tok = dav['sign_link'].split('t=')[1]
+    check('L’auteur du document ne peut pas signer à la place du salarié', api(j3, f'/contracts/sign/{tok}')[0] == 403)
+    # Interface
+    j3.goto(BASE + '/espace-client.html#contrats'); j3.reload(); j3.wait_for_selector('#doc-new'); j3.click('#doc-new'); j3.wait_for_selector('#df')
+    j3.select_option('#df-co', str(bar_id)); j3.select_option('#df-doc', 'nda'); j3.wait_for_timeout(100)
+    check('Formulaire document : champs du NDA, clauses Premium cochables', j3.locator('[data-f]').count() == 3 and j3.locator('[data-dcl]:not([disabled])').count() == 6 and not j3.is_disabled('#df-x'))
+    j3.select_option('#df-doc', 'avertissement'); j3.wait_for_timeout(100)
+    check('Formulaire document : avertissement en Standard, clauses Premium verrouillées', j3.locator('[data-dcl][disabled]').count() == 3 and j3.is_disabled('#df-x') and j3.locator('#df-doc option[value=bail_commercial][disabled]').count() == 1)
+    j3.fill('#df-pn', 'Lucia Reyes'); j3.fill('[data-f=faits]', 'Absence au service du samedi.'); j3.fill('[data-f=attendu]', 'Prévenir en cas d’absence.')
+    j3.screenshot(path=f'{SHOTS}/31-document-formulaire.png', full_page=True)
+    j3.check('#df-ok'); j3.click('#df-send'); j3.wait_for_selector('.cf-done')
+    check('Formulaire document : envoyé, lien de signature affiché', 'signer-contrat.html' in j3.inner_html('.cf-done'))
+    j3.screenshot(path=f'{SHOTS}/32-mes-documents.png', full_page=True)
     j3_ctx.close()
 
     print('\n[11] Mobile')

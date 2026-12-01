@@ -2,7 +2,7 @@
 import { route } from '../router.mjs';
 import { json, readJson, str, int, fail } from '../http.mjs';
 import { all, get, insert, update, remove, now, putBlob, delBlob } from '../store.mjs';
-import { OFFERS, OFFER_BY_KEY, PERIODS, offerPrice } from '../../shared/offers.mjs';
+import { OFFERS, OFFER_BY_KEY, PERIODS, FAMILIES, TIER_FEATURES, offerPrice } from '../../shared/offers.mjs';
 import { draftRights, decidePayment, paymentView, proofOf, itemsLabel, money, settlePaymentMessage } from '../payments.mjs';
 import { companiesOf } from '../companies.mjs';
 import { sendFile } from '../discord.mjs';
@@ -19,17 +19,21 @@ route('GET', '/api/payments', async ({ user }) => {
   const prices = Object.fromEntries(OFFERS.map(o => [o.key, Object.fromEntries(Object.keys(PERIODS).map(p => [p, offerPrice(services, o.key, p)]))]));
   const mine = (await all('payments')).filter(p => p.user_id === user.id).sort((a, b) => String(b.created_at).localeCompare(String(a.created_at)))
     .map(p => paymentView({ ...p, items: Array.isArray(p.items) ? p.items : Object.values(p.items || {}) }));
-  return json({ offers: OFFERS.map(o => ({ key: o.key, label: o.label, short: o.short, required: !!o.required })), periods: PERIODS, prices, methods: METHODS,
+  return json({ offers: OFFERS.map(o => ({ key: o.key, label: o.label, short: o.short, family: o.family || null, required: !!o.required })), families: FAMILIES, features: TIER_FEATURES, periods: PERIODS, prices, methods: METHODS,
     rights: draftRights(user), payments: mine, companies: (await companiesOf({ ...user, role: 0 })).map(c => ({ id: c.id, name: c.name })) });
 }, { auth: 'user' });
 
 route('POST', '/api/payments', async ({ req, user }) => {
   const b = await readJson(req, 5 * 1024 * 1024);
-  const period = PERIODS[b.period] ? b.period : fail(400, 'Choisissez la durée : 1 mois ou 1 trimestre.');
+  const period = PERIODS[b.period] ? b.period : fail(400, 'Choisissez la formule : Standard (1 semaine) ou Premium (3 semaines).');
   const items = [...new Set((Array.isArray(b.items) ? b.items : []).filter(k => OFFER_BY_KEY[k]))];
   if (!items.length) fail(400, 'Choisissez au moins une formule.');
   const rights = draftRights(user);
-  if (!items.includes('acces') && !rights.subs.acces.active) fail(400, 'L’accès au service de rédaction est obligatoire : ajoutez-le à votre paiement.');
+  const acc = rights.subs.acces;
+  if (!items.includes('acces') && !acc.active) fail(400, 'L’accès au service de rédaction est obligatoire : ajoutez-le à votre paiement.');
+  // Les modules ne servent qu'avec l'accès : il doit couvrir toute la durée payée (1 jour de tolérance)
+  if (!items.includes('acces') && Date.parse(acc.until) < Date.now() + (PERIODS[period].days - 1) * 864e5)
+    fail(400, `Votre accès au service expire le ${new Date(acc.until).toLocaleDateString('fr-FR', { timeZone: 'Europe/Paris' })}, avant la fin de cette formule : ajoutez l’accès à votre paiement.`);
   const services = await all('services');
   const prices = items.map(k => offerPrice(services, k, period));
   if (prices.some(p => p == null)) fail(400, 'Une formule choisie n’a pas de prix au catalogue. Contactez le cabinet.');
@@ -51,7 +55,7 @@ route('POST', '/api/payments', async ({ req, user }) => {
   if (ch && process.env.DISCORD_BOT_TOKEN) {
     const ext = pr.mime.split('/')[1].replace('jpeg', 'jpg'), file = `preuve-${row.id}.${ext}`;
     const sent = await sendFile(ch, { embeds: [{ color: GOLD, title: `Paiement à valider — ${money(amount)}`,
-      description: `**Client :** ${row.user_name}${user.discord_id ? ` (<@${user.discord_id}>)` : ''}${company ? `\n**Entreprise :** ${company}` : ''}\n**Formule :** ${itemsLabel(row)} · ${PERIODS[period].label}\n**Moyen :** ${METHODS[method]}${reference ? ` · réf. ${reference}` : ''}\n\nVérifiez la preuve ci-dessous, puis validez ou refusez en indiquant le motif.`,
+      description: `**Client :** ${row.user_name}${user.discord_id ? ` (<@${user.discord_id}>)` : ''}${company ? `\n**Entreprise :** ${company}` : ''}\n**Formule :** ${PERIODS[period].tier} · ${PERIODS[period].label}\n**Modules :** ${itemsLabel(row)}\n**Moyen :** ${METHODS[method]}${reference ? ` · réf. ${reference}` : ''}\n\nVérifiez la preuve ci-dessous, puis validez ou refusez en indiquant le motif.`,
       image: { url: `attachment://${file}` }, footer: { text: 'Dominion Law Firm - Avocat & Conseil · Service documentaire' } }],
       components: [{ type: 1, components: [{ type: 2, style: 3, label: 'Valider le paiement', custom_id: `payok:${row.id}` }, { type: 2, style: 4, label: 'Refuser', custom_id: `payno:${row.id}` }] }] },
       file, Buffer.from(pr.data, 'base64'), pr.mime).catch(() => null);

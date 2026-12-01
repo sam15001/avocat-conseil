@@ -161,12 +161,13 @@ export const DOC_MODULES = [
 ];
 // Conditions du service documentaire (affichées sur la page Droit des affaires et dans les honoraires)
 export const DOC_TERMS = [
-  ['Tarification des modules', 'Mensuelle ou trimestrielle (trimestriel = 3 × mensuel, sans remise).'],
+  ['Deux formules', 'Standard, 1 semaine : le document complet, les clauses imposées par la loi et 3 clauses proposées. Premium, 3 semaines : toutes les clauses modifiables, clause libre, clauses avancées, fiche de poste en annexe et mention « Édition Premium ».'],
+  ['Tarification des modules', 'Prix d’une semaine = tarif mensuel affiché ÷ 4 (arrondi à 100 $). La formule Premium coûte 3 semaines.'],
   ['Accès obligatoire', 'L’accès au service de rédaction est obligatoire et ne donne pas accès aux documents : chaque type de document est souscrit séparément.'],
   ['Rédaction illimitée', 'Sur la durée de l’abonnement actif.'],
   ['Corrections', 'Possibles dans les 15 minutes suivant la livraison de chaque document.'],
   ['Confidentialité absolue', 'Un salon privé dédié à votre entreprise, accessible uniquement à vos collaborateurs habilités et à votre avocat référent.'],
-  ['Signature', 'Chaque document est signé électroniquement par votre avocat référent et par vous-même (et, en option, par le salarié concerné). Reconductible mensuellement ou trimestriellement.']
+  ['Signature', 'Chaque document est signé électroniquement par votre avocat référent et par vous-même (et, en option, par le salarié concerné). Reconductible chaque semaine ou toutes les 3 semaines.']
 ];
 
 

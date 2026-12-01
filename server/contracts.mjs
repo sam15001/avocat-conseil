@@ -3,12 +3,19 @@
 import site from '../site.config.mjs';
 import { all, get, insert, update, now, nextId, addEvent } from './store.mjs';
 import { sectorLabel, SECTOR_BY_KEY } from '../shared/sectors.mjs';
+import { DOC_BY_KEY, FAMILIES } from '../shared/documents.mjs';
 
 export const CONTRACT_TYPES = {
   CDI: 'Contrat à Durée Indéterminée (CDI)',
   CDD: 'Contrat à Durée Déterminée (CDD)',
   CTT: 'Contrat de Travail Temporaire (CTT)'
 };
+// Documents des autres modules (RH, rupture, commercial, sociétés) : même table, champ « doc »
+export const docOf = c => (c?.doc && DOC_BY_KEY[c.doc]) || null;
+export const titleOf = c => docOf(c)?.title || CONTRACT_TYPES[c.type] || c.type;
+export const partyName = c => c.doc ? (c.party?.name || '') : `${c.employee?.first_name || ''} ${c.employee?.last_name || ''}`.trim();
+// Le document attend-il la signature d'une autre partie (salarié, cocontractant) ?
+export const needsCounter = c => c.doc ? !!docOf(c)?.party?.countersign : true;
 export const contractStatus = { signature: 'En attente des signatures', validation: 'En attente de validation du cabinet', valide: 'Validé', refuse: 'Refusé' };
 
 const MONTHS = ['janvier', 'février', 'mars', 'avril', 'mai', 'juin', 'juillet', 'août', 'septembre', 'octobre', 'novembre', 'décembre'];
@@ -90,6 +97,25 @@ function articles(c) {
     'Le présent contrat est régi par le droit de l’État de FratWorld. Les parties s’engagent à rechercher une solution amiable avant tout recours ; à défaut, le litige relève des juridictions compétentes de l’État.',
     'Le présent contrat prend effet à la date de signature par les deux parties et constitue l’intégralité de leur accord.'
   ]]);
+  if (c.tier === 'premium') out.push(['Annexe — Fiche de poste', [
+    `Poste : ${c.position}. Rattachement : ${c.employer_name}${c.employer_title ? `, ${c.employer_title}` : ''}.`,
+    `Lieu de travail : ${c.workplace || c.company_address || 'le siège de l’Entreprise'}. Durée hebdomadaire : ${c.hours} heures. Prise de fonction : ${dateFr(c.start_date)}.`,
+    ...(c.missions.length ? ['Missions et résultats attendus :', ...c.missions.map(m => `• ${m}`)] : []),
+    `Un entretien de suivi a lieu dans les 14 jours suivant la prise de fonction${c.trial_days > 0 ? ', avant la fin de la période d’essai' : ''}. Il fait l’objet d’un compte rendu écrit remis au Salarié.`
+  ]]);
+  return out;
+}
+
+// Texte d'un document des autres modules : corps du modèle, obligations du secteur, clauses choisies
+function docArticles(c) {
+  const d = docOf(c);
+  const out = d ? d.body(c.fields || {}, c).map(([n, p]) => [n, p.flatMap(x => String(x ?? '').split(/\n+/)).map(x => x.trim()).filter(Boolean)]) : [];
+  if (c.required_clauses?.length) out.push(['Obligations liées à l’activité de l’Entreprise', c.required_clauses.map(k => `${k.title}. ${k.text}`)]);
+  const extra = [...(c.clause_list || []).map(k => `${k.title} : ${k.text}`), ...String(c.clauses || '').split(/\n+/).map(s => s.trim()).filter(Boolean)];
+  if (extra.length) out.push(['Clauses particulières', extra]);
+  // La loi applicable reste le dernier article
+  const law = out.findIndex(([n]) => n === 'Loi applicable et litiges');
+  if (law >= 0 && law < out.length - 1) out.push(...out.splice(law, 1));
   return out;
 }
 
@@ -100,7 +126,7 @@ export async function contractPdf(c) {
   const { PDFDocument, StandardFonts, rgb } = await import('pdf-lib');
   const GOLD = rgb(0.69, 0.55, 0.34), INK = rgb(0.1, 0.1, 0.12), MUTED = rgb(0.42, 0.42, 0.45), SOFT = rgb(0.98, 0.97, 0.95), LINE = rgb(0.85, 0.8, 0.72);
   const pdf = await PDFDocument.create();
-  pdf.setTitle(`${CONTRACT_TYPES[c.type]} — ${c.ref}`); pdf.setAuthor(site.name); pdf.setCreator(site.name);
+  pdf.setTitle(`${titleOf(c)} — ${c.ref}`); pdf.setAuthor(site.name); pdf.setCreator(site.name);
   const F = { r: await pdf.embedFont(StandardFonts.Helvetica), b: await pdf.embedFont(StandardFonts.HelveticaBold), i: await pdf.embedFont(StandardFonts.HelveticaOblique),
     s: await pdf.embedFont(StandardFonts.TimesRomanBold), si: await pdf.embedFont(StandardFonts.TimesRomanItalic) };
   const W = 595.28, H = 841.89, M = 56, CW = W - 2 * M;
@@ -132,17 +158,26 @@ export async function contractPdf(c) {
   page.drawText(prep, { x: M + CW - 16 - F.b.widthOfTextAtSize(prep, 7.5), y: y - 24, size: 7.5, font: F.b, color: GOLD });
   page.drawText(cab, { x: M + CW - 16 - F.s.widthOfTextAtSize(cab, 11), y: y - 40, size: 11, font: F.s, color: INK });
   y -= 100;
-  const kicker = 'CONTRAT DE TRAVAIL';
+  const d = docOf(c);
+  const kicker = clean(d ? FAMILIES[d.family] : 'Contrat de travail').toUpperCase();
   page.drawText(kicker, { x: W / 2 - F.b.widthOfTextAtSize(kicker, 8) / 2, y, size: 8, font: F.b, color: GOLD }); y -= 26;
-  const title = clean(CONTRACT_TYPES[c.type]);
-  page.drawText(title, { x: W / 2 - F.s.widthOfTextAtSize(title, 20) / 2, y, size: 20, font: F.s, color: INK }); y -= 14;
+  const title = clean(titleOf(c)), ts = Math.min(20, (CW / Math.max(1, F.s.widthOfTextAtSize(title, 20))) * 20);
+  page.drawText(title, { x: W / 2 - F.s.widthOfTextAtSize(title, ts) / 2, y, size: ts, font: F.s, color: INK }); y -= 14;
   page.drawRectangle({ x: W / 2 - 30, y, width: 60, height: 1.5, color: GOLD }); y -= 22;
   const ref = `Référence : ${c.ref}  ·  Établi le ${dateFr(c.created_at)}`;
-  page.drawText(clean(ref), { x: M + CW - F.r.widthOfTextAtSize(clean(ref), 8.5), y, size: 8.5, font: F.r, color: MUTED }); y -= 26;
+  page.drawText(clean(ref), { x: M + CW - F.r.widthOfTextAtSize(clean(ref), 8.5), y, size: 8.5, font: F.r, color: MUTED });
+  if (c.tier === 'premium') {
+    const pt = 'ÉDITION PREMIUM', pw = F.b.widthOfTextAtSize(pt, 7.5) + 16;
+    page.drawRectangle({ x: M, y: y - 5, width: pw, height: 16, color: GOLD });
+    page.drawText(pt, { x: M + 8, y: y, size: 7.5, font: F.b, color: rgb(1, 1, 1) });
+  }
+  y -= 26;
+  // Les lettres et attestations n'ont pas d'articles numérotés
+  const numbered = !d || (d.party?.countersign && !d.party.ack);
 
-  articles(c).forEach(([name, paras], k) => {
+  (d ? docArticles(c) : articles(c)).forEach(([name, paras], k) => {
     ensure(60);
-    page.drawText(clean(`ARTICLE ${k + 1} — ${name.toUpperCase()}`), { x: M, y: y - 12, size: 11.5, font: F.s, color: INK }); y -= 18;
+    page.drawText(clean(numbered && !/^Annexe/.test(name) ? `ARTICLE ${k + 1} — ${name.toUpperCase()}` : name.toUpperCase()), { x: M, y: y - 12, size: 11.5, font: F.s, color: INK }); y -= 18;
     page.drawRectangle({ x: M, y, width: CW, height: 0.8, color: LINE }); y -= 10;
     for (const p of paras) para(p.startsWith('• ') ? p : p, { indent: p.startsWith('• ') ? 12 : 0, gap: p.startsWith('• ') ? 1 : 6 });
     y -= 6;
@@ -154,7 +189,7 @@ export async function contractPdf(c) {
   const st = 'SIGNATURES';
   page.drawText(st, { x: W / 2 - F.s.widthOfTextAtSize(st, 12) / 2, y: y - 12, size: 12, font: F.s, color: INK }); y -= 22;
   page.drawRectangle({ x: M, y, width: CW, height: 1, color: GOLD }); y -= 20;
-  const colW = (CW - 2 * 16) / 3;
+  const cols = needsCounter(c) ? 3 : 2, colW = (CW - (cols - 1) * 16) / cols;
   const sig = (k, label, name, sub, s, pending) => {
     const x = M + k * (colW + 16);
     page.drawText(label, { x, y, size: 7.5, font: F.b, color: GOLD });
@@ -175,12 +210,15 @@ export async function contractPdf(c) {
   };
   const S = c.signatures || {};
   const via = c.source === 'site' ? 'En attente de signature en ligne' : 'En attente de signature sur Discord';
-  sig(0, "POUR L'ENTREPRISE", c.employer_name, c.employer_title || 'Employeur', S.employer, via);
-  sig(1, 'LE SALARIÉ', `${c.employee.first_name} ${c.employee.last_name}`, c.position, S.employee, via);
-  sig(2, 'POUR LE CABINET', S.cabinet ? S.cabinet.name : site.name, S.cabinet ? 'Avocat — validation' : 'Validation du cabinet', S.cabinet && { ...S.cabinet, name: S.cabinet.name }, 'En attente de validation par un avocat du cabinet');
+  sig(0, "POUR L'ENTREPRISE", c.employer_name, c.employer_title || (d ? 'Représentant' : 'Employeur'), S.employer, via);
+  if (cols === 3) {
+    const pt = d?.party, label = pt ? (pt.ack ? `${pt.label} — REÇU EN MAIN PROPRE` : pt.label) : 'LE SALARIÉ';
+    sig(1, clean(label).slice(0, 40), partyName(c), d ? (c.party?.title || (pt.kind === 'salarie' ? 'Salarié' : '')) : c.position, S.employee, via);
+  }
+  sig(cols - 1, 'POUR LE CABINET', S.cabinet ? S.cabinet.name : site.name, S.cabinet ? 'Avocat — validation' : 'Validation du cabinet', S.cabinet && { ...S.cabinet, name: S.cabinet.name }, 'En attente de validation par un avocat du cabinet');
   y -= 128;
   page.drawRectangle({ x: M, y, width: CW, height: 1, color: GOLD }); y -= 16;
-  const foot = `${clean(site.name)}  ·  Document ${c.ref}  ·  Signatures recueillies ${c.source === 'site' ? 'sur le site du cabinet' : 'via Discord'}`;
+  const foot = `${clean(site.name)}  ·  Document ${c.ref}${c.tier === 'premium' ? '  ·  Édition Premium' : ''}  ·  Signatures recueillies ${c.source === 'site' ? 'sur le site du cabinet' : 'via Discord'}`;
   page.drawText(foot, { x: W / 2 - F.r.widthOfTextAtSize(foot, 7.5) / 2, y, size: 7.5, font: F.r, color: MUTED });
 
   const pages = pdf.getPages();
@@ -192,17 +230,17 @@ export async function contractPdf(c) {
 export async function createContract(data) {
   const seq = await nextId('contract_ref');
   const t = now();
-  return insert('contracts', { ...data, ref: `AC-CT-${t.slice(0, 4)}-${String(seq).padStart(4, '0')}`, status: 'signature', signatures: {}, created_at: t, updated_at: t });
+  return insert('contracts', { ...data, ref: `${data.doc ? 'AC-DOC' : 'AC-CT'}-${t.slice(0, 4)}-${String(seq).padStart(4, '0')}`, status: 'signature', signatures: {}, created_at: t, updated_at: t });
 }
 // Firebase supprime les listes et objets vides (missions, signatures) : on les remet à la lecture
 const asList = v => Array.isArray(v) ? v.filter(x => x != null) : v && typeof v === 'object' ? Object.values(v) : [];
 const fix = c => c && { ...c, missions: asList(c.missions), signatures: c.signatures || {}, employee: c.employee || {}, clauses: c.clauses || '',
-  required_clauses: asList(c.required_clauses), clause_list: asList(c.clause_list) };
+  required_clauses: asList(c.required_clauses), clause_list: asList(c.clause_list), fields: c.fields || {}, party: c.party || null };
 export const getContract = async id => fix(await get('contracts', id));
 export const listContracts = async () => (await all('contracts')).map(fix).sort((a, b) => String(b.created_at).localeCompare(String(a.created_at)));
 export async function signContract(c, party, who) {
   const signatures = { ...(c.signatures || {}), [party]: { name: who.name, discord_id: who.discord_id, at: now() } };
-  const status = party === 'cabinet' ? 'valide' : (signatures.employer && signatures.employee ? 'validation' : 'signature');
+  const status = party === 'cabinet' ? 'valide' : (signatures.employer && (signatures.employee || !needsCounter(c)) ? 'validation' : 'signature');
   await update('contracts', c.id, { signatures, status, updated_at: now() });
   return { ...c, signatures, status };
 }
@@ -214,8 +252,9 @@ export async function refuseContract(c, who) {
 // ── Rattachement à un dossier du cabinet (client particulier, ou entreprise représentée par un citoyen)
 const norm = s => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
 const CLOSED = ['cloture', 'refuse'];
-export const contractSummary = c => ({ id: c.id, ref: c.ref, type: c.type, type_label: CONTRACT_TYPES[c.type], company: c.company, company_id: c.company_id ?? null, sector: c.sector || null, sector_label: c.sector ? sectorLabel(c.sector, c.activity) : null, source: c.source || 'discord', position: c.position,
-  employee_name: `${c.employee?.first_name || ''} ${c.employee?.last_name || ''}`.trim(), status: c.status, status_label: contractStatus[c.status],
+export const contractSummary = c => ({ id: c.id, ref: c.ref, type: c.doc ? docOf(c)?.title || c.doc : c.type, type_label: titleOf(c), doc: c.doc || null, family: docOf(c)?.family || 'travail', tier: c.tier || 'standard',
+  counter: needsCounter(c), ack: !!docOf(c)?.party?.ack, party_label: c.doc ? docOf(c)?.party?.who || null : 'Le salarié', company: c.company, company_id: c.company_id ?? null, sector: c.sector || null, sector_label: c.sector ? sectorLabel(c.sector, c.activity) : null, source: c.source || 'discord', position: c.doc ? (c.fields?.poste || c.fields?.nouveau || '') : c.position,
+  employee_name: partyName(c), status: c.status, status_label: contractStatus[c.status],
   signatures: Object.fromEntries(Object.entries(c.signatures || {}).map(([k, v]) => [k, { name: v.name, at: v.at }])), created_at: c.created_at });
 export const contractsOfCase = async caseId => (await listContracts()).filter(c => c.case_id === caseId);
 
@@ -236,7 +275,7 @@ export async function findCaseForContract({ number, company, siteUserId, staff }
 
 export async function attachToCase(contract, kase, actorId = null) {
   await update('contracts', contract.id, { case_id: kase.id, updated_at: now() });
-  await addEvent(kase.id, { actor_id: actorId, type: 'contract', message: `Contrat joint au dossier : ${contract.ref} (${contract.type} — ${contract.employee.first_name} ${contract.employee.last_name}, ${contract.position})` });
+  await addEvent(kase.id, { actor_id: actorId, type: 'contract', message: `${contract.doc ? 'Document' : 'Contrat'} joint au dossier : ${contract.ref} (${contract.doc ? titleOf(contract) : contract.type}${partyName(contract) ? ` — ${partyName(contract)}` : ''}${contract.doc ? '' : `, ${contract.position}`})` });
   await update('cases', kase.id, { updated_at: now() });
   return { ...contract, case_id: kase.id };
 }

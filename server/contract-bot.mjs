@@ -2,7 +2,7 @@
 import crypto from 'node:crypto';
 import { all, rtdb, now } from './store.mjs';
 import { getSettings, roleFromDiscordRoles } from './config.mjs';
-import { CONTRACT_TYPES, contractStatus, contractPdf, createContract, getContract, signContract, refuseContract, parseBirth, dateFr, findCaseForContract, attachToCase, caseNote } from './contracts.mjs';
+import { CONTRACT_TYPES, contractStatus, titleOf, partyName, needsCounter, contractPdf, createContract, getContract, signContract, refuseContract, parseBirth, dateFr, findCaseForContract, attachToCase, caseNote } from './contracts.mjs';
 import { dmFile, channelFile, linkButtons, discordFetch, editOriginal } from './discord.mjs';
 import { findCompanyByName } from './companies.mjs';
 import { requiredClauses } from '../shared/sectors.mjs';
@@ -114,6 +114,7 @@ async function submitContract(interaction) {
   if (!who.ok) return refusal();
   const text = field(interaction, 'formulaire'), clauses = field(interaction, 'clauses');
   const { err, data } = parseContractText(text);
+  if (!err.length && clauses && !who.rights.modules[data.type]?.premium) err.push('Clauses particulières : réservées à la formule Premium (module payé pour 3 semaines). Videz ce champ ou passez en Premium dans votre espace client');
   if (!err.length && !who.rights.types[data.type]) err.push(`Type de contrat : le module ${data.type} n’est pas souscrit ou a expiré (déclarez un paiement dans votre espace client, onglet Contrats)`);
   const found = err.length ? {} : await findCaseForContract({ number: data.case_number, company: data.company, siteUserId: who.site?.id ?? null, staff: (who.role ?? 0) >= 1 });
   if (found.err) err.push(found.err);
@@ -128,7 +129,7 @@ async function submitContract(interaction) {
   const co = await findCompanyByName(fields.company);
   if (co) Object.assign(fields, { company: co.name, company_id: co.id, sector: co.sector, activity: co.activity || null, company_address: fields.company_address || co.address || null,
     required_clauses: requiredClauses(co.sector, fields.employee, fields.start_date) });
-  let c = await createContract({ ...fields, source: 'discord', clauses: clauses || null, employee_discord_id: employee, employer_discord_id: userOf(interaction).id,
+  let c = await createContract({ ...fields, tier: who.rights.modules[fields.type]?.premium ? 'premium' : 'standard', source: 'discord', clauses: clauses || null, employee_discord_id: employee, employer_discord_id: userOf(interaction).id,
     employer_name: who.site?.rp_name || nameOf(userOf(interaction), interaction.member), requested_by_user_id: who.site?.id ?? null });
   if (found.kase) c = await attachToCase(c, found.kase, who.site?.id ?? null);
   return sendForSignature(c, found.kase);
@@ -188,8 +189,8 @@ export async function sendFinal(v, name) {
     const pdf = await contractPdf(v);
     const final = text => ({ embeds: [{ color: 0x8FA67A, title: `Contrat validé — ${v.ref}`, description: text, footer: { text: 'Dominion Law Firm - Avocat & Conseil · Version définitive signée' } }] });
     await Promise.all([
-      dmFile(v.employer_discord_id, final(`Le contrat de **${v.employee.first_name} ${v.employee.last_name}** est signé par les deux parties et validé par ${name}. Voici la version définitive.`), filename(v), pdf),
-      dmFile(v.employee_discord_id, final(`Votre contrat avec **${v.company}** est signé et validé par ${name}. Voici la version définitive, à conserver.`), filename(v), pdf)
+      v.employer_discord_id && dmFile(v.employer_discord_id, final(v.doc ? `Le document **${titleOf(v)}**${partyName(v) ? ` (${partyName(v)})` : ''} est validé par ${name}. Voici la version définitive.` : `Le contrat de **${partyName(v)}** est signé par les deux parties et validé par ${name}. Voici la version définitive.`), filename(v), pdf),
+      v.employee_discord_id && needsCounter(v) && dmFile(v.employee_discord_id, final(`Votre ${v.doc ? `document « ${titleOf(v)} »` : 'contrat'} avec **${v.company}** est signé et validé par ${name}. Voici la version définitive, à conserver.`), filename(v), pdf)
     ]);
   }
 }
@@ -199,7 +200,7 @@ async function partyButton(interaction, action, c, u, done) {
   if (!party) return eph('Ce contrat ne vous concerne pas.');
   if (c.status === 'refuse') return done(`Ce contrat a été refusé par ${c.refused_by}.`);
   if (c.signatures?.[party]) return done(`Vous avez déjà signé ce contrat le ${dateFr(c.signatures[party].at)}.`);
-  const myName = party === 'employer' ? c.employer_name : `${c.employee.first_name} ${c.employee.last_name}`;
+  const myName = party === 'employer' ? c.employer_name : partyName(c);
 
   if (action === 'crefuse') {
     await refuseContract(c, { name: myName });
@@ -225,7 +226,8 @@ async function toCabinet(s) {
 export async function askCabinet(s) {
   {
     const pdf = await contractPdf(s);
-    await channelFile('requests', { embeds: [{ color: GOLD, title: `Contrat à valider — ${s.ref}`, description: `Signé par l’entreprise (${s.employer_name}) et par le salarié (${s.employee.first_name} ${s.employee.last_name}). Relisez le contrat joint, puis validez-le pour le cabinet.` }],
+    const who = !needsCounter(s) ? `Signé par l’entreprise (${s.employer_name}).` : `Signé par l’entreprise (${s.employer_name}) et par ${s.doc ? 'l’autre partie' : 'le salarié'} (${partyName(s)}).`;
+    await channelFile('requests', { embeds: [{ color: GOLD, title: `${s.doc ? 'Document' : 'Contrat'} à valider — ${s.ref}`, description: `${titleOf(s)} · ${s.company}${s.tier === 'premium' ? ' · Premium' : ''}\n${who} Relisez le document joint, puis validez-le pour le cabinet.` }],
       components: [{ type: 1, components: [{ type: 2, style: 1, label: 'Valider pour le cabinet', custom_id: `cvalid:${s.id}`, emoji: { name: '⚖️' } }] }] }, filename(s), pdf);
   }
 }

@@ -8,6 +8,7 @@ import './routes/admin.mjs';
 import './routes/services.mjs';
 import './routes/contracts.mjs';
 import './routes/payments.mjs';
+import './routes/documents.mjs';
 import { handle } from './router.mjs';
 import { verifySignature, handleInteraction } from './interactions.mjs';
 import { json } from './http.mjs';

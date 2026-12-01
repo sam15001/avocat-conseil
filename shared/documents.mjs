@@ -1,0 +1,276 @@
+// Modules documentaires du cabinet (hors CDI/CDD/CTT) : champs à remplir et texte de chaque document.
+// Partagé entre le serveur (PDF) et le navigateur (formulaire). Le nom « service » est celui du catalogue des prestations :
+// il fixe le prix du module. Seuls des textes publiés sur LégiFrat sont cités (CGI 220-3, 220-4 ; Code pénal 340-3, 410-4 ;
+// décret 2026-011). Tout le reste est une règle contractuelle librement fixée par les parties.
+
+export const FAMILIES = {
+  travail: 'Contrats de travail', rh: 'Documents RH', rupture: 'Rupture du contrat de travail',
+  commercial: 'Activité commerciale', societe: 'Vie sociale et corporative'
+};
+
+const MONTHS = ['janvier', 'février', 'mars', 'avril', 'mai', 'juin', 'juillet', 'août', 'septembre', 'octobre', 'novembre', 'décembre'];
+export const dFr = iso => { if (!iso) return '[date]'; const [y, m, d] = String(iso).slice(0, 10).split('-'); return `${Number(d) === 1 ? '1er' : Number(d)} ${MONTHS[Number(m) - 1]} ${y}`; };
+const $$ = n => `${Number(n || 0).toLocaleString('fr-FR').replace(/ | /g, ' ')} $`;
+const lines = s => String(s || '').split(/\n+/).map(x => x.trim()).filter(Boolean);
+const bullets = s => lines(s).map(x => `• ${x}`);
+
+// Champs
+const T = (k, label, o = {}) => ({ k, label, type: 'text', required: true, ...o });
+const TA = (k, label, o = {}) => ({ k, label, type: 'textarea', required: true, ...o });
+const D = (k, label, o = {}) => ({ k, label, type: 'date', required: true, ...o });
+const M = (k, label, o = {}) => ({ k, label, type: 'money', required: true, ...o });
+const N = (k, label, o = {}) => ({ k, label, type: 'number', required: true, ...o });
+const S = (k, label, options, o = {}) => ({ k, label, type: 'select', options, required: true, ...o });
+const opt = f => ({ ...f, required: false });
+
+// Parties : qui signe en face de l'entreprise
+const SAL = { kind: 'salarie', label: 'LE SALARIÉ', who: 'Le salarié', countersign: true };
+const SAL_ACK = { ...SAL, ack: true };             // le salarié signe « reçu en main propre »
+const SAL_NONE = { ...SAL, countersign: false };     // document remis au salarié, sans contre-signature
+const TIERS = (label = 'LE COCONTRACTANT', who = 'Le cocontractant') => ({ kind: 'tiers', label, who, countersign: true });
+const NONE = null;
+
+const ent = c => `l’Entreprise ${c.company}${c.company_address ? `, ayant son siège à ${c.company_address}` : ''}, représentée par ${c.employer_name}${c.employer_title ? `, ${c.employer_title}` : ''}`;
+const sal = c => c.party?.name || 'le Salarié';
+const tiers = c => `${c.party?.name || '[cocontractant]'}${c.party?.title ? `, représenté(e) par ${c.party.title}` : ''}${c.party?.address ? `, domicilié(e) à ${c.party.address}` : ''}`;
+const parties = (c, roleA, roleB) => ['Entre les soussignés :', `${ent(c)}, ci-après « ${roleA} »,`, `Et ${tiers(c)}, ci-après « ${roleB} ».`];
+const LITIGES = ['Loi applicable et litiges', ['Le présent acte est régi par le droit de l’État de FratWorld. Les parties recherchent une solution amiable avant tout recours ; à défaut, le litige est porté devant la juridiction compétente de l’État.']];
+
+// Clauses Premium communes (cochables en formule 3 semaines)
+const P_CONF = { id: 'p_conf', title: 'Confidentialité', text: 'Les parties s’engagent à garder confidentiels le contenu du présent acte et les informations échangées pour son exécution, pendant sa durée et pendant 30 jours après son terme.' };
+const P_MED = { id: 'p_med', title: 'Médiation préalable', text: 'Avant toute action en justice, les parties soumettent leur différend à une médiation conduite par un avocat de Dominion Law Firm. Elles disposent de 7 jours pour parvenir à un accord.' };
+const P_PEN = { id: 'p_pen', title: 'Pénalité de retard', text: 'Toute somme non réglée à son échéance est majorée de [taux] % par semaine de retard, sans mise en demeure préalable.' };
+const P_RES = { id: 'p_res', title: 'Résiliation pour manquement', text: 'En cas de manquement grave de l’une des parties, non réparé 48 heures après une notification écrite, l’autre partie peut résilier l’acte de plein droit.' };
+const P_ARCH = { id: 'p_arch', title: 'Conservation des justificatifs', text: 'Chaque partie conserve le présent acte et ses justificatifs pendant au moins 8 semaines, conformément à l’article 220-3 du Code général des impôts de FratWorld.' };
+const P_RH = { id: 'p_rh', title: 'Entretien de suivi', text: 'Un entretien de suivi entre l’Employeur et le Salarié a lieu dans les 14 jours suivant le présent document. Il fait l’objet d’un compte rendu écrit.' };
+const P_REF = { id: 'p_ref', title: 'Relecture par l’avocat référent', text: 'Le présent document a été relu par l’avocat référent de l’Entreprise au sein de Dominion Law Firm avant sa signature.' };
+
+export const DOCS = [
+  // ── Contrats de travail (hors CDI, CDD, CTT)
+  { key: 'alternance', sectorRules: true, family: 'travail', service: 'Contrat d\'alternance', title: 'Contrat d’alternance', party: SAL,
+    fields: [T('formation', 'Formation suivie'), T('ecole', 'Établissement de formation'), T('poste', 'Poste en entreprise'), M('salaire', 'Rémunération par semaine ($)'), D('debut', 'Date de début'), T('duree', 'Durée', { placeholder: 'Ex. : 6 semaines' }), T('rythme', 'Rythme entreprise / formation', { placeholder: 'Ex. : 3 jours en entreprise, 2 jours en formation' }), T('tuteur', 'Tuteur en entreprise')],
+    body: (f, c) => [
+      ['Objet', [...parties(c, 'l’Employeur', 'l’Alternant'), `Le présent contrat organise l’alternance de ${sal(c)} entre la formation « ${f.formation} » suivie auprès de ${f.ecole} et le poste de ${f.poste} au sein de l’Entreprise.`]],
+      ['Durée et rythme', [`Le contrat débute le ${dFr(f.debut)} pour une durée de ${f.duree}. Le rythme d’alternance est le suivant : ${f.rythme}.`]],
+      ['Tutorat', [`${f.tuteur} est désigné(e) tuteur de l’Alternant. Il l’accueille, organise ses missions et assure le lien avec l’établissement de formation.`]],
+      ['Rémunération', [`L’Alternant perçoit ${$$(f.salaire)} par semaine, versés dans l’enveloppe des salaires de l’Entreprise (CGI, art. 220-4). Les temps de formation sont rémunérés.`]],
+      ['Obligations', ['L’Alternant suit assidûment sa formation et respecte le règlement intérieur de l’Entreprise. L’Employeur lui confie des missions en rapport avec sa formation et lui fournit sa tenue de travail (décret n° 2026-011).']],
+      LITIGES] },
+  { key: 'stage', sectorRules: true, family: 'travail', service: 'Convention de stage', title: 'Convention de stage', party: SAL,
+    fields: [T('ecole', 'Établissement d’origine', { required: false }), T('objet', 'Objet du stage'), TA('missions', 'Missions (une par ligne)'), D('debut', 'Date de début'), D('fin', 'Date de fin'), M('gratification', 'Gratification par semaine ($)', { required: false }), T('tuteur', 'Tuteur')],
+    body: (f, c) => [
+      ['Objet', [...parties(c, 'l’Entreprise d’accueil', 'le Stagiaire'), `L’Entreprise accueille ${sal(c)} en stage${f.ecole ? `, sur proposition de ${f.ecole}` : ''}, pour : ${f.objet}.`]],
+      ['Missions', ['Le Stagiaire se voit confier les missions suivantes :', ...bullets(f.missions)]],
+      ['Durée', [`Le stage se déroule du ${dFr(f.debut)} au ${dFr(f.fin)}. Il peut être interrompu par l’une ou l’autre partie avec un préavis de 48 heures.`]],
+      ['Gratification', [Number(f.gratification) > 0 ? `Le Stagiaire perçoit une gratification de ${$$(f.gratification)} par semaine.` : 'Le stage n’est pas gratifié.']],
+      ['Encadrement', [`${f.tuteur} encadre le Stagiaire et évalue son stage à son terme. Le Stagiaire respecte le règlement intérieur et la confidentialité des informations de l’Entreprise.`]],
+      LITIGES] },
+
+  // ── Documents RH
+  { key: 'avenant_travail', family: 'rh', service: 'Avenant au contrat de travail', title: 'Avenant au contrat de travail', party: SAL,
+    fields: [T('contrat', 'Contrat modifié', { placeholder: 'Ex. : CDI du 2 novembre 2026, réf. AC-CT-2026-0004' }), TA('modifs', 'Modifications (une par ligne)', { placeholder: 'Ex. : Salaire porté à 3 000 $ par semaine' }), D('effet', 'Date d’effet')],
+    body: (f, c) => [
+      ['Objet', [...parties(c, 'l’Employeur', 'le Salarié'), `Le présent avenant modifie le contrat de travail suivant : ${f.contrat}.`]],
+      ['Modifications', ['Les parties conviennent des modifications suivantes :', ...bullets(f.modifs)]],
+      ['Prise d’effet', [`Les modifications prennent effet le ${dFr(f.effet)}. Toutes les autres clauses du contrat restent inchangées.`]], LITIGES] },
+  { key: 'avertissement', family: 'rh', service: 'Lettre d\'avertissement', title: 'Lettre d’avertissement', party: SAL_ACK,
+    fields: [D('date_faits', 'Date des faits'), TA('faits', 'Faits reprochés'), TA('attendu', 'Comportement attendu')],
+    body: (f, c) => [
+      ['Objet', [`${ent(c)} adresse à ${sal(c)} le présent avertissement.`]],
+      ['Faits reprochés', [`Le ${dFr(f.date_faits)}, les faits suivants ont été constatés :`, f.faits]],
+      ['Comportement attendu', [f.attendu, 'Cet avertissement est versé à votre dossier. En cas de nouveau manquement, une sanction plus lourde pourra être prise, jusqu’au licenciement.']],
+      ['Remise', ['La signature du Salarié atteste seulement de la remise de cette lettre, pas de son accord sur les faits. Il peut présenter ses observations par écrit sous 72 heures.']]] },
+  { key: 'mise_a_pied', family: 'rh', service: 'Mise à pied disciplinaire', title: 'Mise à pied disciplinaire', party: SAL_ACK,
+    fields: [TA('faits', 'Faits reprochés'), D('debut', 'Premier jour de mise à pied'), N('jours', 'Durée (jours)', { min: 1, max: 30 })],
+    body: (f, c) => [
+      ['Objet', [`${ent(c)} notifie à ${sal(c)} une mise à pied disciplinaire.`]],
+      ['Motif', [f.faits]],
+      ['Durée', [`La mise à pied court à compter du ${dFr(f.debut)} pour ${f.jours} jour(s). Pendant cette période, le Salarié ne se présente pas au travail et n’est pas rémunéré.`]],
+      ['Remise', ['La signature du Salarié atteste de la remise de ce document. Il peut présenter ses observations par écrit sous 72 heures.']]] },
+  { key: 'certificat', family: 'rh', service: 'Certificat de travail', title: 'Certificat de travail', party: SAL_NONE,
+    fields: [T('poste', 'Poste(s) occupé(s)'), D('entree', 'Date d’entrée'), D('sortie', 'Date de sortie')],
+    body: (f, c) => [['Certificat', [`Je soussigné(e) ${c.employer_name}, ${c.employer_title || 'représentant'} de l’Entreprise ${c.company}, certifie que ${sal(c)} a été employé(e) du ${dFr(f.entree)} au ${dFr(f.sortie)} en qualité de ${f.poste}.`,
+      `${sal(c)} quitte l’Entreprise libre de tout engagement.`, 'Certificat établi pour servir et valoir ce que de droit.']]] },
+  { key: 'attestation', family: 'rh', service: 'Attestation employeur', title: 'Attestation employeur', party: SAL_NONE,
+    fields: [T('poste', 'Poste actuel'), D('entree', 'Date d’entrée'), S('contrat', 'Type de contrat', ['CDI', 'CDD', 'CTT', 'Alternance', 'Stage']), M('salaire', 'Salaire par semaine ($)', { required: false }), T('motif', 'Remise pour', { required: false, placeholder: 'Ex. : demande de logement' })],
+    body: (f, c) => [['Attestation', [`Je soussigné(e) ${c.employer_name}, ${c.employer_title || 'représentant'} de l’Entreprise ${c.company}, atteste que ${sal(c)} est employé(e) depuis le ${dFr(f.entree)} en ${f.contrat}, en qualité de ${f.poste}${Number(f.salaire) > 0 ? `, pour une rémunération de ${$$(f.salaire)} par semaine` : ''}.`,
+      f.motif ? `Attestation remise à l’intéressé(e) pour : ${f.motif}.` : 'Attestation remise à l’intéressé(e) pour servir et valoir ce que de droit.']]] },
+  { key: 'solde', family: 'rh', service: 'Reçu pour solde de tout compte', title: 'Reçu pour solde de tout compte', party: SAL,
+    fields: [D('sortie', 'Date de fin du contrat'), TA('detail', 'Détail des sommes (une ligne par somme)', { placeholder: 'Salaire de la dernière semaine : 2 500 $' }), M('total', 'Total versé ($)'), S('mode', 'Mode de paiement', ['virement', 'espèces', 'chèque'])],
+    body: (f, c) => [['Reçu', [`Je soussigné(e) ${sal(c)} reconnais avoir reçu de l’Entreprise ${c.company}, à l’occasion de la fin de mon contrat le ${dFr(f.sortie)}, la somme totale de ${$$(f.total)} par ${f.mode}, pour solde de tout compte.`, 'Détail des sommes :', ...bullets(f.detail),
+      'Le présent reçu est établi en deux exemplaires. Il peut être contesté dans les 7 jours suivant sa signature. Chaque partie le conserve avec ses justificatifs (CGI, art. 220-3).']]] },
+  { key: 'reglement_interieur', sectorRules: true, family: 'rh', service: 'Règlement intérieur d\'entreprise', title: 'Règlement intérieur', party: NONE,
+    fields: [TA('horaires', 'Horaires et présence'), TA('tenue', 'Tenue et comportement'), TA('interdits', 'Interdictions (une par ligne)'), TA('sanctions', 'Échelle des sanctions (une par ligne)', { placeholder: 'Rappel à l’ordre\nAvertissement\nMise à pied\nLicenciement' }), D('effet', 'Entrée en vigueur')],
+    body: (f, c) => [
+      ['Objet', [`Le présent règlement fixe les règles de vie et de travail applicables à tous les membres de l’Entreprise ${c.company}. Il est porté à la connaissance de chacun dès son arrivée.`]],
+      ['Horaires et présence', [f.horaires]],
+      ['Tenue et comportement', [f.tenue, 'L’Entreprise fournit gratuitement une tenue portant son nom ou son logo, portée au contact du public (décret n° 2026-011).']],
+      ['Interdictions', bullets(f.interdits).concat(['Tout vol, détournement de fonds ou faux document est également sanctionné pénalement (Code pénal, art. 410-4 et 340-3).'])],
+      ['Sanctions', ['Selon la gravité des faits, l’Employeur peut prononcer :', ...bullets(f.sanctions)]],
+      ['Entrée en vigueur', [`Le présent règlement entre en vigueur le ${dFr(f.effet)}. Il peut être modifié par la direction ; chaque modification est communiquée à l’équipe.`]]] },
+  { key: 'promotion', family: 'rh', service: 'Lettre de promotion / changement de poste', title: 'Lettre de promotion', party: SAL,
+    fields: [T('ancien', 'Poste actuel'), T('nouveau', 'Nouveau poste'), M('salaire', 'Nouveau salaire par semaine ($)'), D('effet', 'Date d’effet'), TA('missions', 'Nouvelles missions (une par ligne)', { required: false })],
+    body: (f, c) => [
+      ['Objet', [`${ent(c)} a le plaisir d’informer ${sal(c)} de sa nomination au poste de ${f.nouveau}, en remplacement de son poste actuel de ${f.ancien}.`]],
+      ['Conditions', [`À compter du ${dFr(f.effet)}, la rémunération est portée à ${$$(f.salaire)} par semaine.`, ...(lines(f.missions).length ? ['Les nouvelles missions sont :', ...bullets(f.missions)] : []), 'Les autres clauses du contrat de travail restent inchangées. La signature du Salarié vaut acceptation.']]] },
+  { key: 'mise_en_demeure_salarie', family: 'rh', service: 'Mise en demeure salarié (absence injustifiée)', title: 'Mise en demeure — absence injustifiée', party: SAL_ACK,
+    fields: [D('depuis', 'Absent(e) depuis le'), N('delai', 'Délai pour reprendre ou se justifier (heures)', { min: 24, max: 168 })],
+    body: (f, c) => [['Mise en demeure', [`${ent(c)} constate que ${sal(c)} est absent(e) de son poste depuis le ${dFr(f.depuis)}, sans justification.`,
+      `Le Salarié est mis en demeure de reprendre son poste ou de justifier son absence dans un délai de ${f.delai} heures à compter de la remise de ce courrier.`, 'Sans réponse dans ce délai, l’Employeur pourra engager une procédure disciplinaire pouvant aller jusqu’au licenciement.']]] },
+  { key: 'iipp', family: 'rh', service: 'Programme de Prévention des Risques (IIPP)', title: 'Programme de prévention des risques', party: NONE,
+    fields: [T('responsable', 'Responsable de la prévention'), TA('risques', 'Risques identifiés (un par ligne)'), TA('mesures', 'Mesures de prévention (une par ligne)'), TA('incident', 'Conduite à tenir en cas d’incident')],
+    body: (f, c) => [
+      ['Objet', [`Le présent programme organise la prévention des risques pour le personnel de l’Entreprise ${c.company}. ${f.responsable} en est responsable.`]],
+      ['Risques identifiés', bullets(f.risques)], ['Mesures de prévention', bullets(f.mesures)], ['En cas d’incident', [f.incident]],
+      ['Suivi', ['Le programme est présenté à chaque nouveau membre de l’équipe et revu au moins toutes les 4 semaines.']]] },
+  { key: 'accident', family: 'rh', service: 'Déclaration d\'accident du travail (DRI-SA)', title: 'Déclaration d’accident du travail', party: SAL,
+    fields: [D('date', 'Date de l’accident'), T('heure', 'Heure', { placeholder: '18:30' }), T('lieu', 'Lieu'), TA('circonstances', 'Circonstances'), TA('lesions', 'Blessures constatées'), T('temoins', 'Témoins', { required: false }), S('soins', 'Prise en charge', ['Aucune', 'Soins sur place', 'Transport à l’hôpital'])],
+    body: (f, c) => [['Déclaration', [`${ent(c)} déclare l’accident survenu à ${sal(c)} le ${dFr(f.date)} à ${f.heure}, à : ${f.lieu}.`]], ['Circonstances', [f.circonstances]], ['Blessures', [f.lesions, `Prise en charge : ${f.soins}.`]],
+      ...(f.temoins ? [['Témoins', [f.temoins]]] : []), ['Signatures', ['Le Salarié atteste l’exactitude de la présente déclaration.']]] },
+  { key: 'convention_collective', family: 'rh', service: 'Convention collective d\'entreprise', title: 'Convention collective d’entreprise', party: NONE,
+    fields: [TA('salaires', 'Grille des salaires (une ligne par poste)'), TA('temps', 'Temps de travail et repos'), TA('avantages', 'Primes et avantages'), TA('conges', 'Congés'), D('effet', 'Entrée en vigueur')],
+    body: (f, c) => [
+      ['Champ d’application', [`La présente convention s’applique à tous les salariés de l’Entreprise ${c.company}, quel que soit leur contrat.`]],
+      ['Salaires', [...bullets(f.salaires), 'Les salaires sont versés dans l’enveloppe des salaires de l’Entreprise (CGI, art. 220-4).']],
+      ['Temps de travail et repos', [f.temps]], ['Primes et avantages', [f.avantages]], ['Congés', [f.conges]],
+      ['Entrée en vigueur', [`La convention entre en vigueur le ${dFr(f.effet)}. Elle ne peut être moins favorable que les contrats individuels déjà signés.`]]] },
+  { key: 'promesse', family: 'rh', service: 'Promesse d\'embauche', title: 'Promesse d’embauche', party: SAL,
+    fields: [T('poste', 'Poste proposé'), S('contrat', 'Type de contrat', ['CDI', 'CDD', 'CTT']), M('salaire', 'Salaire par semaine ($)'), D('debut', 'Date de prise de fonction'), D('limite', 'Réponse attendue avant le')],
+    body: (f, c) => [['Promesse', [`${ent(c)} s’engage à embaucher ${sal(c)} en ${f.contrat}, au poste de ${f.poste}, pour une rémunération de ${$$(f.salaire)} par semaine, à compter du ${dFr(f.debut)}.`,
+      `Cette promesse est valable jusqu’au ${dFr(f.limite)}. La signature du candidat vaut acceptation ; le contrat de travail est alors signé avant la prise de fonction.`]]] },
+
+  // ── Rupture du contrat
+  { key: 'licenciement_eco', family: 'rupture', service: 'Lettre de licenciement économique', title: 'Lettre de licenciement économique', party: SAL_ACK,
+    fields: [TA('motif', 'Motif économique'), N('preavis', 'Préavis (jours)', { min: 0, max: 30 }), M('indemnite', 'Indemnité de licenciement ($)', { required: false })],
+    body: (f, c) => [['Notification', [`${ent(c)} notifie à ${sal(c)} son licenciement pour motif économique.`]], ['Motif', [f.motif, 'Aucune solution de reclassement au sein de l’Entreprise n’a pu être trouvée.']],
+      ['Préavis et indemnité', [`Le préavis est de ${f.preavis} jour(s) à compter de la remise de cette lettre.${Number(f.indemnite) > 0 ? ` Une indemnité de ${$$(f.indemnite)} est versée avec le solde de tout compte.` : ''}`, 'Le certificat de travail et le reçu pour solde de tout compte sont remis à la fin du contrat.']]] },
+  { key: 'licenciement_faute', family: 'rupture', service: 'Lettre de licenciement pour faute', title: 'Lettre de licenciement pour faute', party: SAL_ACK,
+    fields: [S('gravite', 'Nature de la faute', ['faute simple', 'faute grave']), TA('faits', 'Faits reprochés'), D('entretien', 'Date de l’entretien préalable'), N('preavis', 'Préavis (jours, 0 pour une faute grave)', { min: 0, max: 30 })],
+    body: (f, c) => [['Notification', [`À la suite de l’entretien préalable du ${dFr(f.entretien)}, ${ent(c)} notifie à ${sal(c)} son licenciement pour ${f.gravite}.`]], ['Faits reprochés', [f.faits]],
+      ['Effets', [f.gravite === 'faute grave' || Number(f.preavis) === 0 ? 'La faute grave rend impossible le maintien du Salarié dans l’Entreprise : le licenciement prend effet immédiatement, sans préavis.' : `Le contrat prend fin à l’issue d’un préavis de ${f.preavis} jour(s).`,
+        'Le certificat de travail et le reçu pour solde de tout compte sont remis au Salarié.']]] },
+  { key: 'rupture_conv', family: 'rupture', service: 'Rupture conventionnelle', title: 'Convention de rupture conventionnelle', party: SAL,
+    fields: [D('fin', 'Date de fin du contrat'), M('indemnite', 'Indemnité de rupture ($)'), TA('conditions', 'Autres conditions (restitution du matériel…)', { required: false })],
+    body: (f, c) => [['Objet', [...parties(c, 'l’Employeur', 'le Salarié'), 'Les parties conviennent d’un commun accord de mettre fin au contrat de travail qui les lie.']],
+      ['Conditions', [`Le contrat prend fin le ${dFr(f.fin)}. Le Salarié perçoit une indemnité de rupture de ${$$(f.indemnite)}.`, ...lines(f.conditions)]],
+      ['Rétractation', ['Chaque partie peut se rétracter par écrit dans les 72 heures suivant la signature.']], LITIGES] },
+  { key: 'demission', family: 'rupture', service: 'Acceptation de démission', title: 'Acceptation de démission', party: SAL_ACK,
+    fields: [D('recue', 'Démission reçue le'), D('fin', 'Dernier jour de travail')],
+    body: (f, c) => [['Acceptation', [`${ent(c)} accuse réception de la démission de ${sal(c)}, reçue le ${dFr(f.recue)}, et l’accepte.`, `Le dernier jour de travail est fixé au ${dFr(f.fin)}. Le Salarié restitue à cette date la tenue, le matériel et les clés de l’Entreprise.`, 'Le certificat de travail et le reçu pour solde de tout compte lui sont remis à cette date.']]] },
+  { key: 'warn', family: 'rupture', service: 'Notification WARN de licenciement collectif', title: 'Notification de licenciement collectif', party: NONE,
+    fields: [N('nombre', 'Nombre de postes supprimés', { min: 2 }), TA('postes', 'Postes concernés (un par ligne)'), TA('motif', 'Motif'), D('effet', 'Date d’effet'), TA('mesures', 'Mesures d’accompagnement')],
+    body: (f, c) => [['Notification', [`L’Entreprise ${c.company} informe son personnel de la suppression de ${f.nombre} postes à compter du ${dFr(f.effet)}.`]], ['Postes concernés', bullets(f.postes)], ['Motif', [f.motif]], ['Accompagnement', [f.mesures]],
+      ['Information', ['Chaque salarié concerné reçoit une lettre individuelle de licenciement. La présente notification est affichée dans les locaux et transmise au Gouvernement.']]] },
+  { key: 'convocation_licenciement', family: 'rupture', service: 'Convocation à entretien préalable de licenciement', title: 'Convocation à entretien préalable', party: SAL_ACK,
+    fields: [D('date', 'Date de l’entretien'), T('heure', 'Heure', { placeholder: '18:00' }), T('lieu', 'Lieu'), TA('motif', 'Motif envisagé', { required: false })],
+    body: (f, c) => [['Convocation', [`${ent(c)} envisage de prononcer le licenciement de ${sal(c)}${f.motif ? ` pour le motif suivant : ${f.motif}` : ''}.`, `Le Salarié est convoqué à un entretien préalable le ${dFr(f.date)} à ${f.heure}, à : ${f.lieu}.`, 'Il peut se faire assister par la personne de son choix, notamment un avocat. Aucune décision n’est prise avant cet entretien.']]] },
+
+  // ── Activité commerciale
+  { key: 'sous_traitance', family: 'commercial', service: 'Contrat de sous-traitance', title: 'Contrat de sous-traitance', party: TIERS('LE SOUS-TRAITANT', 'Le sous-traitant'),
+    fields: [TA('prestation', 'Prestation confiée'), M('prix', 'Prix ($)'), T('echeance', 'Délai ou échéance'), S('paiement', 'Paiement', ['à la livraison', 'à la commande', '50 % à la commande, 50 % à la livraison'])],
+    body: (f, c) => [['Objet', [...parties(c, 'le Donneur d’ordre', 'le Sous-traitant'), `Le Donneur d’ordre confie au Sous-traitant la prestation suivante : ${f.prestation}.`]],
+      ['Prix et paiement', [`Le prix est de ${$$(f.prix)}, payé ${f.paiement}. Chaque paiement donne lieu à une facture inscrite au registre des deux parties (CGI, art. 220-3).`]],
+      ['Délai', [`La prestation est réalisée : ${f.echeance}.`]], ['Responsabilité', ['Le Sous-traitant exécute la prestation avec ses propres moyens et sous sa responsabilité. Les biens qui lui sont confiés ne sont utilisés que pour la prestation (Code pénal, art. 410-4).']], LITIGES] },
+  { key: 'dba', family: 'commercial', service: 'Déclaration de nom commercial fictif (DBA)', title: 'Déclaration de nom commercial', party: NONE,
+    fields: [T('nom', 'Nom commercial utilisé'), TA('activite', 'Activité exercée sous ce nom'), T('adresse', 'Adresse d’exploitation')],
+    body: (f, c) => [['Déclaration', [`${ent(c)} déclare exercer son activité sous le nom commercial « ${f.nom} ».`, `Activité exercée : ${f.activite}. Adresse d’exploitation : ${f.adresse}.`, 'Le nom commercial ne crée pas de personne distincte : l’Entreprise reste seule responsable des engagements pris sous ce nom.']]] },
+  { key: 'cgv', family: 'commercial', service: 'Conditions Générales de Vente (CGV)', title: 'Conditions générales de vente', party: NONE,
+    fields: [TA('produits', 'Produits ou services vendus'), TA('prix', 'Prix et paiement'), TA('livraison', 'Livraison ou retrait'), TA('retours', 'Retours et réclamations')],
+    body: (f, c) => [['Champ d’application', [`Les présentes conditions s’appliquent à toute vente conclue par l’Entreprise ${c.company}. Toute commande vaut acceptation de ces conditions.`]], ['Produits et services', [f.produits]],
+      ['Prix et paiement', [f.prix, 'Chaque vente est inscrite au registre de l’Entreprise (CGI, art. 220-3).']], ['Livraison', [f.livraison]], ['Retours et réclamations', [f.retours]], LITIGES] },
+  { key: 'vente_marchandises', family: 'commercial', service: 'Contrat de vente de marchandises', title: 'Contrat de vente de marchandises', party: TIERS('L’ACHETEUR', 'L’acheteur'),
+    fields: [TA('marchandises', 'Marchandises (quantités et description)'), M('prix', 'Prix total ($)'), D('livraison', 'Date de livraison'), T('lieu', 'Lieu de livraison'), S('paiement', 'Paiement', ['à la livraison', 'à la commande', 'sous 7 jours'])],
+    body: (f, c) => [['Objet', [...parties(c, 'le Vendeur', 'l’Acheteur'), 'Le Vendeur vend à l’Acheteur les marchandises suivantes :', ...bullets(f.marchandises)]],
+      ['Prix', [`Le prix total est de ${$$(f.prix)}, payé ${f.paiement}.`]], ['Livraison et transfert', [`Les marchandises sont livrées le ${dFr(f.livraison)} à : ${f.lieu}. La propriété est transférée au paiement complet.`]], LITIGES] },
+  { key: 'location_biens', family: 'commercial', service: 'Contrat de location commerciale de biens mobiliers', title: 'Contrat de location de biens', party: TIERS('LE LOCATAIRE', 'Le locataire'),
+    fields: [TA('biens', 'Biens loués'), M('loyer', 'Loyer par semaine ($)'), D('debut', 'Début de la location'), T('duree', 'Durée'), M('caution', 'Dépôt de garantie ($)', { required: false })],
+    body: (f, c) => [['Objet', [...parties(c, 'le Loueur', 'le Locataire'), 'Le Loueur met à disposition du Locataire les biens suivants :', ...bullets(f.biens)]],
+      ['Durée et loyer', [`La location débute le ${dFr(f.debut)} pour ${f.duree}, moyennant ${$$(f.loyer)} par semaine.${Number(f.caution) > 0 ? ` Un dépôt de garantie de ${$$(f.caution)} est versé à la signature.` : ''}`]],
+      ['Usage et restitution', ['Le Locataire utilise les biens conformément à leur destination et les restitue en bon état. Tout usage détourné est interdit (Code pénal, art. 410-4).']], LITIGES] },
+  { key: 'surete', family: 'commercial', service: 'Accord de sûreté et déclaration UCC-1', title: 'Accord de sûreté', party: TIERS('LE CONSTITUANT', 'Le constituant'),
+    fields: [M('dette', 'Montant garanti ($)'), TA('garantie', 'Biens donnés en garantie'), D('echeance', 'Échéance de la dette')],
+    body: (f, c) => [['Objet', [...parties(c, 'le Créancier', 'le Constituant'), `Le Constituant affecte en garantie de sa dette de ${$$(f.dette)}, exigible le ${dFr(f.echeance)}, les biens suivants :`, ...bullets(f.garantie)]],
+      ['Effets', ['Le Constituant conserve l’usage des biens mais ne peut ni les vendre ni les donner en garantie à un tiers sans l’accord écrit du Créancier.', 'À défaut de paiement à l’échéance, le Créancier peut demander au juge la vente des biens.']], LITIGES] },
+  { key: 'vente_bloc', family: 'commercial', service: 'Notification de vente en bloc aux créanciers', title: 'Notification de vente en bloc', party: NONE,
+    fields: [T('acquereur', 'Acquéreur'), TA('actifs', 'Actifs cédés'), D('date', 'Date prévue de la vente'), T('contact', 'Contact pour les créanciers')],
+    body: (f, c) => [['Notification', [`L’Entreprise ${c.company} informe ses créanciers de la vente en bloc de ses actifs à ${f.acquereur}, prévue le ${dFr(f.date)}.`, 'Actifs cédés :', ...bullets(f.actifs), `Les créanciers peuvent faire valoir leurs droits avant cette date auprès de : ${f.contact}.`]]] },
+  { key: 'mise_en_demeure_b2b', family: 'commercial', service: 'Mise en demeure de paiement (B2B)', title: 'Mise en demeure de payer', party: TIERS('LE DÉBITEUR', 'Le débiteur'),
+    fields: [M('montant', 'Somme due ($)'), TA('origine', 'Origine de la dette'), N('delai', 'Délai de paiement (jours)', { min: 1, max: 30 })],
+    body: (f, c) => [['Mise en demeure', [`${ent(c)} met en demeure ${tiers(c)} de lui régler la somme de ${$$(f.montant)}.`, `Origine de la dette : ${f.origine}.`, `À défaut de paiement dans un délai de ${f.delai} jour(s), l’Entreprise saisira la juridiction compétente, avec l’assistance de son avocat.`]]] },
+  { key: 'nda', family: 'commercial', service: 'Accord de confidentialité (NDA)', title: 'Accord de confidentialité', party: TIERS('LE BÉNÉFICIAIRE', 'Le bénéficiaire'),
+    fields: [TA('infos', 'Informations protégées'), T('but', 'Objet des échanges'), T('duree', 'Durée de la confidentialité', { placeholder: 'Ex. : 3 mois après la fin des échanges' })],
+    body: (f, c) => [['Objet', [...parties(c, 'l’Émetteur', 'le Bénéficiaire'), `Les parties échangent des informations confidentielles dans le cadre suivant : ${f.but}.`]], ['Informations protégées', [f.infos]],
+      ['Engagements', ['Le Bénéficiaire n’utilise ces informations que pour l’objet ci-dessus, ne les divulgue à personne et les restitue à première demande.', `L’engagement dure ${f.duree}.`]], LITIGES] },
+  { key: 'loi', family: 'commercial', service: 'Lettre d\'intention (LOI / Term Sheet)', title: 'Lettre d’intention', party: TIERS('LE PARTENAIRE', 'Le partenaire'),
+    fields: [TA('projet', 'Projet envisagé'), TA('termes', 'Principaux termes (un par ligne)'), D('limite', 'Valable jusqu’au')],
+    body: (f, c) => [['Objet', [...parties(c, 'l’Entreprise', 'le Partenaire'), `Les parties expriment leur intention de conclure l’opération suivante : ${f.projet}.`]], ['Principaux termes', bullets(f.termes)],
+      ['Portée', [`La présente lettre n’oblige pas les parties à conclure, sauf pour la confidentialité des échanges. Elle est valable jusqu’au ${dFr(f.limite)}.`]]] },
+  { key: 'reconnaissance_dette', family: 'commercial', service: 'Reconnaissance de dette', title: 'Reconnaissance de dette', party: TIERS('LE DÉBITEUR', 'Le débiteur'),
+    fields: [M('montant', 'Montant dû ($)'), TA('origine', 'Origine de la dette'), TA('echeancier', 'Échéancier de remboursement (une échéance par ligne)')],
+    body: (f, c) => [['Reconnaissance', [`${tiers(c)} reconnaît devoir à l’Entreprise ${c.company} la somme de ${$$(f.montant)}.`, `Origine : ${f.origine}.`]], ['Remboursement', ['La somme est remboursée selon l’échéancier suivant :', ...bullets(f.echeancier), 'Toute échéance impayée rend immédiatement exigible la totalité de la somme restant due.']], LITIGES] },
+  { key: 'transaction', family: 'commercial', service: 'Protocole transactionnel', title: 'Protocole transactionnel', party: TIERS('L’AUTRE PARTIE', 'L’autre partie'),
+    fields: [TA('litige', 'Litige'), TA('concessions', 'Concessions réciproques (une par ligne)'), M('somme', 'Somme versée ($)', { required: false })],
+    body: (f, c) => [['Objet', [...parties(c, 'l’Entreprise', 'l’Autre partie'), `Les parties mettent fin au litige suivant : ${f.litige}.`]], ['Concessions réciproques', [...bullets(f.concessions), ...(Number(f.somme) > 0 ? [`Une somme de ${$$(f.somme)} est versée à la signature.`] : [])]],
+      ['Effets', ['Le présent protocole met définitivement fin au litige. Les parties renoncent à toute action pour les mêmes faits.']]] },
+  { key: 'bail_commercial', family: 'commercial', service: 'Bail commercial immobilier', title: 'Bail commercial', party: TIERS('LE PRENEUR', 'Le preneur'),
+    fields: [T('local', 'Local loué (adresse)'), T('usage', 'Activité autorisée'), M('loyer', 'Loyer par semaine ($)'), M('depot', 'Dépôt de garantie ($)', { required: false }), D('debut', 'Prise d’effet'), T('duree', 'Durée')],
+    body: (f, c) => [['Objet', [...parties(c, 'le Bailleur', 'le Preneur'), `Le Bailleur loue au Preneur le local situé à ${f.local}, pour y exercer l’activité suivante : ${f.usage}.`]],
+      ['Durée et loyer', [`Le bail prend effet le ${dFr(f.debut)} pour ${f.duree}. Le loyer est de ${$$(f.loyer)} par semaine, payable d’avance.${Number(f.depot) > 0 ? ` Un dépôt de garantie de ${$$(f.depot)} est versé à la signature.` : ''}`]],
+      ['Obligations', ['Le Preneur exploite le local conformément à l’activité autorisée, l’entretient et ne le sous-loue pas sans accord écrit. Le Bailleur en garantit la jouissance paisible.']], LITIGES] },
+  { key: 'contrat_b2b', family: 'commercial', service: 'Contrat commercial B2B', title: 'Contrat commercial', party: TIERS('LE CLIENT', 'Le client'),
+    fields: [TA('objet', 'Objet du contrat'), TA('obligations', 'Obligations de chaque partie'), M('prix', 'Prix ($)'), T('modalites', 'Modalités de paiement'), T('duree', 'Durée')],
+    body: (f, c) => [['Objet', [...parties(c, 'le Prestataire', 'le Client'), f.objet]], ['Obligations des parties', [f.obligations]],
+      ['Prix', [`Le prix est de ${$$(f.prix)}, payé : ${f.modalites}. Chaque paiement est inscrit au registre des parties (CGI, art. 220-3).`]], ['Durée', [`Le contrat est conclu pour ${f.duree}.`]], LITIGES] },
+  { key: 'avenant_b2b', family: 'commercial', service: 'Avenant à contrat commercial', title: 'Avenant à contrat commercial', party: TIERS('LE COCONTRACTANT', 'Le cocontractant'),
+    fields: [T('contrat', 'Contrat modifié'), TA('modifs', 'Modifications (une par ligne)'), D('effet', 'Date d’effet')],
+    body: (f, c) => [['Objet', [...parties(c, 'l’Entreprise', 'le Cocontractant'), `Le présent avenant modifie le contrat suivant : ${f.contrat}.`]], ['Modifications', bullets(f.modifs)],
+      ['Prise d’effet', [`Les modifications prennent effet le ${dFr(f.effet)}. Les autres clauses du contrat restent inchangées.`]]] },
+
+  // ── Vie sociale et corporative
+  { key: 'statuts', family: 'societe', service: 'Statuts de Corporation (Articles of Incorporation)', title: 'Statuts de société', party: NONE,
+    fields: [T('denomination', 'Dénomination'), TA('objet', 'Objet social'), T('siege', 'Siège'), M('capital', 'Capital ($)'), TA('actionnaires', 'Actionnaires et parts (un par ligne)'), T('dirigeant', 'Dirigeant')],
+    body: (f, c) => [['Forme et dénomination', [`Il est constitué une société dénommée « ${f.denomination} », dont le siège est fixé à ${f.siege}.`]], ['Objet', [f.objet]],
+      ['Capital', [`Le capital est fixé à ${$$(f.capital)}, réparti comme suit :`, ...bullets(f.actionnaires)]], ['Direction', [`La société est dirigée par ${f.dirigeant}, qui la représente à l’égard des tiers.`]],
+      ['Obligations fiscales', ['La société tient le registre de ses recettes, dépenses et salaires et déclare son impôt chaque semaine (CGI, art. 220-3).']]] },
+  { key: 'llc_articles', family: 'societe', service: 'Articles d\'organisation LLC', title: 'Articles d’organisation (LLC)', party: NONE,
+    fields: [T('denomination', 'Dénomination de la LLC'), TA('objet', 'Objet'), T('siege', 'Siège'), TA('membres', 'Membres fondateurs (un par ligne)'), S('gestion', 'Gestion', ['par les membres', 'par un gérant désigné'])],
+    body: (f, c) => [['Constitution', [`Il est constitué une société à responsabilité limitée dénommée « ${f.denomination} », dont le siège est à ${f.siege}.`]], ['Objet', [f.objet]], ['Membres fondateurs', bullets(f.membres)], ['Gestion', [`La société est gérée ${f.gestion}.`]]] },
+  { key: 'llc_operating', family: 'societe', service: 'Accord d\'exploitation LLC', title: 'Accord d’exploitation (LLC)', party: TIERS('LES MEMBRES', 'Un membre'),
+    fields: [TA('repartition', 'Répartition des parts et des bénéfices'), TA('decisions', 'Règles de décision'), TA('sortie', 'Sortie d’un membre')],
+    body: (f, c) => [['Objet', [`Le présent accord organise le fonctionnement de ${c.company} entre ses membres.`]], ['Parts et bénéfices', [f.repartition]], ['Décisions', [f.decisions]], ['Sortie d’un membre', [f.sortie]], LITIGES] },
+  { key: 'bylaws', family: 'societe', service: 'Règlement intérieur de Corporation (Bylaws)', title: 'Règlement intérieur de société', party: NONE,
+    fields: [TA('conseil', 'Conseil d’administration'), TA('assemblees', 'Assemblées et votes'), TA('dirigeants', 'Dirigeants et pouvoirs')],
+    body: (f, c) => [['Objet', [`Le présent règlement complète les statuts de ${c.company}.`]], ['Conseil d’administration', [f.conseil]], ['Assemblées', [f.assemblees]], ['Dirigeants', [f.dirigeants]]] },
+  { key: 'pv_ag', family: 'societe', service: 'Procès-verbal d\'assemblée générale', title: 'Procès-verbal d’assemblée générale', party: NONE,
+    fields: [D('date', 'Date de l’assemblée'), T('lieu', 'Lieu'), TA('presents', 'Présents ou représentés'), TA('resolutions', 'Résolutions adoptées (une par ligne)')],
+    body: (f, c) => [['Réunion', [`L’assemblée générale de ${c.company} s’est réunie le ${dFr(f.date)} à ${f.lieu}, sous la présidence de ${c.employer_name}.`, `Présents ou représentés : ${f.presents}.`]], ['Résolutions', bullets(f.resolutions)],
+      ['Clôture', ['L’ordre du jour étant épuisé, la séance est levée. Le présent procès-verbal est signé par le président de séance.']]] },
+  { key: 'pv_ca', family: 'societe', service: 'Procès-verbal de conseil d\'administration', title: 'Procès-verbal de conseil d’administration', party: NONE,
+    fields: [D('date', 'Date du conseil'), TA('presents', 'Administrateurs présents'), TA('decisions', 'Décisions (une par ligne)')],
+    body: (f, c) => [['Réunion', [`Le conseil d’administration de ${c.company} s’est réuni le ${dFr(f.date)}.`, `Présents : ${f.presents}.`]], ['Décisions', bullets(f.decisions)], ['Clôture', ['La séance est levée après épuisement de l’ordre du jour.']]] },
+  { key: 'convocation_ag', family: 'societe', service: 'Convocation d\'assemblée générale', title: 'Convocation d’assemblée générale', party: NONE,
+    fields: [D('date', 'Date'), T('heure', 'Heure'), T('lieu', 'Lieu'), TA('ordre', 'Ordre du jour (un point par ligne)')],
+    body: (f, c) => [['Convocation', [`Les associés de ${c.company} sont convoqués en assemblée générale le ${dFr(f.date)} à ${f.heure}, à : ${f.lieu}.`]], ['Ordre du jour', bullets(f.ordre)], ['Participation', ['Chaque associé peut se faire représenter par un autre associé muni d’un pouvoir écrit.']]] },
+  { key: 'registre', family: 'societe', service: 'Registre des actionnaires', title: 'Registre des actionnaires', party: NONE,
+    fields: [D('date', 'Arrêté au'), TA('actionnaires', 'Actionnaires et nombre de parts (un par ligne)')],
+    body: (f, c) => [['Registre', [`Registre des actionnaires de ${c.company}, arrêté au ${dFr(f.date)} :`, ...bullets(f.actionnaires), 'Toute cession de parts est inscrite au présent registre dès sa signature.']]] },
+  { key: 'dissolution', family: 'societe', service: 'Certificat de dissolution de société', title: 'Certificat de dissolution', party: NONE,
+    fields: [D('date', 'Date de la décision'), D('effet', 'Date d’effet'), T('liquidateur', 'Liquidateur'), TA('motif', 'Motif', { required: false })],
+    body: (f, c) => [['Dissolution', [`Par décision du ${dFr(f.date)}, les associés de ${c.company} ont prononcé sa dissolution, avec effet au ${dFr(f.effet)}.${f.motif ? ` Motif : ${f.motif}.` : ''}`, `${f.liquidateur} est nommé(e) liquidateur : il règle les dettes, recouvre les créances et répartit le solde entre les associés.`,
+      'La société reste soumise à ses obligations fiscales jusqu’à la clôture de la liquidation.']]] },
+  { key: 'pacte', family: 'societe', service: 'Pacte d\'actionnaires', title: 'Pacte d’actionnaires', party: TIERS('L’ACTIONNAIRE', 'L’actionnaire'),
+    fields: [TA('gouvernance', 'Gouvernance et décisions importantes'), TA('cession', 'Règles de cession (préemption, agrément)'), TA('dividendes', 'Politique de dividendes')],
+    body: (f, c) => [['Objet', [...parties(c, 'la Société', 'l’Actionnaire'), 'Le présent pacte organise les relations entre les actionnaires de la Société.']], ['Gouvernance', [f.gouvernance]], ['Cession des parts', [f.cession]], ['Dividendes', [f.dividendes]], LITIGES] },
+  { key: 'cession', family: 'societe', service: 'Cession de parts sociales / actions', title: 'Acte de cession de parts', party: TIERS('LE CESSIONNAIRE', 'Le cessionnaire'),
+    fields: [N('parts', 'Nombre de parts cédées', { min: 1 }), M('prix', 'Prix total ($)'), D('date', 'Date de cession'), S('paiement', 'Paiement', ['comptant', 'en plusieurs fois'])],
+    body: (f, c) => [['Cession', [...parties(c, 'le Cédant', 'le Cessionnaire'), `Le Cédant cède au Cessionnaire ${f.parts} part(s) de ${c.company}, pour un prix total de ${$$(f.prix)}, payé ${f.paiement}.`]],
+      ['Effets', [`La cession prend effet le ${dFr(f.date)} et est inscrite au registre des actionnaires. Le Cessionnaire bénéficie des droits attachés aux parts à compter de cette date.`]], LITIGES] }
+];
+
+export const DOC_BY_KEY = Object.fromEntries(DOCS.map(d => [d.key, d]));
+// Clauses réservées à la formule Premium (3 semaines), selon la famille
+export const PREMIUM_CLAUSES = {
+  travail: [P_RH, P_CONF, P_REF], rh: [P_RH, P_CONF, P_REF], rupture: [P_CONF, P_MED, P_REF],
+  commercial: [P_CONF, P_PEN, P_RES, P_MED, P_ARCH, P_REF], societe: [P_CONF, P_MED, P_ARCH, P_REF]
+};
+export const DOC_KEYS = DOCS.map(d => d.key);
