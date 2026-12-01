@@ -30,7 +30,7 @@ export const GENERAL_CLAUSES = [
 ];
 
 export const SECTORS = [
-  { key: 'automobile', label: 'Automobile', example: 'Vente de véhicules neufs et d’occasion',
+  { key: 'automobile', commission: 'du prix de chaque véhicule qu’il vend', label: 'Automobile', example: 'Vente de véhicules neufs et d’occasion',
     positions: [
       { title: 'Commercial automobile', missions: ['Accueillir et conseiller les clients en concession', 'Présenter les véhicules et organiser les essais', 'Établir les devis et conclure les ventes', 'Enregistrer chaque vente avec ses justificatifs'] },
       { title: 'Responsable des ventes', missions: ['Encadrer et former l’équipe commerciale', 'Valider les ventes, remises et reprises', 'Suivre le stock et les commandes de véhicules', 'Rendre compte des résultats à la direction'] },
@@ -42,7 +42,7 @@ export const SECTORS = [
       { id: 'vehicules_confies', title: 'Véhicules confiés', text: 'Les véhicules de la concession ne peuvent être utilisés qu’à des fins professionnelles. Tout usage personnel sans accord écrit est interdit (Code pénal, art. 410-1 et 410-4).' },
       { id: 'remises', title: 'Remises et prix', text: 'Le Salarié applique les prix du catalogue. Toute remise doit être validée au préalable par un responsable.' }
     ] },
-  { key: 'garage', label: 'Garage et mécanique', example: 'Réparation, entretien et personnalisation de véhicules',
+  { key: 'garage', commission: 'du montant de chaque intervention qu’il réalise', label: 'Garage et mécanique', example: 'Réparation, entretien et personnalisation de véhicules',
     positions: [
       { title: 'Mécanicien', missions: ['Diagnostiquer et réparer les véhicules', 'Assurer l’entretien courant', 'Remplir la fiche d’intervention de chaque véhicule'] },
       { title: 'Chef d’atelier', missions: ['Répartir les interventions entre les mécaniciens', 'Contrôler la qualité des réparations', 'Gérer les pièces et le stock de l’atelier'] },
@@ -52,7 +52,7 @@ export const SECTORS = [
       { id: 'vehicules_clients', title: 'Véhicules des clients', text: 'Les véhicules confiés par les clients ne sont déplacés que pour les besoins de l’intervention. Toute autre utilisation est interdite (Code pénal, art. 410-4).' },
       { id: 'facturation', title: 'Facturation des interventions', text: 'Chaque intervention fait l’objet d’une facture inscrite au registre de l’Entreprise (CGI, art. 220-3).' }
     ] },
-  { key: 'restauration', label: 'Restauration et bars', example: 'Restaurant, bar, café, bar à chicha', required: [ALCOOL],
+  { key: 'restauration', commission: 'des ventes qu’il encaisse', label: 'Restauration et bars', example: 'Restaurant, bar, café, bar à chicha', required: [ALCOOL],
     note: 'Vente d’alcool et de tabac : licence officielle obligatoire, interdite aux et par les moins de 21 ans (CP 430-3, 430-4).',
     positions: [
       { title: 'Serveur', missions: ['Accueillir et placer les clients', 'Prendre les commandes et servir', 'Encaisser et tenir la caisse'] },
@@ -64,7 +64,7 @@ export const SECTORS = [
       { id: 'hygiene', title: 'Hygiène', text: 'Le Salarié respecte les règles d’hygiène fixées par l’Employeur pour la préparation et le service des aliments et des boissons.' },
       { id: 'repas', title: 'Repas', text: 'Le Salarié bénéficie d’un repas offert par service effectué.' }
     ] },
-  { key: 'nuit', label: 'Divertissement et vie nocturne', example: 'Boîte de nuit, club, salle de spectacle', required: [ALCOOL],
+  { key: 'nuit', commission: 'des consommations et prestations qu’il vend', label: 'Divertissement et vie nocturne', example: 'Boîte de nuit, club, salle de spectacle', required: [ALCOOL],
     note: 'Vente d’alcool et de tabac : licence officielle obligatoire, interdite aux et par les moins de 21 ans (CP 430-3, 430-4).',
     positions: [
       { title: 'Barman', missions: ['Préparer et servir les boissons', 'Contrôler l’âge des clients', 'Tenir le stock du bar'] },
@@ -76,7 +76,7 @@ export const SECTORS = [
       { id: 'tenue_scene', title: 'Tenue de scène', text: 'Les tenues de scène et de soirée sont fournies par l’Employeur et restent sa propriété.' },
       { id: 'image', title: 'Droit à l’image', text: 'Le Salarié autorise l’Employeur à utiliser son image prise lors des soirées pour la communication de l’établissement, pendant la durée du contrat.' }
     ] },
-  { key: 'casino', label: 'Casino et jeux d’argent', example: 'Casino, salle de jeux', required: [JEUX],
+  { key: 'casino', commission: 'des mises encaissées à ses tables', label: 'Casino et jeux d’argent', example: 'Casino, salle de jeux', required: [JEUX],
     note: 'Jeux d’argent : autorisation officielle obligatoire, interdits aux moins de 21 ans (CP 430-5). Ajoutez la clause « alcool » si l’établissement sert des boissons.',
     positions: [
       { title: 'Croupier', missions: ['Animer les tables de jeu', 'Appliquer les règles de chaque jeu', 'Contrôler les mises et les gains'] },
@@ -84,14 +84,14 @@ export const SECTORS = [
       { title: 'Responsable de salle de jeux', missions: ['Superviser les tables et les croupiers', 'Traiter les litiges entre joueurs', 'Contrôler la caisse en fin de service'] }
     ],
     clauses: [ALCOOL_OPTIONAL(), { id: 'jeu_personnel', title: 'Jeu du personnel', text: 'Le Salarié s’interdit de jouer dans l’établissement pendant et en dehors de ses heures de service.' }] },
-  { key: 'commerce', label: 'Commerce de détail', example: 'Supérette, magasin, station-service',
+  { key: 'commerce', commission: 'des ventes qu’il réalise', label: 'Commerce de détail', example: 'Supérette, magasin, station-service',
     note: 'Si le commerce vend de l’alcool ou du tabac, cochez la clause correspondante (CP 430-3, 430-4).',
     positions: [
       { title: 'Vendeur / caissier', missions: ['Accueillir et conseiller les clients', 'Encaisser les ventes', 'Mettre en rayon et tenir le magasin propre'] },
       { title: 'Responsable de magasin', missions: ['Gérer les stocks et les commandes', 'Encadrer les vendeurs', 'Vérifier la caisse chaque jour'] }
     ],
     clauses: [ALCOOL_OPTIONAL(), { id: 'vol', title: 'Prévention des vols', text: 'Le Salarié applique les consignes de l’Employeur en cas de vol ou de braquage et ne prend aucun risque pour sa sécurité.' }] },
-  { key: 'transport', label: 'Transport et livraison', example: 'Livraison de colis, taxi, transport de marchandises',
+  { key: 'transport', commission: 'du prix de chaque livraison effectuée', label: 'Transport et livraison', example: 'Livraison de colis, taxi, transport de marchandises',
     positions: [
       { title: 'Livreur', missions: ['Charger et livrer les colis', 'Faire signer les bons de livraison', 'Signaler les colis endommagés'] },
       { title: 'Chauffeur', missions: ['Transporter les clients ou les marchandises', 'Entretenir le véhicule confié', 'Respecter les horaires de tournée'] },
@@ -101,7 +101,7 @@ export const SECTORS = [
       { id: 'permis', title: 'Permis de conduire', text: 'Le Salarié détient un permis de conduire valide pour les véhicules qu’il utilise et informe sans délai l’Employeur de toute suspension.' },
       { id: 'marchandises', title: 'Marchandises transportées', text: 'Les marchandises transportées restent sous la responsabilité du Salarié jusqu’à leur remise au destinataire (Code pénal, art. 410-4).' }
     ] },
-  { key: 'nautique', label: 'Nautique et aviation', example: 'Vente et location de bateaux et d’aéronefs, pilotage',
+  { key: 'nautique', commission: 'du prix de chaque bateau ou aéronef qu’il vend ou loue', label: 'Nautique et aviation', example: 'Vente et location de bateaux et d’aéronefs, pilotage',
     positions: [
       { title: 'Conseiller commercial nautique et aérien', missions: ['Conseiller les clients et présenter les bateaux et aéronefs', 'Organiser les essais', 'Conclure les ventes et les locations'] },
       { title: 'Pilote', missions: ['Assurer les vols et les traversées', 'Vérifier l’appareil avant chaque départ', 'Tenir le carnet de bord'] },
@@ -111,7 +111,7 @@ export const SECTORS = [
       { id: 'brevet', title: 'Brevet ou licence de pilote', text: 'Le Salarié qui pilote un bateau ou un aéronef détient le brevet ou la licence exigé et le présente à l’Employeur avant toute mission.' },
       { id: 'appareils_confies', title: 'Appareils confiés', text: 'Les bateaux et aéronefs de l’Entreprise ne sont utilisés qu’à des fins professionnelles (Code pénal, art. 410-4).' }
     ] },
-  { key: 'securite', label: 'Sécurité privée et armurerie', example: 'Agents de sécurité, protection rapprochée, vente d’armes', required: [ARMES],
+  { key: 'securite', commission: 'du montant de chaque contrat de protection qu’il conclut', label: 'Sécurité privée et armurerie', example: 'Agents de sécurité, protection rapprochée, vente d’armes', required: [ARMES],
     note: 'Agents armés autorisés (décret 2026-016), armes toujours dissimulées (décret 2026-005). La vente d’armes exige une licence officielle (CP 360-1).',
     positions: [
       { title: 'Agent de sécurité', missions: ['Surveiller les lieux confiés', 'Contrôler les accès', 'Rédiger un rapport après chaque incident'] },
@@ -122,7 +122,7 @@ export const SECTORS = [
       { id: 'vente_armes', title: 'Vente d’armes', text: 'Le Salarié ne vend une arme qu’à un acheteur titulaire d’un permis valide, dans le cadre de la licence officielle de l’Entreprise (Code pénal, art. 360-1). Chaque vente est enregistrée.' },
       { id: 'rapport', title: 'Rapport d’intervention', text: 'Tout usage de la force ou de l’arme fait l’objet d’un rapport écrit remis à l’Employeur le jour même.' }
     ] },
-  { key: 'immobilier', label: 'Immobilier', example: 'Agence immobilière, gestion locative',
+  { key: 'immobilier', commission: 'du prix de chaque vente ou location qu’il conclut', label: 'Immobilier', example: 'Agence immobilière, gestion locative',
     positions: [
       { title: 'Agent immobilier', missions: ['Faire visiter les biens', 'Négocier les ventes et les locations', 'Préparer les dossiers des clients'] },
       { title: 'Gestionnaire locatif', missions: ['Encaisser les loyers', 'Suivre l’entretien des biens', 'Gérer les relations avec les locataires'] }
@@ -131,7 +131,7 @@ export const SECTORS = [
       { id: 'cles', title: 'Clés et accès', text: 'Les clés des biens confiés sont remises au Salarié pour les seules visites et restituées le jour même.' },
       { id: 'fonds_clients', title: 'Fonds des clients', text: 'Les loyers et acomptes reçus des clients sont reversés sans délai à l’Entreprise (Code pénal, art. 410-4).' }
     ] },
-  { key: 'conseil', label: 'Services et conseil', example: 'Comptabilité, conseil, assurance, services aux entreprises',
+  { key: 'conseil', commission: 'des honoraires des dossiers qu’il apporte', label: 'Services et conseil', example: 'Comptabilité, conseil, assurance, services aux entreprises',
     positions: [
       { title: 'Conseiller', missions: ['Recevoir et conseiller les clients', 'Préparer les dossiers et les documents', 'Assurer le suivi des demandes'] },
       { title: 'Assistant administratif', missions: ['Gérer l’agenda et l’accueil', 'Classer les documents', 'Tenir les registres de l’Entreprise'] },
@@ -150,7 +150,7 @@ export const SECTORS = [
       { id: 'secret_medical', title: 'Secret médical', text: 'Le Salarié garde le secret sur l’état de santé et l’identité des patients, pendant et après le contrat.' },
       { id: 'astreinte', title: 'Astreinte', text: 'Le Salarié peut être placé d’astreinte selon un planning remis une semaine à l’avance. Les interventions pendant l’astreinte sont rémunérées.' }
     ] },
-  { key: 'production', label: 'Production et agroalimentaire', example: 'Fabrication, culture, boissons, transformation',
+  { key: 'production', commission: 'des ventes qu’il réalise', label: 'Production et agroalimentaire', example: 'Fabrication, culture, boissons, transformation',
     positions: [
       { title: 'Ouvrier de production', missions: ['Fabriquer et conditionner les produits', 'Respecter les consignes de qualité', 'Nettoyer le poste de travail'] },
       { title: 'Responsable de production', missions: ['Organiser la production', 'Contrôler la qualité des produits', 'Gérer les stocks de matières premières'] },
@@ -159,7 +159,7 @@ export const SECTORS = [
     clauses: [
       { id: 'recettes', title: 'Recettes et procédés', text: 'Les recettes, procédés et fournisseurs de l’Entreprise sont confidentiels et ne peuvent être divulgués, pendant et après le contrat.' }
     ] },
-  { key: 'medias', label: 'Médias et événementiel', example: 'Presse, radio, organisation d’événements',
+  { key: 'medias', commission: 'des contrats publicitaires qu’il conclut', label: 'Médias et événementiel', example: 'Presse, radio, organisation d’événements',
     positions: [
       { title: 'Journaliste / reporter', missions: ['Recueillir et vérifier l’information', 'Rédiger et publier les articles', 'Respecter la ligne éditoriale'] },
       { title: 'Organisateur d’événements', missions: ['Préparer les événements', 'Coordonner les prestataires', 'Assurer le bon déroulement sur place'] },
@@ -169,7 +169,7 @@ export const SECTORS = [
       { id: 'droits', title: 'Droits sur les créations', text: 'Les contenus créés par le Salarié dans le cadre de ses fonctions appartiennent à l’Entreprise.' },
       { id: 'image', title: 'Droit à l’image', text: 'Le Salarié autorise l’Employeur à utiliser son image pour la communication de l’Entreprise, pendant la durée du contrat.' }
     ] },
-  { key: 'juridique', label: 'Cabinet d’avocats et services juridiques', example: 'Conseil, défense et rédaction d’actes',
+  { key: 'juridique', commission: 'des honoraires des dossiers qu’il apporte au cabinet', label: 'Cabinet d’avocats et services juridiques', example: 'Conseil, défense et rédaction d’actes',
     positions: [
       { title: 'Avocat', missions: ['Recevoir, conseiller et défendre les clients du cabinet', 'Instruire les dossiers qui lui sont attribués', 'Représenter les clients devant les juridictions', 'Rédiger et relire les actes et contrats des clients'] },
       { title: 'Avocat associé', missions: ['Encadrer et répartir les dossiers entre les avocats', 'Valider les actes et contrats rédigés par le cabinet', 'Suivre les clients entreprises', 'Participer aux décisions de la direction'] },
@@ -214,4 +214,17 @@ export function suggestedClauses(sectorKey) {
   const s = SECTOR_BY_KEY[sectorKey];
   const seen = new Set((s?.required || []).map(c => c.id));
   return [...(s?.clauses || []), ...GENERAL_CLAUSES].filter(c => !seen.has(c.id) && !seen.has(c.id) && (seen.add(c.id), true));
+}
+
+// ── Rémunération variable : fixe, fixe + commission, ou commission seule
+export const PAY_MODES = { fixe: 'Salaire fixe', mixte: 'Fixe + commission', commission: 'Commission seule' };
+export const commissionBase = key => SECTOR_BY_KEY[key]?.commission || 'du chiffre d’affaires qu’il réalise pour l’Entreprise';
+const $fmt = n => `${Number(n || 0).toLocaleString('fr-FR').replace(/\u202f|\u00a0/g, ' ')} $`;
+const pct = n => `${String(n).replace('.', ',')} %`;
+// Résumé d'une ligne : « 2 500 $ par semaine + 10 % du prix de chaque véhicule qu’il vend »
+export function payLabel(c) {
+  const per = c.salary_period === 'semaine' ? 'par semaine' : 'par mois';
+  const com = c.commission_rate ? `${pct(c.commission_rate)} ${c.commission_base || ''}`.trim() : c.commission_text || '';
+  if (c.salary_mode === 'commission') return `Commission : ${com}`;
+  return `${$fmt(c.salary)} ${per}${com ? ` + ${com}` : ''}`;
 }

@@ -784,6 +784,15 @@ with sync_playwright() as p:
     check('PDF : secteur « Automobile » et activité dans l’article 1', 'secteur « Automobile » : Vente de véhicules neufs' in t1 and 'exclusivement dans le cadre de cette activité' in t1, t1[:600])
     check('PDF : clause choisie et clause libre', 'Essais de véhicules : Avant tout essai' in t1 and 'Prime de 300 $' in t1, t1[-1500:])
     check('PDF : pas de clause alcool pour une concession', '430-3' not in t1)
+    check('Commission sans pourcentage : refusée', api(c, '/contracts/preview', 'POST', {**base, 'salary_mode': 'mixte', 'commission_base': 'les ventes'})[0] == 400)
+    check('Fixe + commissions : salaire fixe obligatoire', api(c, '/contracts/preview', 'POST', {**base, 'salary': 0, 'salary_mode': 'mixte', 'commission_rate': 10, 'commission_base': 'les ventes'})[0] == 400)
+    st, kc = api(c, '/contracts', 'POST', {**base, 'salary_mode': 'mixte', 'commission_rate': '7,5', 'commission_base': 'le prix de vente de chaque véhicule vendu par le Salarié', 'employee': {**base['employee'], 'discord_id': ''}})
+    tc = flat(pdf_text(c, f"/contracts/{kc['contract']['id']}/pdf")) if st == 201 else ''
+    check('PDF : salaire fixe + commission de 7,5 % sur les ventes, calcul au registre (CGI 220-3)', 'partie fixe de 2 500 $ par semaine' in tc and 'commission de 7,5 % calculée sur le prix de vente de chaque véhicule' in tc and '220-3' in tc, tc[:200] if not tc else tc[tc.find('RÉMUNÉRATION'):][:700])
+    st, kc2 = api(c, '/contracts', 'POST', {**base, 'salary': 1000, 'salary_mode': 'commission', 'commission_rate': 12, 'commission_base': 'le chiffre d’affaires réalisé par le Salarié', 'employee': {**base['employee'], 'discord_id': ''}})
+    tc2 = flat(pdf_text(c, f"/contracts/{kc2['contract']['id']}/pdf")) if st == 201 else ''
+    check('PDF : 100 % commission avec minimum garanti de 1 000 $', 'exclusivement à la commission' in tc2 and 'minimum garanti' in tc2 and '1 000 $' in tc2, (st, tc2[tc2.find('RÉMUNÉRATION'):][:600]))
+    for k in (kc, kc2): api(c, f"/contracts/{k['contract']['id']}", 'DELETE')
     tok1 = k1['sign_link'].split('t=')[1]
     check('L’employeur ne peut pas signer à la place du salarié', api(c, f'/contracts/sign/{tok1}')[0] == 403)
     check('Un autre compte Discord ne peut pas ouvrir le lien', api(j2, f'/contracts/sign/{tok1}')[0] == 403)
@@ -1015,6 +1024,11 @@ with sync_playwright() as p:
     tav2 = flat(pdf_text(d, f"/contracts/{kav['contract']['id']}/pdf")) if st == 201 else ''
     check('Direction : contrat d’un avocat du cabinet rédigé gratuitement (Premium), clause secret professionnel', st == 201 and kav['contract']['tier'] == 'premium' and 'Secret professionnel' in tav2 and 'Cabinet d’avocats' in tav2, (st, kav))
     check('Un avocat ne peut pas rédiger pour le cabinet', api(a1, '/contracts', 'POST', {**base, 'company_id': dom[0]['id']})[0] == 403)
+    d.goto(BASE + '/espace-client.html#contrats'); d.reload(); d.wait_for_selector('#ct-new'); d.click('#ct-new'); d.wait_for_selector('#cf')
+    d.select_option('#cf-co', str(pdm_id)); d.select_option('#cf-sm', 'mixte'); d.wait_for_timeout(100)
+    check('Formulaire : « Fixe + commissions » affiche le % et propose la base du secteur', d.is_visible('#cf-cr') and 'véhicule vendu' in d.input_value('#cf-cb') and d.inner_text('#cf-sa-l') == 'Salaire fixe ($)')
+    d.fill('#cf-sa', '2000'); d.fill('#cf-cr', '8')
+    d.locator('fieldset.cf-step').nth(3).screenshot(path=f'{SHOTS}/34-commissions.png')
     st, ap = api(a1, '/lawyer/appointments')
     today_ = date.today().isoformat()
     up = [x for x in ap['appointments'] if x['status'] == 'confirme' and x['date'] >= today_]

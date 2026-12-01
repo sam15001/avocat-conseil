@@ -32,7 +32,7 @@ async function render() {
       <dt>Employeur</dt><dd>${esc(c.employer_name)} <span class="muted">(a signé)</span></dd>
       <dt>Salarié</dt><dd>${esc(c.employee.first_name)} ${esc(c.employee.last_name)}</dd>
       <dt>Poste</dt><dd>${esc(c.position)}</dd>
-      <dt>Rémunération</dt><dd>${money(c.salary)} par ${esc(c.salary_period)} · ${esc(c.hours)} h par semaine</dd>
+      <dt>Rémunération</dt><dd>${c.salary_mode === 'commission' ? `${esc(String(c.commission_rate).replace('.', ','))} % de commission${c.salary > 0 ? ` (minimum ${money(c.salary)} par ${esc(c.salary_period)})` : ''}` : `${money(c.salary)} par ${esc(c.salary_period)}${c.salary_mode === 'mixte' ? ` + ${esc(String(c.commission_rate).replace('.', ','))} % de commission` : ''}`} · ${esc(c.hours)} h par semaine</dd>
       <dt>Prise de fonction</dt><dd>${dateFr(c.start_date)}</dd>
     </dl>`}
     ${state}

@@ -27,6 +27,8 @@ export const TEMPLATE = [
   ['position', 'Poste', ''],
   ['salary', 'Salaire ($)', ''],
   ['salary_period', 'Salaire par (mois ou semaine)', 'mois'],
+  ['commission_rate', 'Commission en % (facultatif)', ''],
+  ['commission_base', 'Commission calculée sur (facultatif)', ''],
   ['missions', 'Missions (séparées par ;)', ''],
   ['workplace', 'Lieu de travail', ''],
   ['start_date', 'Date de début (JJ/MM/AAAA)', ''],
@@ -53,13 +55,15 @@ export function parseContractText(text) {
     if (!v[k]) err.push(`${label} : à remplir`);
   const birth = parseBirth(v.birth_date); if (!birth) err.push('Date de naissance : format JJ/MM/AAAA');
   const salary = Number(String(v.salary || '').replace(/[^\d]/g, '')); if (!v.salary || !/\d/.test(v.salary)) err.push('Salaire : un montant en $');
+  const crate = v.commission_rate ? Math.round(Number(String(v.commission_rate).replace(/[^\d.,]/g, '').replace(',', '.')) * 100) / 100 : null;
+  if (v.commission_rate && !(crate > 0 && crate <= 100)) err.push('Commission : un pourcentage entre 0,01 et 100');
   let start = new Date().toISOString().slice(0, 10);
   if (v.start_date) { start = parseBirth(v.start_date); if (!start) err.push('Date de début : format JJ/MM/AAAA'); }
   if ((type === 'CDD' || type === 'CTT') && !v.duration) err.push('Durée : obligatoire pour un CDD ou un CTT');
   const num = (x, d, min, max) => { const n = parseInt(String(x ?? '').replace(/[^\d]/g, ''), 10); return Number.isFinite(n) ? Math.min(max, Math.max(min, n)) : d; };
   return { err, values: v, data: {
     type, company: v.company, company_address: v.company_address || null, employer_title: v.employer_title || 'Employeur', position: v.position,
-    salary, salary_period: /sem/i.test(v.salary_period || '') ? 'semaine' : 'mois',
+    salary, ...(crate ? { salary_mode: 'mixte', commission_rate: crate, commission_base: v.commission_base || 'le chiffre d’affaires réalisé par le Salarié' } : {}), salary_period: /sem/i.test(v.salary_period || '') ? 'semaine' : 'mois',
     missions: String(v.missions || '').split(';').map(x => x.trim()).filter(Boolean).slice(0, 12), workplace: v.workplace || null,
     case_number: v.case || null, start_date: start, duration: v.duration || null, trial_days: num(v.trial_days, 30, 0, 365), hours: num(v.hours, 40, 1, 80),
     employee: { last_name: v.last_name, first_name: v.first_name, birth_date: birth, birth_place: v.birth_place }

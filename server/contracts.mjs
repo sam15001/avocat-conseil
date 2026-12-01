@@ -33,6 +33,21 @@ export function parseBirth(s) {
   return m ? t : null;
 }
 
+// Rémunération : fixe, fixe + commissions, ou commissions seules
+const PER = p => (p === 'semaine' ? 'par semaine' : 'par mois');
+const rate = r => `${String(r).replace('.', ',')} %`;
+export function payText(c) {
+  const mode = c.salary_mode || 'fixe', per = PER(c.salary_period);
+  if (mode === 'fixe') return [`En contrepartie de son travail, le Salarié perçoit une rémunération de ${money(c.salary)} ${per}, versée à terme échu.`];
+  const com = `une commission de ${rate(c.commission_rate)} calculée sur ${c.commission_base}`;
+  return [
+    mode === 'mixte'
+      ? `En contrepartie de son travail, le Salarié perçoit une rémunération composée d’une partie fixe de ${money(c.salary)} ${per} et d’une partie variable : ${com}.`
+      : `En contrepartie de son travail, le Salarié est rémunéré exclusivement à la commission : ${com}.${c.salary > 0 ? ` Si le total des commissions d’une période est inférieur à ${money(c.salary)}, l’Employeur lui verse ce montant minimum garanti.` : ''}`,
+    `Les commissions sont calculées à partir des ventes inscrites au registre de l’Entreprise (CGI, art. 220-3). Elles sont versées ${per === 'par semaine' ? 'chaque semaine' : 'chaque mois'}, avec le détail des ventes concernées. Une vente annulée ou non payée par le client ne donne pas lieu à commission.`
+  ];
+}
+
 // ── Texte du contrat (articles)
 function articles(c) {
   const T = c.type, emp = `${c.employee.first_name} ${c.employee.last_name}`;
@@ -68,7 +83,7 @@ function articles(c) {
       `La durée de travail du Salarié est fixée à ${c.hours} heures par semaine, selon les horaires en vigueur dans l’Entreprise. L’Employeur tient un registre des heures effectuées.`
     ]],
     ['Rémunération', [
-      `En contrepartie de son travail, le Salarié perçoit une rémunération de ${money(c.salary)} ${c.salary_period === 'semaine' ? 'par semaine' : 'par mois'}, versée à terme échu.`,
+      ...payText(c),
       'Conformément au Code général des impôts de FratWorld (art. 220-4), les salaires sont payés sur le bénéfice de l’Entreprise après impôt. Toute évolution de la rémunération fait l’objet d’un avenant écrit.'
     ]],
     ['Tenue de travail', [
@@ -99,6 +114,7 @@ function articles(c) {
   ]]);
   if (c.tier === 'premium') out.push(['Annexe — Fiche de poste', [
     `Poste : ${c.position}. Rattachement : ${c.employer_name}${c.employer_title ? `, ${c.employer_title}` : ''}.`,
+    `Rémunération : ${(c.salary_mode || 'fixe') === 'fixe' ? `${money(c.salary)} ${PER(c.salary_period)}` : `${c.salary_mode === 'mixte' ? `${money(c.salary)} ${PER(c.salary_period)} + ` : ''}${rate(c.commission_rate)} de commission`}.`,
     `Lieu de travail : ${c.workplace || c.company_address || 'le siège de l’Entreprise'}. Durée hebdomadaire : ${c.hours} heures. Prise de fonction : ${dateFr(c.start_date)}.`,
     ...(c.missions.length ? ['Missions et résultats attendus :', ...c.missions.map(m => `• ${m}`)] : []),
     `Un entretien de suivi a lieu dans les 14 jours suivant la prise de fonction${c.trial_days > 0 ? ', avant la fin de la période d’essai' : ''}. Il fait l’objet d’un compte rendu écrit remis au Salarié.`

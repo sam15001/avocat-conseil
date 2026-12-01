@@ -90,7 +90,10 @@ function openForm(box, ctx, done) {
 
     <fieldset class="cf-step"><legend><span class="n">4</span>Conditions de travail</legend>
       <div class="cf-grid">
-        <div class="field"><label for="cf-sa">Salaire ($)</label><input class="input" type="number" min="1" step="1" id="cf-sa" name="salary" required></div>
+        <div class="field"><label for="cf-sm">Rémunération</label><select class="input" id="cf-sm" name="salary_mode"><option value="fixe">Salaire fixe</option><option value="mixte">Fixe + commissions</option><option value="commission">Commissions uniquement</option></select></div>
+        <div class="field"><label for="cf-sa" id="cf-sa-l">Salaire ($)</label><input class="input" type="number" min="0" step="1" id="cf-sa" name="salary" required></div>
+        <div class="field" data-com hidden><label for="cf-cr">Commission (%)</label><input class="input" type="number" min="0.01" max="100" step="0.01" id="cf-cr" name="commission_rate" placeholder="Ex. : 10"></div>
+        <div class="field wide" data-com hidden><label for="cf-cb">Calculée sur</label><input class="input" id="cf-cb" name="commission_base" maxlength="160"></div>
         <div class="field"><label for="cf-sp">Versé par</label><select class="input" id="cf-sp" name="salary_period"><option value="semaine">semaine</option><option value="mois">mois</option></select></div>
         <div class="field"><label for="cf-h">Heures par semaine</label><input class="input" type="number" min="1" max="80" id="cf-h" name="hours" value="40"></div>
         <div class="field"><label for="cf-tr">Période d’essai (jours)</label><input class="input" type="number" min="0" max="365" id="cf-tr" name="trial_days" value="14"></div>
@@ -156,6 +159,16 @@ function openForm(box, ctx, done) {
   $('#cf-co', f).onchange = e => { st.company = ctx.companies.find(c => c.id === +e.target.value) || null; renderCompany(); };
   $('#cf-pp', f).onchange = e => { st.positionIdx = e.target.value === 'autre' ? 'autre' : +e.target.value; pickPosition(); };
   $('#cf-wp', f).oninput = e => { delete e.target.dataset.auto; };
+  // Rémunération variable : commission en %, base proposée selon le secteur
+  const COM_BASE = { automobile: 'le prix de vente de chaque véhicule vendu par le Salarié', garage: 'le montant de chaque intervention facturée par le Salarié', immobilier: 'les honoraires de chaque transaction conclue par le Salarié', nautique: 'le prix de vente de chaque bateau ou aéronef vendu par le Salarié' };
+  const salaryMode = () => {
+    const m = $('#cf-sm', f).value, sa = $('#cf-sa', f);
+    $$('[data-com]', f).forEach(x => { x.hidden = m === 'fixe'; });
+    $('#cf-sa-l', f).textContent = m === 'commission' ? 'Minimum garanti ($, facultatif)' : m === 'mixte' ? 'Salaire fixe ($)' : 'Salaire ($)';
+    sa.required = m !== 'commission';
+    if (m !== 'fixe' && !$('#cf-cb', f).value) $('#cf-cb', f).value = COM_BASE[st.company?.sector] || 'le chiffre d’affaires réalisé par le Salarié';
+  };
+  $('#cf-sm', f).onchange = salaryMode;
   // Formule du module choisi : Standard (3 clauses au texte du cabinet) ou Premium (tout, modifiable, clause libre, fiche de poste)
   const premium = () => !!ctx.rights?.modules?.[$('input[name=type]:checked', f)?.value]?.premium;
   function applyTier() {
@@ -182,7 +195,7 @@ function openForm(box, ctx, done) {
       company_id: +v('company_id'), type: $('input[name=type]:checked', f).value, duration: v('duration'), employer_title: v('employer_title'),
       employee: { last_name: v('last_name'), first_name: v('first_name'), birth_date: v('birth_date'), birth_place: v('birth_place'), discord_id: v('discord_id').trim() },
       position: v('position'), missions: st.missions.filter(m => m.on).map(m => m.text),
-      salary: Number(v('salary')), salary_period: v('salary_period'), hours: Number(v('hours')), trial_days: Number(v('trial_days')), start_date: v('start_date'), workplace: v('workplace'),
+      salary: Number(v('salary') || 0), salary_mode: v('salary_mode'), commission_rate: v('commission_rate'), commission_base: v('commission_base'), salary_period: v('salary_period'), hours: Number(v('hours')), trial_days: Number(v('trial_days')), start_date: v('start_date'), workplace: v('workplace'),
       clauses: $$('[data-cl]:checked', f).map(c => { const t = $(`[data-clt="${c.dataset.cl}"]`, f); return { id: c.dataset.cl, title: t.dataset.title, text: t.value }; }),
       extra_clauses: premium() ? v('extra_clauses') : '', case_number: v('case_number')
     };
@@ -190,6 +203,7 @@ function openForm(box, ctx, done) {
   const check = () => {
     for (const el of $$('[required]', f).filter(x => x.id !== 'cf-ok' && !x.closest('[hidden]')))
       if (!el.value.trim()) { el.focus(); toast(`Complétez : ${el.labels?.[0]?.textContent || 'ce champ'}.`, 'error'); return false; }
+    if ($('#cf-sm', f).value !== 'fixe' && !(Number($('#cf-cr', f).value) > 0)) { $('#cf-cr', f).focus(); toast('Indiquez le pourcentage de commission.', 'error'); return false; }
     if ($('input[name=type]:checked', f).value !== 'CDI' && !$('#cf-d', f).value.trim()) { $('#cf-d', f).focus(); toast('Indiquez la durée du contrat.', 'error'); return false; }
     return true;
   };
