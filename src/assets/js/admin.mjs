@@ -208,8 +208,16 @@ const loaders = {
     const p = panel('clients');
     if (!p.dataset.ready) {
       p.dataset.ready = '1';
-      p.innerHTML = `<div class="toolbar"><input class="input search" type="search" id="client-q" placeholder="Rechercher : pseudo Discord, nom RP, identifiant" aria-label="Rechercher un citoyen"></div><div id="client-results"></div>`;
+      p.innerHTML = `<div class="toolbar"><input class="input search" type="search" id="client-q" placeholder="Rechercher : pseudo Discord, nom RP, identifiant" aria-label="Rechercher un citoyen">
+        <button class="btn btn-ghost" id="members-sync" title="Crée un compte sur le site pour chaque membre du serveur Discord">Synchroniser le serveur Discord</button></div>
+        <p class="muted" style="margin:-6px 0 14px;font-size:.88rem">Chaque membre du serveur Discord a un compte sur le site, même sans s’être connecté : vous pouvez l’ajouter à une entreprise, lui attribuer un contrat ou un abonnement. La liste se met à jour toute seule.</p>
+        <div id="client-results"></div>`;
       let t; $('#client-q').oninput = () => { clearTimeout(t); t = setTimeout(loadClients, 250); };
+      $('#members-sync').onclick = async e => {
+        e.target.disabled = true;
+        try { const r = await api('/admin/members/sync', { method: 'POST' }); toast(`${r.members} membres : ${r.created} compte${r.created > 1 ? 's' : ''} créé${r.created > 1 ? 's' : ''}, ${r.updated} mis à jour${r.left ? `, ${r.left} parti${r.left > 1 ? 's' : ''} du serveur` : ''}.`); loadClients(); }
+        catch (err) { toast(err.message, 'error'); } finally { e.target.disabled = false; }
+      };
     }
     loadClients();
   },
@@ -537,9 +545,9 @@ async function loadClients() {
   const q = $('#client-q').value.trim();
   const { clients } = await api(`/admin/clients${q ? '?q=' + encodeURIComponent(q) : ''}`);
   box.innerHTML = clients.length ? `<div class="table-wrap"><table class="data stack"><thead><tr><th>Citoyen</th><th>Identifiant Discord</th><th>Avocat référent</th><th>Dossiers</th><th>Dernière connexion</th><th></th></tr></thead><tbody>
-    ${clients.map(c => `<tr><td data-label="Citoyen"><b>${esc(c.rp_name || c.global_name || c.username)}</b><br><span class="muted" style="font-size:.82rem">@${esc(c.username)}</span>${c.disabled ? ' <span class="pill s-refuse">Désactivé</span>' : ''}</td>
+    ${clients.map(c => `<tr><td data-label="Citoyen"><b>${esc(c.rp_name || c.global_name || c.username)}</b><br><span class="muted" style="font-size:.82rem">@${esc(c.username)}</span>${c.disabled ? ' <span class="pill s-refuse">Désactivé</span>' : ''}${c.in_guild ? '' : ' <span class="pill s-recue">A quitté le serveur</span>'}</td>
       <td data-label="Discord" class="muted">${esc(c.discord_id)}</td><td data-label="Référent">${c.referent_name ? esc(c.referent_name) : '<span class="muted">—</span>'}</td>
-      <td data-label="Dossiers">${c.cases_count} (${c.open_cases} en cours)</td><td data-label="Connexion">${fmtDateTime(c.last_login)}</td>
+      <td data-label="Dossiers">${c.cases_count} (${c.open_cases} en cours)</td><td data-label="Connexion">${c.last_login ? fmtDateTime(c.last_login) : '<span class="muted">Jamais (membre Discord)</span>'}</td>
       <td><button class="btn btn-ghost btn-sm" data-client="${c.id}">Fiche</button></td></tr>`).join('')}</tbody></table></div>` : '<div class="empty"><h3>Aucun compte trouvé</h3></div>';
   $$('[data-client]', box).forEach(b => b.onclick = () => clientModal(+b.dataset.client));
 }

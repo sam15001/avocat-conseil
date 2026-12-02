@@ -1125,6 +1125,19 @@ with sync_playwright() as p:
     api(r, f'/admin/companies/{pdm_id}', 'PUT', {'name': co_['name'], 'sector': co_['sector'], 'activity': co_['activity'], 'address': co_['address'], 'rep_ids': co_['rep_ids']})
     r.goto(BASE + '/administration.html#entreprises'); r.reload(); r.wait_for_selector('[data-co-chan]')
     check('Administration › Entreprises : « Salon Discord » lié ou bouton « Créer le salon Discord »', r.locator('[data-panel=entreprises] .pill', has_text='Salon Discord').count() == 1)
+    print('\n[10k] Membres du serveur Discord affiliés au site')
+    check('Synchronisation : réservée à l’administration', api(a1, '/admin/members/sync', 'POST')[0] == 403)
+    st, sy = api(r, '/admin/members/sync', 'POST')
+    tom = [x for x in api(r, '/admin/clients?q=tommy')[1]['clients']]
+    check('Nouveau membre du serveur : compte créé sans connexion, pseudo du serveur = nom RP, bots ignorés', st == 200 and sy['members'] >= 1 and len(tom) == 1 and tom[0]['rp_name'] == 'Tommy Vercetti' and tom[0]['last_login'] is None
+          and not api(r, '/admin/clients?q=600000000000000099')[1]['clients'], (sy, tom))
+    check('Deuxième synchronisation : aucun doublon', api(r, '/admin/members/sync', 'POST')[1]['created'] == 0)
+    check('Le membre peut être ajouté comme représentant d’une entreprise', any(u['id'] == tom[0]['id'] for u in api(r, '/admin/companies')[1]['users']))
+    st, tsub = api(r, f"/admin/users/{tom[0]['id']}/subscription", 'POST', {'period': 'semaine', 'items': ['CDI'], 'method': 'offert'})
+    check('… et recevoir un abonnement avant même sa première connexion', st == 200)
+    r.goto(BASE + '/administration.html#clients'); r.reload(); r.wait_for_selector('#members-sync'); r.fill('#client-q', 'tommy'); r.wait_for_timeout(700)
+    check('Administration › Clients : bouton « Synchroniser » et « Jamais (membre Discord) »', 'Jamais (membre Discord)' in r.inner_text('#client-results'))
+    r.screenshot(path=f'{SHOTS}/40-membres-discord.png')
     a1id = api(a1, '/me')[1]['user']['id']
     api(r, f'/admin/clients/{cid}/referent', 'PUT', {'lawyer_id': a1id, 'transfer': False})
     st, lc = api(a1, '/lawyer/contracts')

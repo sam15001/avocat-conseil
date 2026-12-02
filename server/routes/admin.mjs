@@ -13,6 +13,7 @@ import { listContracts, getContract, contractPdf, CONTRACT_TYPES, contractStatus
 import site from '../../site.config.mjs';
 import { sectorLabel } from '../../shared/sectors.mjs';
 import { draftRights } from '../payments.mjs';
+import { syncMembers } from '../member-sync.mjs';
 
 // ── Dossiers
 route('GET', '/api/admin/cases', async ({ query }) => {
@@ -151,14 +152,26 @@ const clientRow = (u, L) => ({ id: u.id, discord_id: u.discord_id, username: u.u
   disabled: !!u.disabled, created_at: u.created_at, last_login: u.last_login ?? null, site_role: u.site_role || 0, discord_role: u.discord_role || 0,
   role: Math.max(u.discord_role || 0, u.site_role || 0), documents_access: !!u.documents_access, referent_lawyer_id: u.referent_lawyer_id ?? null, referent_name: L.get(u.referent_lawyer_id)?.display_name ?? null });
 
+// Membres du serveur Discord → comptes du site (bouton, tâche quotidienne, et à l'ouverture de l'onglet Clients)
+route('POST', '/api/admin/members/sync', async () => {
+  const r = await syncMembers({ force: true });
+  if (!r.ok) fail(502, r.reason);
+  return json(r);
+}, { auth: 2 });
+route('GET', '/api/cron/members', async ({ req }) => {
+  if (process.env.CRON_SECRET && req.headers.get('authorization') !== `Bearer ${process.env.CRON_SECRET}`) fail(401, 'Non autorisé.');
+  return json(await syncMembers({ force: true }));
+});
+
 route('GET', '/api/admin/clients', async ({ query }) => {
+  await syncMembers().catch(() => null);
   const s = (query.get('q') || '').trim().toLowerCase();
   const [users, lawyers, cases] = await Promise.all([all('users'), all('lawyers'), all('cases')]);
   const L = new Map(lawyers.map(l => [l.user_id, l]));
   const clients = users.filter(u => !String(u.discord_id).startsWith(SYNTHETIC))
     .filter(u => !s || [u.username, u.global_name, u.rp_name].some(v => String(v || '').toLowerCase().includes(s)) || u.discord_id === s)
     .sort((a, b) => String(b.last_login || '').localeCompare(String(a.last_login || ''))).slice(0, 300)
-    .map(u => ({ ...clientRow(u, L), cases_count: cases.filter(c => c.client_id === u.id).length, open_cases: cases.filter(c => c.client_id === u.id && !isClosed(c.status)).length }));
+    .map(u => ({ ...clientRow(u, L), in_guild: u.in_guild !== false, source: u.source || null, cases_count: cases.filter(c => c.client_id === u.id).length, open_cases: cases.filter(c => c.client_id === u.id && !isClosed(c.status)).length }));
   return json({ clients });
 }, { auth: 2 });
 

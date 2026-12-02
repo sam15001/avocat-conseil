@@ -8,6 +8,7 @@ import { CONTRACT_TYPES, contractStatus, contractPdf, createContract, getContrac
 import { listCompanies, getCompany, companiesOf, canDraftOnSite, cleanCompany } from '../companies.mjs';
 import { SECTOR_BY_KEY, requiredClauses, sectorLabel, suggestedClauses } from '../../shared/sectors.mjs';
 import { STANDARD_MAX_CLAUSES } from '../../shared/offers.mjs';
+import { syncMembers } from '../member-sync.mjs';
 import { createCompanyChannel, syncCompanyChannel, contractToCompany } from '../company-channel.mjs';
 import { askCabinet, sendFinal, signButtons, filename } from '../contract-bot.mjs';
 import { dm, dmFile, channelFile } from '../discord.mjs';
@@ -21,6 +22,7 @@ const signLink = c => `${SITE_URL()}/signer-contrat.html?t=${c.sign_token}`;
 
 // ── Registre des entreprises (responsable juridique et direction)
 route('GET', '/api/admin/companies', async () => {
+  await syncMembers().catch(() => null);
   const [companies, users, contracts] = await Promise.all([listCompanies(), all('users'), listContracts()]);
   const U = new Map(users.map(u => [u.id, u]));
   return json({

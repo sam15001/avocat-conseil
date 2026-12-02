@@ -59,6 +59,15 @@ http.createServer(async (req, res) => {
   if (p === '/users/@me/channels' && req.method === 'POST') return send(res, 200, { id: 'dm-' + JSON.parse(body).recipient_id });
   if (/^\/applications\/\d+\/guilds\/\d+\/commands$/.test(p) && req.method === 'PUT') return send(res, 200, JSON.parse(body).map((c, i) => ({ id: String(900 + i), ...c })));
   // Salons du serveur (salons privés des entreprises)
+  const gm = p.match(/^\/guilds\/(\d+)\/members$/);
+  if (gm && req.method === 'GET') {
+    if (process.env.MOCK_NO_MEMBERS_INTENT) return send(res, 403, { message: 'Missing Access' });
+    const after = url.searchParams.get('after') || '0';
+    const all = [...Object.values(USERS).filter(u => u.roles).map(u => ({ user: { id: u.id, username: u.username, global_name: u.global_name }, roles: u.roles, nick: u.nick ?? null, joined_at: '2026-11-01T10:00:00Z' })),
+      { user: { id: '600000000000000001', username: 'tommy.v', global_name: 'Tommy' }, roles: [], nick: 'Tommy Vercetti', joined_at: '2026-12-01T20:00:00Z' },
+      { user: { id: '600000000000000099', username: 'bot', bot: true }, roles: [] }];
+    return send(res, 200, all.filter(m => BigInt(m.user.id) > BigInt(after)).sort((a, b) => (BigInt(a.user.id) < BigInt(b.user.id) ? -1 : 1)));
+  }
   const gc = p.match(/^\/guilds\/(\d+)\/channels$/);
   if (gc && req.method === 'GET') return send(res, 200, guildChannels);
   if (gc && req.method === 'POST') { const ch = { id: String(700000000000000000n + BigInt(guildChannels.length + 1)), ...JSON.parse(body) }; guildChannels.push(ch); return send(res, 201, ch); }
