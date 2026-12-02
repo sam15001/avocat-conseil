@@ -1,6 +1,6 @@
 // Espace client (citoyen)
 import { api, $, $$, esc, toast, tabs, requireRole, avatar, roleName, statusPill, domainName, fmtDate, fmtDay, withLoading, confirmModal, dropzone, uploadFiles, dashShell, discordBadge, kpiCard, firstName, fmtShort, ICONS , loadServices, groupServices } from './app.mjs';
-import { DOMAINS, DOMAIN_BY_SLUG, OTHER_SERVICE, fmtPrice } from './domains.mjs';
+import { DOMAINS, DOMAIN_BY_SLUG, OTHER_SERVICE, fmtPrice, categoryPill } from './domains.mjs';
 import { contractsPanel } from './contrats.mjs';
 
 const app = $('#app');
@@ -38,7 +38,7 @@ function render() {
 const panel = n => $(`[data-panel="${n}"]`);
 const caseRow = c => `<tr class="clickable" data-href="/dossier.html?n=${encodeURIComponent(c.number)}">
   <td data-label="Dossier"><a class="num" href="/dossier.html?n=${encodeURIComponent(c.number)}">${esc(c.number)}</a></td>
-  <td data-label="Objet">${esc(c.title)}${c.client_kind === 'entreprise' ? `<br><span class="muted" style="font-size:.82rem">${esc(c.company)}</span>` : ''}</td>
+  <td data-label="Objet">${esc(c.title)} ${categoryPill(c.category)}${c.client_kind === 'entreprise' ? `<br><span class="muted" style="font-size:.82rem">${esc(c.company)}</span>` : ''}</td>
   <td data-label="Domaine">${esc(domainName(c.domain))}</td>
   <td data-label="Avocat">${esc(c.lawyer_name || '—')}</td>
   <td data-label="Statut">${statusPill(c.status)}</td>

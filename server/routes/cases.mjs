@@ -4,7 +4,7 @@ import { all, get, insert, update, now, children, addChild, addEvent, nextId, pu
 import { notify, dm, embeds } from '../discord.mjs';
 import { getCase, canManageCase, changeStatus, assignCase, displayName, isClosed, convoke } from '../services.mjs';
 import { caseButtons } from '../interactions.mjs';
-import { DOMAIN_BY_SLUG } from '../../shared/domains.mjs';
+import { DOMAIN_BY_SLUG, categoryOf, CATEGORY_BY_KEY } from '../../shared/domains.mjs';
 import { validateService } from './services.mjs';
 import { contractsOfCase, contractSummary, getContract, contractPdf, attachToCase, detachFromCase } from '../contracts.mjs';
 
@@ -23,7 +23,7 @@ route('GET', '/api/cases', async ({ user }) => {
   const lawyers = new Map((await all('lawyers')).map(l => [l.user_id, l]));
   const cases = (await all('cases')).filter(c => c.client_id === user.id)
     .sort((a, b) => String(b.updated_at).localeCompare(String(a.updated_at)))
-    .map(c => ({ number: c.number, client_kind: c.client_kind || 'particulier', company: c.company || null, domain: c.domain, service: c.service, title: c.title, status: c.status, created_at: c.created_at, updated_at: c.updated_at,
+    .map(c => ({ number: c.number, category: categoryOf(c), client_kind: c.client_kind || 'particulier', company: c.company || null, domain: c.domain, service: c.service, title: c.title, status: c.status, created_at: c.created_at, updated_at: c.updated_at,
                  lawyer_name: lawyers.get(c.lawyer_id)?.display_name ?? null }));
   return json({ cases });
 }, { auth: 'user' });
@@ -75,7 +75,7 @@ route('GET', '/api/cases/:number', async ({ params, user }) => {
   const contracts = (await contractsOfCase(c.id)).map(contractSummary);
   const notes = staff ? (await children('notes', c.id)).reverse().map(n => ({ id: n.id, body: n.body, created_at: n.created_at, author: who(n.author_id) })) : undefined;
   const out = {
-    number: c.number, domain: c.domain, service: c.service, title: c.title, description: c.description, status: c.status,
+    number: c.number, category: categoryOf(c), domain: c.domain, service: c.service, title: c.title, description: c.description, status: c.status,
     lawyer_id: c.lawyer_id, lawyer_name: c.lawyer_name, lawyer_accepted: c.lawyer_accepted,
     created_at: c.created_at, updated_at: c.updated_at, closed_at: c.closed_at,
     client_name: c.client_name, client_display: c.client_display, client_account_name: c.client_account_name, client_kind: c.client_kind || 'particulier', company: c.company || null, is_owner: c.client_id === user.id, can_manage: staff

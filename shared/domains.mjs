@@ -88,6 +88,16 @@ export const DOMAINS = [
 
 export const DOMAIN_BY_SLUG = Object.fromEntries(DOMAINS.map(d => [d.slug, d]));
 
+// Catégories de dossier : une affaire se clôture une fois réglée ; un contrat de suivi (entreprise cliente) reste ouvert
+export const CASE_CATEGORIES = [
+  { key: 'affaire', label: 'Affaire', hint: 'Procédure ponctuelle : clôturée une fois réglée' },
+  { key: 'contrat', label: 'Contrat de suivi', hint: 'Accompagnement continu d’une entreprise (contrats, documents) : reste ouvert' },
+  { key: 'consultation', label: 'Consultation', hint: 'Conseil ponctuel, sans procédure' }
+];
+export const CATEGORY_BY_KEY = Object.fromEntries(CASE_CATEGORIES.map(c => [c.key, c]));
+export const categoryOf = c => (CATEGORY_BY_KEY[c?.category] ? c.category : c?.docs_company_id ? 'contrat' : 'affaire');
+export const categoryPill = key => `<span class="pill cat-${key}" title="${CATEGORY_BY_KEY[key]?.hint || ''}">${CATEGORY_BY_KEY[key]?.label || 'Affaire'}</span>`;
+
 export const STATUSES = [
   { key: 'recue',        label: 'Demande reçue',          step: 1 },
   { key: 'attente',      label: 'En attente de traitement', step: 1 },

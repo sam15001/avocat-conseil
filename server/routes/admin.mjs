@@ -6,7 +6,7 @@ import { notify, discordFetch, postMessage, welcomeMessage } from '../discord.mj
 import { SETTING_KEYS, getSettings, invalidateSettings } from '../config.mjs';
 import crypto from 'node:crypto';
 import { cleanSpecialties, saveAvailability, getAvailability, cleanIdentity, cleanPhotoUpload, savePhoto, photoUrl } from './lawyer.mjs';
-import { DOMAIN_BY_SLUG, STATUS_BY_KEY, SITE_PHOTOS } from '../../shared/domains.mjs';
+import { DOMAIN_BY_SLUG, STATUS_BY_KEY, SITE_PHOTOS, categoryOf, CATEGORY_BY_KEY } from '../../shared/domains.mjs';
 import { newsImage } from './public.mjs';
 import { clientKind } from './cases.mjs';
 import { listContracts, getContract, contractPdf, CONTRACT_TYPES, contractStatus, contractSummary } from '../contracts.mjs';
@@ -22,12 +22,13 @@ route('GET', '/api/admin/cases', async ({ query }) => {
   const U = new Map(users.map(u => [u.id, u])), L = new Map(lawyers.map(l => [l.user_id, l]));
   const archived = query.get('archived') === '1';
   const q = (query.get('q') || '').trim().toLowerCase();
-  const lawyerF = query.get('lawyer'), domainF = query.get('domain'), statusF = query.get('status');
+  const lawyerF = query.get('lawyer'), domainF = query.get('domain'), statusF = query.get('status'), catF = query.get('category');
   const lawyerId = lawyerF && lawyerF !== 'none' ? int(lawyerF, 'avocat') : null;
   const out = cases.filter(c => {
     const u = U.get(c.client_id) || {};
     if (!!c.archived !== archived) return false;
     if (domainF && c.domain !== domainF) return false;
+    if (catF && categoryOf(c) !== catF) return false;
     if (statusF && c.status !== statusF) return false;
     if (lawyerF === 'none' && c.lawyer_id) return false;
     if (lawyerId !== null && c.lawyer_id !== lawyerId) return false;
@@ -35,7 +36,7 @@ route('GET', '/api/admin/cases', async ({ query }) => {
     return true;
   }).sort((a, b) => String(b.updated_at).localeCompare(String(a.updated_at))).slice(0, 300).map(c => {
     const u = U.get(c.client_id);
-    return { number: c.number, domain: c.domain, title: c.title, status: c.status, archived: !!c.archived, lawyer_id: c.lawyer_id, lawyer_accepted: c.lawyer_accepted,
+    return { number: c.number, category: categoryOf(c), domain: c.domain, title: c.title, status: c.status, archived: !!c.archived, lawyer_id: c.lawyer_id, lawyer_accepted: c.lawyer_accepted,
       created_at: c.created_at, updated_at: c.updated_at, lawyer_name: L.get(c.lawyer_id)?.display_name ?? null, client_name: c.client_display || (c.docs_company_id ? '' : displayName(u)),
       client_discord_id: u?.discord_id ?? null, client_referent_id: u?.referent_lawyer_id ?? null };
   });
@@ -50,7 +51,7 @@ route('PATCH', '/api/admin/cases/:number', async ({ req, params }) => {
   if (!DOMAIN_BY_SLUG[domain]) fail(400, 'Domaine inconnu.');
   const c = await caseByNumber(params.number);
   if (!c) fail(404, 'Dossier introuvable.');
-  await update('cases', c.id, { title: str(b.title, 'Objet', { max: 140 }), domain, description: str(b.description, 'Description', { max: 6000 }), ...(b.client_kind ? clientKind(b) : {}), ...(b.client_display !== undefined ? { client_display: str(b.client_display, 'Nom du client', { optional: true, max: 80 }) || null } : {}), updated_at: now() });
+  await update('cases', c.id, { title: str(b.title, 'Objet', { max: 140 }), domain, description: str(b.description, 'Description', { max: 6000 }), ...(b.client_kind ? clientKind(b) : {}), ...(CATEGORY_BY_KEY[b.category] ? { category: b.category } : {}), ...(b.client_display !== undefined ? { client_display: str(b.client_display, 'Nom du client', { optional: true, max: 80 }) || null } : {}), updated_at: now() });
   return json({ ok: true });
 }, { auth: 2 });
 

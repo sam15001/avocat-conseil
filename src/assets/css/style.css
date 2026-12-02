@@ -1112,3 +1112,9 @@ details > .recap-list { margin-top: 8px; }
 .hero-search { position: relative; z-index: 25; }
 .hero:has(.quick-box:not([hidden])), .hero-inner:has(.quick-box:not([hidden])) { position: relative; z-index: 30; }
 .page-head:has(.quick-box:not([hidden])) { position: relative; z-index: 30; }
+
+/* Catégories de dossier */
+.pill.cat-affaire { color: var(--paper-dim); border-color: var(--line); }
+.pill.cat-contrat { color: var(--bronze); border-color: var(--bronze); }
+.pill.cat-consultation { color: #7FA0C4; border-color: #7FA0C4; }
+td[data-label="Objet"] .pill[class*="cat-"] { margin-top: 5px; font-size: .72rem; padding: 2px 8px; }

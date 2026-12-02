@@ -2,7 +2,7 @@ import { route } from '../router.mjs';
 import { json, readJson, str, int, fail } from '../http.mjs';
 import { all, get, insert, update, now, availabilityOf, setAvailability, putBlob, delBlob } from '../store.mjs';
 import { isClosed } from '../services.mjs';
-import { DOMAIN_BY_SLUG } from '../../shared/domains.mjs';
+import { DOMAIN_BY_SLUG, categoryOf, CATEGORY_BY_KEY } from '../../shared/domains.mjs';
 
 // Crée la fiche avocat au premier accès d'un membre ayant le rôle Avocat sur Discord
 export async function ensureLawyer(user) {
@@ -112,7 +112,7 @@ route('GET', '/api/lawyer/cases', async ({ user, query }) => {
   const cases = (await all('cases'))
     .filter(c => c.lawyer_id === user.id && isClosed(c.status) === history)
     .sort((a, b) => (b.lawyer_accepted === null) - (a.lawyer_accepted === null) || String(b.updated_at).localeCompare(String(a.updated_at)))
-    .map(c => { const u = users.get(c.client_id); return { number: c.number, domain: c.domain, title: c.title, status: c.status, lawyer_accepted: c.lawyer_accepted,
+    .map(c => { const u = users.get(c.client_id); return { number: c.number, category: categoryOf(c), domain: c.domain, title: c.title, status: c.status, lawyer_accepted: c.lawyer_accepted,
       created_at: c.created_at, updated_at: c.updated_at, client_name: c.client_display || (c.docs_company_id ? '' : (u ? (u.rp_name || u.global_name || u.username) : '—')) }; });
   return json({ cases });
 }, { auth: 1 });

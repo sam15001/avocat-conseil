@@ -1,6 +1,6 @@
 // Page dossier : vue citoyen et vue équipe (avocat, responsable, direction)
 import { api, $, $$, esc, toast, requireRole, statusPill, domainName, fmtDate, fmtDateTime, fmtDay, fmtSize, withLoading, modal, confirmModal, dropzone, uploadFiles, ICON_DOC, ymd } from './app.mjs';
-import { STATUSES, STATUS_BY_KEY, DOMAINS } from './domains.mjs';
+import { STATUSES, STATUS_BY_KEY, DOMAINS, CASE_CATEGORIES, CATEGORY_BY_KEY, categoryPill } from './domains.mjs';
 
 const app = $('#app');
 const number = new URLSearchParams(location.search).get('n');
@@ -55,7 +55,7 @@ function render({ case: c, events, documents, appointments, contracts = [] }) {
     <div>
       <nav class="breadcrumb" style="margin-bottom:14px"><a href="${staff && !c.is_owner ? (me.role >= 2 ? '/administration.html#dossiers' : '/espace-avocat.html') : '/espace-client.html#dossiers'}">${staff && !c.is_owner ? 'Dossiers du cabinet' : 'Mes dossiers'}</a><span>/</span><span>${esc(c.number)}</span></nav>
       <h1 style="max-width:24ch">${esc(c.title)}</h1>
-      <div class="sub" style="display:flex;gap:12px;align-items:center;flex-wrap:wrap;margin-top:12px"><span class="num" style="color:var(--bronze-hi);font-weight:500">${esc(c.number)}</span>${statusPill(c.status)}${c.archived ? '<span class="pill neutral">Archivé</span>' : ''}</div>
+      <div class="sub" style="display:flex;gap:12px;align-items:center;flex-wrap:wrap;margin-top:12px"><span class="num" style="color:var(--bronze-hi);font-weight:500">${esc(c.number)}</span>${categoryPill(c.category)}${statusPill(c.status)}${c.archived ? '<span class="pill neutral">Archivé</span>' : ''}</div>
     </div>
   </div></header>
   <div class="wrap" style="padding:32px var(--gutter) 80px">
@@ -163,7 +163,8 @@ function bind(c) {
     e.preventDefault();
     const d = Object.fromEntries(new FormData(e.target));
     if (d.status === c.status) return toast('Choisissez un statut différent du statut actuel.', 'error');
-    if (['cloture', 'refuse'].includes(d.status) && !await confirmModal(`${STATUS_BY_KEY[d.status].label} ?`, 'Le client sera notifié de ce changement.', { confirm: 'Confirmer' })) return;
+    if (d.status === 'cloture' && c.category === 'contrat' && !await confirmModal('Clôturer un contrat de suivi ?', `Ce dossier suit ${c.company || 'une entreprise'} en continu (contrats, documents) : il reste normalement ouvert tant que l’entreprise est cliente. Ses prochains contrats ouvriront un nouveau dossier.`, { confirm: 'Clôturer quand même', danger: true })) return;
+    else if (['cloture', 'refuse'].includes(d.status) && c.category !== 'contrat' && !await confirmModal(`${STATUS_BY_KEY[d.status].label} ?`, 'Le client sera notifié de ce changement.', { confirm: 'Confirmer' })) return;
     await withLoading($('button', e.target), async () => {
       try { await api(`/cases/${c.number}/status`, { method: 'POST', body: d }); toast(`Statut mis à jour : ${STATUS_BY_KEY[d.status].label}.`); reload(); }
       catch (err) { toast(err.message, 'error'); }
@@ -200,6 +201,7 @@ function bind(c) {
   $('#edit')?.addEventListener('click', async () => {
     const r = await modal({ title: 'Modifier le dossier', confirm: 'Enregistrer',
       body: `<div class="form" style="gap:16px"><div class="field"><label for="e-t">Objet</label><input class="input" id="e-t" name="title" value="${esc(c.title)}" maxlength="140" required></div>
+        <div class="field"><label for="e-cat">Catégorie</label><select class="input" id="e-cat" name="category">${CASE_CATEGORIES.map(k => `<option value="${k.key}" ${k.key === c.category ? 'selected' : ''}>${esc(k.label)} — ${esc(k.hint)}</option>`).join('')}</select></div>
         <div class="field"><label for="e-k">Client</label><select class="input" id="e-k" name="client_kind"><option value="particulier" ${c.client_kind !== 'entreprise' ? 'selected' : ''}>Particulier${c.client_name ? ` (${esc(c.client_name)})` : ''}</option><option value="entreprise" ${c.client_kind === 'entreprise' ? 'selected' : ''}>Entreprise${c.client_name ? ` représentée par ${esc(c.client_name)}` : ''}</option></select></div>
         <div class="field"><label for="e-n">Nom du client affiché</label><input class="input" id="e-n" name="client_display" value="${esc(c.client_display || '')}" maxlength="80"></div>
         <div class="field"><label for="e-c">Nom de l'entreprise</label><input class="input" id="e-c" name="company" value="${esc(c.company || '')}" maxlength="120" placeholder="Seulement pour une entreprise"></div>

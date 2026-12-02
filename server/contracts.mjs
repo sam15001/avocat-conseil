@@ -312,7 +312,7 @@ export async function ensureDocsCase(contract) {
   const lawyerId = client?.referent_lawyer_id || ((author?.role ?? 0) >= 1 ? author.id : null);
   const seq = await nextId('case_number'), t = now();
   const k = await insert('cases', { number: `AC-${t.slice(0, 4)}-${String(seq).padStart(4, '0')}`, client_id: clientId, client_kind: 'entreprise', company: co.name,
-    domain: 'affaires', service: null, title: `Service documentaire — ${co.name}`, docs_company_id: co.id,
+    domain: 'affaires', category: 'contrat', service: null, title: `Service documentaire — ${co.name}`, docs_company_id: co.id,
     description: `Dossier ouvert automatiquement : contrats de travail et documents de ${co.name} rédigés avec le cabinet (${sectorLabel(co.sector, co.activity)}).`,
     status: lawyerId ? 'en_cours' : 'recue', lawyer_id: lawyerId || null, lawyer_accepted: lawyerId ? true : null, updated_at: t });
   await addEvent(k.id, { type: 'created', to_status: k.status, message: `Dossier « Service documentaire » ouvert pour ${co.name}` });

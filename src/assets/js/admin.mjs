@@ -1,7 +1,7 @@
 // Administration du cabinet (responsable juridique et direction)
 import { api, $, $$, esc, toast, resizeImage, tabs, requireRole, roleName, statusPill, domainName, fmtDate, fmtDateTime, fmtDay, fmtShort, withLoading, modal, confirmModal, dashShell, discordBadge, kpiCard, initials, ICONS, sendToEmployee } from './app.mjs';
 import { lawyerFields, bindPhoto, readLawyerForm } from './lawyer-form.mjs';
-import { DOMAINS, STATUSES, WEEKDAYS, ROLES, PRICE_UNITS, fmtPrice, SITE_PHOTOS } from './domains.mjs';
+import { DOMAINS, STATUSES, WEEKDAYS, ROLES, PRICE_UNITS, fmtPrice, SITE_PHOTOS, CASE_CATEGORIES, categoryPill } from './domains.mjs';
 import { SECTORS, SECTOR_BY_KEY } from './sectors.mjs';
 
 const app = $('#app');
@@ -134,6 +134,7 @@ const loaders = {
       p.dataset.ready = '1';
       p.innerHTML = `<div class="toolbar">
         <input class="input search" type="search" name="q" placeholder="Rechercher : numéro, objet, client, identifiant Discord" aria-label="Rechercher un dossier">
+        <select class="input" name="category" aria-label="Catégorie"><option value="">Toutes les catégories</option>${CASE_CATEGORIES.map(c => `<option value="${c.key}">${esc(c.label)}</option>`).join('')}</select>
         <select class="input" name="domain" aria-label="Domaine"><option value="">Tous les domaines</option>${DOMAINS.map(d => `<option value="${d.slug}">${esc(d.name)}</option>`).join('')}</select>
         <select class="input" name="status" aria-label="Statut"><option value="">Tous les statuts</option>${STATUSES.map(s => `<option value="${s.key}">${esc(s.label)}</option>`).join('')}</select>
         <select class="input" name="lawyer" aria-label="Avocat"><option value="">Tous les avocats</option><option value="none">Non attribués</option>${lawyers.map(l => `<option value="${l.user_id}">${esc(l.display_name)}</option>`).join('')}</select>
@@ -514,7 +515,7 @@ async function serviceModal(svc, domain = '') {
   if (r) { toast(svc ? 'Prestation enregistrée.' : 'Prestation ajoutée au catalogue.'); loaders.prestations(); }
 }
 
-const filters = { q: '', domain: '', status: '', lawyer: '', archived: '' };
+const filters = { q: '', category: '', domain: '', status: '', lawyer: '', archived: '' };
 async function loadCases() {
   const box = $('#case-results');
   box.innerHTML = '<span class="loader">Recherche</span>';
@@ -525,7 +526,7 @@ async function loadCases() {
     box.innerHTML = cases.length ? `<p class="muted" style="font-size:.88rem">${cases.length} dossier${cases.length > 1 ? 's' : ''}</p><div class="table-wrap"><table class="data stack"><thead><tr><th>Dossier</th><th>Client</th><th>Objet</th><th>Domaine</th><th>Statut</th><th>Avocat</th><th>Mise à jour</th></tr></thead><tbody>
       ${cases.map(c => `<tr class="clickable" data-href="/dossier.html?n=${encodeURIComponent(c.number)}">
         <td data-label="Dossier"><a class="num" href="/dossier.html?n=${encodeURIComponent(c.number)}">${esc(c.number)}</a></td>
-        <td data-label="Client">${c.client_name ? esc(c.client_name) : '<span class="muted">—</span>'}</td><td data-label="Objet">${esc(c.title)}</td><td data-label="Domaine">${esc(domainName(c.domain))}</td>
+        <td data-label="Client">${c.client_name ? esc(c.client_name) : '<span class="muted">—</span>'}</td><td data-label="Objet">${esc(c.title)}<br>${categoryPill(c.category)}</td><td data-label="Domaine">${esc(domainName(c.domain))}</td>
         <td data-label="Statut">${statusPill(c.status)}</td>
         <td data-label="Avocat"><select class="input" style="padding:7px 34px 7px 10px;font-size:.88rem;min-width:150px" data-assign="${esc(c.number)}" aria-label="Attribuer ${esc(c.number)}" ${['cloture', 'refuse'].includes(c.status) ? 'disabled' : ''}>
           <option value="">Non attribué</option>${lawyers.filter(l => l.active || l.user_id === c.lawyer_id).map(l => `<option value="${l.user_id}" ${l.user_id === c.lawyer_id ? 'selected' : ''} ${c.client_referent_id && l.user_id !== c.client_referent_id ? 'disabled' : ''}>${esc(l.display_name)}${l.user_id === c.client_referent_id ? ' (référent)' : ''}</option>`).join('')}</select>

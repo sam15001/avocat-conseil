@@ -1,7 +1,7 @@
 // Espace avocat
 import { api, $, $$, esc, toast, tabs, requireRole, statusPill, domainName, fmtDate, fmtDateTime, fmtDay, withLoading, confirmModal, modal, dashShell, discordBadge, kpiCard, sendToEmployee } from './app.mjs';
 import { lawyerFields, bindPhoto, readLawyerForm } from './lawyer-form.mjs';
-import { WEEKDAYS } from './domains.mjs';
+import { WEEKDAYS, categoryPill } from './domains.mjs';
 
 const app = $('#app');
 const me = await requireRole(1, app);
@@ -46,7 +46,7 @@ const panel = n => $(`[data-panel="${n}"]`);
 const table = list => `<div class="table-wrap"><table class="data stack"><thead><tr><th>Dossier</th><th>Client</th><th>Objet</th><th>Domaine</th><th>Statut</th><th>Mise à jour</th></tr></thead><tbody>
   ${list.map(c => `<tr class="clickable" data-href="/dossier.html?n=${encodeURIComponent(c.number)}">
     <td data-label="Dossier"><a class="num" href="/dossier.html?n=${encodeURIComponent(c.number)}">${esc(c.number)}</a></td>
-    <td data-label="Client">${c.client_name ? esc(c.client_name) : '<span class="muted">—</span>'}</td><td data-label="Objet">${esc(c.title)}</td><td data-label="Domaine">${esc(domainName(c.domain))}</td>
+    <td data-label="Client">${c.client_name ? esc(c.client_name) : '<span class="muted">—</span>'}</td><td data-label="Objet">${esc(c.title)}<br>${categoryPill(c.category)}</td><td data-label="Domaine">${esc(domainName(c.domain))}</td>
     <td data-label="Statut">${statusPill(c.status)}${c.lawyer_accepted === null ? ' <span class="pill s-attente_docs">À accepter</span>' : ''}</td><td data-label="Mise à jour">${fmtDate(c.updated_at)}</td></tr>`).join('')}</tbody></table></div>`;
 document.addEventListener('click', e => { const tr = e.target.closest('tr[data-href]'); if (tr && !e.target.closest('a,button')) location.href = tr.dataset.href; });
 
@@ -139,16 +139,19 @@ const loaders = {
     const [{ cases }, { profile }] = await Promise.all([api('/lawyer/cases'), api('/lawyer/profile')]);
     const pending = cases.filter(c => c.lawyer_accepted === null);
     const active = cases.filter(c => c.lawyer_accepted !== null);
+    const suivis = active.filter(c => c.category === 'contrat'), affaires = active.filter(c => c.category !== 'contrat');
     p.innerHTML = `
       <div class="kpi-cards">
         ${kpiCard('inbox', pending.length, 'À accepter', true)}
-        ${kpiCard('folder', active.length, 'Dossiers suivis')}
+        ${kpiCard('folder', affaires.length, 'Affaires en cours')}
+        ${kpiCard('briefcase', suivis.length, 'Contrats de suivi')}
         ${kpiCard('clock', active.filter(c => c.status === 'attente_docs').length, 'En attente de documents')}
         ${kpiCard('check', profile.closed, 'Dossiers clôturés')}
       </div>
       ${pending.length ? `<h2 style="font-size:1.6rem">Nouvelles attributions</h2><p class="muted">Ouvrez le dossier pour accepter ou refuser la prise en charge.</p>${table(pending)}<div style="height:40px"></div>` : ''}
-      <h2 style="font-size:1.6rem">Dossiers en cours</h2>
-      ${active.length ? table(active) : '<div class="empty"><h3>Aucun dossier en cours</h3><p>Les dossiers qui vous sont attribués apparaissent ici.</p></div>'}`;
+      <h2 style="font-size:1.6rem">Affaires en cours</h2>
+      ${affaires.length ? table(affaires) : '<div class="empty"><h3>Aucune affaire en cours</h3><p>Les dossiers qui vous sont attribués apparaissent ici.</p></div>'}
+      ${suivis.length ? `<h2 style="font-size:1.6rem;margin-top:40px">Contrats de suivi</h2><p class="muted" style="margin-top:-6px">Entreprises clientes accompagnées en continu (contrats, documents) : ces dossiers restent ouverts.</p>${table(suivis)}` : ''}`;
   },
 
   async calendrier() {
