@@ -13,7 +13,14 @@ export async function conventionModal(companyId = null) {
       <div class="field"><label for="cv-rt">Sa fonction</label><input class="input" id="cv-rt" name="party_title" maxlength="60" value="Gérant"></div>
       <div class="field"><label for="cv-dc">Son identifiant Discord (facultatif)</label><input class="input" id="cv-dc" name="party_discord" inputmode="numeric" maxlength="22" placeholder="Pour lui envoyer en message privé"></div>
     </div>
-    <div class="field"><span class="label">Prestations du catalogue <span class="muted" style="font-weight:400">(cochez, le tarif est modifiable)</span></span>
+    <div class="field"><span class="label">Type de convention</span><div class="chips">
+      <label class="chip"><input type="radio" name="mission" value="liste" checked><span>Prestations listées</span></label>
+      <label class="chip"><input type="radio" name="mission" value="generale"><span>Mission générale de représentation</span></label></div>
+      <p class="hint" id="cv-mhint" style="margin:6px 0 0">Le cabinet assure les prestations cochées ci-dessous, à leur tarif ou au forfait.</p></div>
+    <div class="field" id="cv-excl-f" hidden><label for="cv-ex">Exclusions, facturées en plus sur devis (une par ligne)</label><textarea class="input" id="cv-ex" name="exclusions" maxlength="1500" style="min-height:104px">Procédures pénales (défense en garde à vue, audiences pénales)
+Litiges dont l’enjeu dépasse 1.000.000 $
+Affaires nécessitant plusieurs audiences devant le juge</textarea></div>
+    <div class="field"><span class="label" id="cv-pl">Prestations du catalogue <span class="muted" style="font-weight:400">(cochez, le tarif est modifiable)</span></span>
       <div class="conv-list">${groups.map(g => `<div class="conv-group"><b>${esc(g)}</b>${F.services.filter(s => s.group === g).map(s => `<label class="conv-line">
         <input type="checkbox" data-sv="${s.id}"> <span>${esc(s.name)}</span>
         <input class="input" data-price="${s.id}" data-money inputmode="numeric" value="${s.price != null ? fmtDots(s.price) : ''}" placeholder="Tarif" aria-label="Tarif de ${esc(s.name)}"><span class="muted">${esc(s.unit || '')}</span></label>`).join('')}</div>`).join('') || '<p class="muted">Le catalogue est vide.</p>'}</div></div>
@@ -36,7 +43,7 @@ export async function conventionModal(companyId = null) {
   let form;
   const read = () => {
     const d = Object.fromEntries(new FormData(form));
-    return { company_id: d.company_id, party: { name: d.party_name, title: d.party_title, discord_id: d.party_discord },
+    return { mission: d.mission, exclusions: d.exclusions, company_id: d.company_id, party: { name: d.party_name, title: d.party_title, discord_id: d.party_discord },
       prestations: $$('[data-sv]:checked', form).map(c => ({ id: +c.dataset.sv, price: $(`[data-price="${c.dataset.sv}"]`, form).value })),
       autres: d.autres, forfait: d.forfait, paiement: d.paiement, debut: d.debut, semaines: d.semaines, renouvellement: d.renouvellement, referent_id: d.referent_id,
       cabinet_name: d.cabinet_name, cabinet_title: d.cabinet_title, particulieres: d.particulieres };
@@ -51,6 +58,14 @@ export async function conventionModal(companyId = null) {
         if (c?.reps?.length) { $('#cv-rep', form).value = c.reps[0].name; $('#cv-dc', form).value = c.reps[0].discord_id || ''; }
       };
       co.onchange = pickCo; pickCo();
+      const mode = () => {
+        const g = form.mission.value === 'generale';
+        $('#cv-excl-f', form).hidden = !g;
+        $('#cv-mhint', form).textContent = g ? 'Le cabinet est l’avocat attitré de l’entreprise pour toutes ses affaires courantes, sans liste. Les exclusions ci-dessous sont facturées en plus. Cochez des prestations seulement pour les citer en exemple.'
+          : 'Le cabinet assure les prestations cochées ci-dessous, à leur tarif ou au forfait.';
+        $('#cv-pl', form).innerHTML = g ? 'Prestations à citer en exemple <span class="muted" style="font-weight:400">(facultatif)</span>' : 'Prestations du catalogue <span class="muted" style="font-weight:400">(cochez, le tarif est modifiable)</span>';
+      };
+      $$('input[name=mission]', form).forEach(r => r.onchange = mode);
       $('#cv-rep', form).onchange = e => { const r = F.companies.find(x => x.id === +co.value)?.reps.find(x => x.name === e.target.value); if (r) $('#cv-dc', form).value = r.discord_id || ''; };
       const total = () => {
         const sel = $$('[data-sv]:checked', form), n = sel.length, w = Number(form.semaines.value) || 1;

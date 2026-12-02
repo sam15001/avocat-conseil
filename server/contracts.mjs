@@ -22,7 +22,7 @@ export const CONTRACT_TYPES = {
 };
 // Documents des autres modules (RH, rupture, commercial, sociétés) : même table, champ « doc »
 export const docOf = c => (c?.doc && DOC_BY_KEY[c.doc]) || null;
-export const titleOf = c => docOf(c)?.title || CONTRACT_TYPES[c.type] || c.type;
+export const titleOf = c => docOf(c)?.titleOf?.(c.fields) || docOf(c)?.title || CONTRACT_TYPES[c.type] || c.type;
 export const partyName = c => c.doc ? (c.party?.name || '') : `${c.employee?.first_name || ''} ${c.employee?.last_name || ''}`.trim();
 // Le document attend-il la signature d'une autre partie (salarié, cocontractant) ?
 export const needsCounter = c => c.doc ? !!docOf(c)?.party?.countersign : true;
@@ -302,7 +302,7 @@ export async function refuseContract(c, who) {
 // ── Rattachement à un dossier du cabinet (client particulier, ou entreprise représentée par un citoyen)
 const norm = s => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
 const CLOSED = ['cloture', 'refuse'];
-export const contractSummary = c => ({ id: c.id, ref: c.ref, type: c.doc ? docOf(c)?.title || c.doc : c.type, type_label: titleOf(c), doc: c.doc || null, family: docOf(c)?.family || 'travail', tier: c.tier || 'standard',
+export const contractSummary = c => ({ id: c.id, ref: c.ref, type: c.doc ? titleOf(c) || c.doc : c.type, type_label: titleOf(c), doc: c.doc || null, family: docOf(c)?.family || 'travail', tier: c.tier || 'standard',
   counter: needsCounter(c), ack: !!docOf(c)?.party?.ack, party_label: c.doc ? docOf(c)?.party?.who || null : 'Le salarié', company: c.company, company_id: c.company_id ?? null, sector: c.sector || null, sector_label: c.sector ? sectorLabel(c.sector, c.activity) : null, source: c.source || 'discord', position: c.doc ? (c.fields?.poste || c.fields?.nouveau || '') : c.position,
   employee_name: partyName(c), status: c.status, status_label: contractStatus[c.status],
   signatures: Object.fromEntries(Object.entries(c.signatures || {}).map(([k, v]) => [k, { name: v.name, at: v.at }])), created_at: c.created_at });

@@ -1218,10 +1218,18 @@ with sync_playwright() as p:
     check('Signature : il faut recopier le nom du représentant', api(c, f'/contracts/sign/{tok_}', 'POST', {'action': 'sign', 'name': 'Michael'})[0] == 400)
     st, sg = api(c, f'/contracts/sign/{tok_}', 'POST', {'action': 'sign', 'name': 'Tony Castellano'})
     check('L’entreprise signe : la convention est définitive, sans validation supplémentaire', st == 200 and sg['status'] == 'valide', sg)
+    st, cg = api(d, '/conventions', 'POST', {**body_, 'mission': 'generale', 'prestations': [], 'autres': '', 'exclusions': 'Procédures pénales\nLitiges de plus de 1.000.000 $'})
+    tcg = flat(pdf_text(d, f"/contracts/{cg['contract']['id']}/pdf")) if st == 201 else ''
+    check('Mission générale de représentation : sans liste, avec exclusions facturées en plus', st == 201 and 'Convention d’assistance et de représentation' in tcg and 'mission générale de conseil, d’assistance et de représentation' in tcg
+          and 'Procédures pénales' in tcg and 'facturées en plus' in tcg and cg['contract']['type'] == 'Convention d’assistance et de représentation', (st, tcg[:700]))
+    check('Prestations listées : au moins une obligatoire', api(d, '/conventions', 'POST', {**body_, 'prestations': [], 'autres': ''})[0] == 400)
     d.goto(BASE + '/administration.html#contrats'); d.reload(); d.wait_for_selector('#new-conv'); d.click('#new-conv'); d.wait_for_selector('.conv-list')
     d.locator('[data-sv]').nth(0).check(); d.locator('[data-sv]').nth(2).check(); d.fill('#cv-fo', '500000'); d.wait_for_timeout(200)
     check('Formulaire : forfait saisi avec des points et total sur la durée', d.input_value('#cv-fo') == '500.000' and '1.500.000 $' in d.inner_text('#cv-total'), d.inner_text('#cv-total'))
     d.locator('dialog.modal').screenshot(path=f'{SHOTS}/48-convention.png')
+    d.check('input[name=mission][value=generale]'); d.wait_for_timeout(150)
+    check('Formulaire : mission générale → champ Exclusions affiché', d.is_visible('#cv-ex'))
+    d.locator('#cv-ex').scroll_into_view_if_needed(); d.locator('dialog.modal').screenshot(path=f'{SHOTS}/49-convention-generale.png')
     d.click('dialog.modal [data-cancel]')
     st, kt = api(c, '/contracts', 'POST', {**base, 'employee': {**base['employee'], 'first_name': 'Tony', 'last_name': 'Castellano', 'discord_id': CIT}})
     check('Même joueur, deux personnages : salarié avec le même compte Discord que l’employeur accepté', st == 201, (st, kt))

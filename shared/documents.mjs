@@ -272,7 +272,7 @@ export const DOCS = [
 const CLIENT = { kind: 'client', label: 'POUR L’ENTREPRISE CLIENTE', who: 'L’entreprise cliente', countersign: true };
 const PAY_WHEN = ['Chaque semaine, à la date anniversaire de la convention', 'En une fois, à la signature', 'À chaque prestation réalisée'];
 export const CABINET_DOCS = [
-  { key: 'convention', family: 'cabinet', kicker: 'Convention d’honoraires', cabinetFirst: true, title: 'Convention de prestations juridiques', service: null, party: CLIENT,
+  { key: 'convention', family: 'cabinet', kicker: 'Convention d’honoraires', cabinetFirst: true, title: 'Convention de prestations juridiques', titleOf: f => f?.mission === 'generale' ? 'Convention d’assistance et de représentation' : null, service: null, party: CLIENT,
     payWhen: PAY_WHEN,
     body: (f, c) => {
       const P = Array.isArray(f.prestations) ? f.prestations : Object.values(f.prestations || {});
@@ -282,13 +282,20 @@ export const CABINET_DOCS = [
         ['Parties', ['Entre les soussignés :',
           `Le cabinet Dominion Law Firm - Avocat & Conseil, situé ${c.cabinet_address || 'Eclipse Boulevard, angle Spanish Avenue, Los Santos'}, représenté par ${c.employer_name}${c.employer_title ? `, ${c.employer_title}` : ''}, ci-après « le Cabinet »,`,
           `Et l’Entreprise ${c.company}${c.company_address ? `, ayant son siège à ${c.company_address}` : ''}, représentée par ${rep}, ci-après « le Client ».`]],
-        ['Objet', ['Le Client confie au Cabinet les prestations juridiques énumérées à l’article 3. Le Cabinet les exécute avec diligence, dans le respect du droit de l’État de FratWorld.']],
-        ['Prestations confiées au Cabinet', [...P.map(p => `• ${p.name}${p.price != null ? ` — ${$$(p.price)}${p.unit ? ` ${p.unit}` : ''}` : ''}${p.detail ? ` : ${p.detail}` : ''}`),
+        ['Objet', [f.mission === 'generale' ? 'Le Client confie au Cabinet la mission générale définie à l’article 3. Le Cabinet l’exécute avec diligence, dans le respect du droit de l’État de FratWorld.' : 'Le Client confie au Cabinet les prestations juridiques énumérées à l’article 3. Le Cabinet les exécute avec diligence, dans le respect du droit de l’État de FratWorld.']],
+        f.mission === 'generale'
+          ? ['Mission confiée au Cabinet', [
+            'Le Client confie au Cabinet une mission générale de conseil, d’assistance et de représentation dans l’ensemble de ses affaires juridiques courantes. Le Cabinet est son avocat attitré pendant toute la durée de la convention.',
+            'Sont notamment compris dans la mission : le conseil juridique courant, la rédaction, la relecture et la validation des contrats et documents de l’Entreprise, les courriers et mises en demeure, et la représentation du Client dans ses litiges courants.',
+            ...(P.length || f.autres ? ['La mission comprend en particulier :', ...P.map(p => `• ${p.name}${p.detail ? ` : ${p.detail}` : ''}`), ...(f.autres ? bullets(f.autres) : [])] : []),
+            ...(f.exclusions ? ['Sont exclues de la mission et facturées en plus, sur devis accepté par écrit par le Client :', ...bullets(f.exclusions)] : []),
+            'En cas de doute sur l’appartenance d’une affaire à la mission, le Cabinet en informe le Client par écrit avant d’engager des frais supplémentaires.']]
+          : ['Prestations confiées au Cabinet', [...P.map(p => `• ${p.name}${p.price != null ? ` — ${$$(p.price)}${p.unit ? ` ${p.unit}` : ''}` : ''}${p.detail ? ` : ${p.detail}` : ''}`),
           ...(f.autres ? bullets(f.autres) : []),
           'Toute prestation non listée ci-dessus fait l’objet d’un accord écrit préalable, au tarif en vigueur du Cabinet.']],
         ['Honoraires et paiement', [
-          f.forfait ? `En contrepartie, le Client verse au Cabinet un forfait de ${$$(f.forfait)} par semaine, couvrant l’ensemble des prestations de l’article 3, soit ${$$(f.forfait * weeks)} pour la durée de la convention.`
-            : 'Chaque prestation est facturée au tarif indiqué à l’article 3.',
+          f.forfait ? `En contrepartie, le Client verse au Cabinet un forfait de ${$$(f.forfait)} par semaine, couvrant ${f.mission === 'generale' ? 'la mission de l’article 3, hors exclusions' : 'l’ensemble des prestations de l’article 3'}, soit ${$$(f.forfait * weeks)} pour la durée de la convention.`
+            : f.mission === 'generale' ? 'Les honoraires de la mission sont fixés d’un commun accord, par écrit, avant chaque intervention.' : 'Chaque prestation est facturée au tarif indiqué à l’article 3.',
           `Modalités de paiement : ${String(f.paiement || PAY_WHEN[0]).replace(/^./, x => x.toLowerCase())}. Chaque paiement donne lieu à une facture inscrite au registre des deux parties (CGI, art. 220-3).`,
           'Toute somme non réglée à son échéance suspend les prestations du Cabinet jusqu’au paiement, après un rappel écrit resté sans effet pendant 48 heures.']],
         ['Durée', [`La convention prend effet le ${dFr(f.debut)} pour une durée de ${weeks} semaine${weeks > 1 ? 's' : ''}.`,

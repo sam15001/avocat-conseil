@@ -4,7 +4,7 @@ import crypto from 'node:crypto';
 import { route } from '../router.mjs';
 import { json, readJson, str, int, fail } from '../http.mjs';
 import { all, get, now } from '../store.mjs';
-import { contractPdf, createContract, signContract, autoFile, caseNote, contractSummary, parseBirth } from '../contracts.mjs';
+import { contractPdf, createContract, signContract, autoFile, caseNote, contractSummary, parseBirth, titleOf } from '../contracts.mjs';
 import { listCompanies } from '../companies.mjs';
 import { DOC_BY_KEY } from '../../shared/documents.mjs';
 import { signButtons, filename } from '../contract-bot.mjs';
@@ -51,7 +51,9 @@ async function readConvention(req, user) {
       unit: s ? (s.price_unit || '') : str(p.unit, 'Unité', { optional: true, max: 30 }) || '', detail: str(p.detail, 'Précision', { optional: true, max: 200 }) || null };
   });
   const autres = str(b.autres, 'Autres prestations', { optional: true, max: 1500 }) || null;
-  if (!prestations.length && !autres) fail(400, 'Choisissez au moins une prestation.');
+  const mission = b.mission === 'generale' ? 'generale' : 'liste';
+  if (mission === 'liste' && !prestations.length && !autres) fail(400, 'Choisissez au moins une prestation, ou une mission générale de représentation.');
+  const exclusions = mission === 'generale' ? str(b.exclusions, 'Exclusions', { optional: true, max: 1500 }) || null : null;
   const p = b.party || {};
   const discord = String(p.discord_id || '').trim();
   if (discord && !/^\d{15,22}$/.test(discord)) fail(400, 'Identifiant Discord du représentant : 15 à 22 chiffres.');
@@ -59,7 +61,7 @@ async function readConvention(req, user) {
   const semaines = int(b.semaines ?? 1, 'Durée (semaines)');
   if (semaines < 1 || semaines > 52) fail(400, 'Durée : 1 à 52 semaines.');
   const referent = b.referent_id ? (await get('lawyers', int(b.referent_id, 'Avocat référent')))?.display_name || null : null;
-  const fields = { prestations, autres, forfait: amount(b.forfait, 'Forfait par semaine', true), paiement: CONV.payWhen.includes(b.paiement) ? b.paiement : CONV.payWhen[0],
+  const fields = { mission, exclusions, prestations, autres, forfait: amount(b.forfait, 'Forfait par semaine', true), paiement: CONV.payWhen.includes(b.paiement) ? b.paiement : CONV.payWhen[0],
     debut: parseBirth(b.debut) || fail(400, 'Date de prise d’effet invalide.'), semaines, renouvellement: b.renouvellement === 'non' ? 'non' : 'oui',
     referent, particulieres: str(b.particulieres, 'Clauses particulières', { optional: true, max: 1500 }) || null };
   const signer = str(b.cabinet_name, 'Signataire pour le cabinet', { optional: true, max: 80 }) || user.rp_name || displayName(user);
@@ -68,7 +70,7 @@ async function readConvention(req, user) {
     cabinet_address: site.address?.join(', ') || null, employer_name: signer, employer_title: str(b.cabinet_title, 'Sa fonction', { optional: true, max: 60 }) || (user.role >= 3 ? 'Associé' : 'Avocat'),
     drafted_by: user.rp_name || displayName(user), employer_user_id: user.id, employer_discord_id: user.discord_id || null,
     fields, party, employee: { first_name: party.name, last_name: '' }, employee_discord_id: party.discord_id, referent_id: b.referent_id ? Number(b.referent_id) : null,
-    position: CONV.title, missions: [], required_clauses: [], clause_list: [], clauses: null, source: 'site'
+    position: CONV.titleOf(fields) || CONV.title, missions: [], required_clauses: [], clause_list: [], clauses: null, source: 'site'
   } };
 }
 
@@ -85,8 +87,8 @@ route('POST', '/api/conventions', async ({ req, user }) => {
   c = await signContract(c, 'employer', { name: data.employer_name, discord_id: user.discord_id || null });
   await caseNote(c, `convention rédigée et signée pour le cabinet par ${data.employer_name}`);
   let dm = null;
-  if (c.employee_discord_id) dm = await dmFile(c.employee_discord_id, { embeds: [{ color: 0xB08D57, title: `${CONV.title} — ${c.ref}`,
-    description: `Le cabinet **Dominion Law Firm** vous propose une convention de prestations pour **${co.name}** : vous signez **pour l’entreprise**.\n\nLisez-la, puis signez avec le bouton ci-dessous ou sur le site (recopiez votre nom) : ${signLink(c)}`,
+  if (c.employee_discord_id) dm = await dmFile(c.employee_discord_id, { embeds: [{ color: 0xB08D57, title: `${titleOf(c)} — ${c.ref}`,
+    description: `Le cabinet **Dominion Law Firm** vous propose une convention (${titleOf(c).toLowerCase()}) pour **${co.name}** : vous signez **pour l’entreprise**.\n\nLisez-la, puis signez avec le bouton ci-dessous ou sur le site (recopiez votre nom) : ${signLink(c)}`,
     footer: { text: 'Dominion Law Firm - Avocat & Conseil · Signature électronique' } }], components: signButtons(c.id) }, filename(c), await contractPdf(c));
   return json({ contract: contractSummary(c), sign_link: signLink(c), dm: dm ? !!dm.ok : null, case_number: c.case_id ? (await get('cases', c.case_id))?.number || null : null }, 201);
 }, { auth: 1 });
