@@ -64,7 +64,8 @@ http.createServer(async (req, res) => {
     if (process.env.MOCK_NO_MEMBERS_INTENT) return send(res, 403, { message: 'Missing Access' });
     const after = url.searchParams.get('after') || '0';
     const all = [...Object.values(USERS).filter(u => u.roles).map(u => ({ user: { id: u.id, username: u.username, global_name: u.global_name }, roles: u.roles, nick: u.nick ?? null, joined_at: '2026-11-01T10:00:00Z' })),
-      { user: { id: '600000000000000001', username: 'tommy.v', global_name: 'Tommy' }, roles: [], nick: 'Tommy Vercetti', joined_at: '2026-12-01T20:00:00Z' },
+      { user: { id: '600000000000000001', username: 'tommy.v', global_name: 'Tommy' }, roles: ['410000000000000001'], nick: 'Tommy Vercetti', joined_at: '2026-12-01T20:00:00Z' },
+      { user: { id: '600000000000000002', username: 'visiteur', global_name: 'Visiteur' }, roles: [], nick: 'Sans Badge', joined_at: '2026-12-01T21:00:00Z' },
       { user: { id: '600000000000000099', username: 'bot', bot: true }, roles: [] }];
     return send(res, 200, all.filter(m => BigInt(m.user.id) > BigInt(after)).sort((a, b) => (BigInt(a.user.id) < BigInt(b.user.id) ? -1 : 1)));
   }

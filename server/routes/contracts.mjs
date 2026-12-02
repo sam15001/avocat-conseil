@@ -30,7 +30,7 @@ route('GET', '/api/admin/companies', async () => {
       reps: c.rep_ids.map(id => U.get(id)).filter(Boolean).map(u => { const R = draftRights(u);
         return { id: u.id, name: displayName(u), documents_access: !!u.documents_access, access_until: R.subs.acces.active ? R.subs.acces.until : null,
           modules: Object.entries(R.modules).filter(([, m]) => m.active).map(([k, m]) => ({ key: k, premium: m.premium })) }; }) })),
-    users: users.filter(u => !u.disabled).map(u => ({ id: u.id, name: displayName(u), username: u.username, documents_access: !!u.documents_access }))
+    users: users.filter(u => !u.disabled && !(u.no_badge && !u.last_login)).map(u => ({ id: u.id, name: displayName(u), username: u.username, documents_access: !!u.documents_access }))
       .sort((a, b) => a.name.localeCompare(b.name, 'fr'))
   });
 }, { auth: 2 });

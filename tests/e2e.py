@@ -1127,9 +1127,12 @@ with sync_playwright() as p:
     check('Administration › Entreprises : « Salon Discord » lié ou bouton « Créer le salon Discord »', r.locator('[data-panel=entreprises] .pill', has_text='Salon Discord').count() == 1)
     print('\n[10k] Membres du serveur Discord affiliés au site')
     check('Synchronisation : réservée à l’administration', api(a1, '/admin/members/sync', 'POST')[0] == 403)
+    check('Sans rôles « Client » / « Entreprise » configurés : synchronisation refusée avec explication', api(r, '/admin/members/sync', 'POST')[0] == 502)
+    api(d, '/admin/settings', 'PUT', {'settings': {'role_client': '410000000000000001', 'role_entreprise': '410000000000000002'}})
     st, sy = api(r, '/admin/members/sync', 'POST')
     tom = [x for x in api(r, '/admin/clients?q=tommy')[1]['clients']]
-    check('Nouveau membre du serveur : compte créé sans connexion, pseudo du serveur = nom RP, bots ignorés', st == 200 and sy['members'] >= 1 and len(tom) == 1 and tom[0]['rp_name'] == 'Tommy Vercetti' and tom[0]['last_login'] is None
+    check('Membre sans badge Client / Entreprise : pas de compte', not api(r, '/admin/clients?q=sans badge')[1]['clients'] and not api(r, '/admin/clients?q=visiteur')[1]['clients'])
+    check('Membre avec le badge Client : compte créé sans connexion, pseudo du serveur = nom RP, bots ignorés', st == 200 and sy['created'] >= 1 and len(tom) == 1 and tom[0]['rp_name'] == 'Tommy Vercetti' and tom[0]['last_login'] is None
           and not api(r, '/admin/clients?q=600000000000000099')[1]['clients'], (sy, tom))
     check('Deuxième synchronisation : aucun doublon', api(r, '/admin/members/sync', 'POST')[1]['created'] == 0)
     check('Le membre peut être ajouté comme représentant d’une entreprise', any(u['id'] == tom[0]['id'] for u in api(r, '/admin/companies')[1]['users']))

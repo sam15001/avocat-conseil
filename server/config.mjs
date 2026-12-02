@@ -20,7 +20,9 @@ export const SETTING_KEYS = {
   category_companies:   { env: 'DISCORD_CATEGORY_COMPANIES',   label: 'Catégorie des salons privés des entreprises (créée automatiquement si vide)' },
   role_avocat:          { env: 'DISCORD_ROLE_AVOCAT',          label: 'Rôle Discord « Avocat »' },
   role_responsable:     { env: 'DISCORD_ROLE_RESPONSABLE',     label: 'Rôle Discord « Responsable juridique »' },
-  role_direction:       { env: 'DISCORD_ROLE_DIRECTION',       label: 'Rôle Discord « Direction »' }
+  role_direction:       { env: 'DISCORD_ROLE_DIRECTION',       label: 'Rôle Discord « Direction »' },
+  role_client:          { env: 'DISCORD_ROLE_CLIENT',          label: 'Rôle Discord « Client » (compte créé sur le site)' },
+  role_entreprise:      { env: 'DISCORD_ROLE_ENTREPRISE',      label: 'Rôle Discord « Entreprise » (compte créé sur le site)' }
 };
 
 let cache = null;
@@ -45,6 +47,11 @@ export function invalidateSettings() { cache = null; }
 const ids = v => (v || '').split(',').map(s => s.trim()).filter(Boolean);
 
 // Rôle le plus élevé d'après la liste d'identifiants de rôles Discord d'un membre
+// Membre affilié au site : badge Client ou Entreprise, ou équipe du cabinet
+export const hasSiteBadge = (memberRoles = [], settings) =>
+  ['role_client', 'role_entreprise', 'role_avocat', 'role_responsable', 'role_direction'].some(k => ids(settings[k]).some(id => memberRoles.includes(id)));
+export const badgesConfigured = settings => ids(settings.role_client).length + ids(settings.role_entreprise).length > 0;
+
 export function roleFromDiscordRoles(memberRoles = [], settings) {
   const has = key => ids(settings[key]).some(id => memberRoles.includes(id));
   if (has('role_direction')) return 3;

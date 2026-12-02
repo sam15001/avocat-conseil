@@ -168,7 +168,7 @@ route('GET', '/api/admin/clients', async ({ query }) => {
   const s = (query.get('q') || '').trim().toLowerCase();
   const [users, lawyers, cases] = await Promise.all([all('users'), all('lawyers'), all('cases')]);
   const L = new Map(lawyers.map(l => [l.user_id, l]));
-  const clients = users.filter(u => !String(u.discord_id).startsWith(SYNTHETIC))
+  const clients = users.filter(u => !String(u.discord_id).startsWith(SYNTHETIC) && !(u.no_badge && !u.last_login))
     .filter(u => !s || [u.username, u.global_name, u.rp_name].some(v => String(v || '').toLowerCase().includes(s)) || u.discord_id === s)
     .sort((a, b) => String(b.last_login || '').localeCompare(String(a.last_login || ''))).slice(0, 300)
     .map(u => ({ ...clientRow(u, L), in_guild: u.in_guild !== false, source: u.source || null, cases_count: cases.filter(c => c.client_id === u.id).length, open_cases: cases.filter(c => c.client_id === u.id && !isClosed(c.status)).length }));

@@ -210,7 +210,7 @@ const loaders = {
       p.dataset.ready = '1';
       p.innerHTML = `<div class="toolbar"><input class="input search" type="search" id="client-q" placeholder="Rechercher : pseudo Discord, nom RP, identifiant" aria-label="Rechercher un citoyen">
         <button class="btn btn-ghost" id="members-sync" title="Crée un compte sur le site pour chaque membre du serveur Discord">Synchroniser le serveur Discord</button></div>
-        <p class="muted" style="margin:-6px 0 14px;font-size:.88rem">Chaque membre du serveur Discord a un compte sur le site, même sans s’être connecté : vous pouvez l’ajouter à une entreprise, lui attribuer un contrat ou un abonnement. La liste se met à jour toute seule.</p>
+        <p class="muted" style="margin:-6px 0 14px;font-size:.88rem">Chaque membre du serveur Discord qui a le badge « Client » ou « Entreprise » a un compte sur le site, même sans s’être connecté : vous pouvez l’ajouter à une entreprise, lui attribuer un contrat ou un abonnement. La liste se met à jour toute seule.</p>
         <div id="client-results"></div>`;
       let t; $('#client-q').oninput = () => { clearTimeout(t); t = setTimeout(loadClients, 250); };
       $('#members-sync').onclick = async e => {
