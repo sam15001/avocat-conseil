@@ -1,5 +1,6 @@
 // Administration du cabinet (responsable juridique et direction)
 import { api, $, $$, esc, toast, resizeImage, tabs, requireRole, roleName, statusPill, domainName, fmtDate, fmtDateTime, fmtDay, fmtShort, withLoading, modal, confirmModal, dashShell, discordBadge, kpiCard, initials, ICONS, sendToEmployee, dollars, bindMoney } from './app.mjs';
+import { conventionModal } from './convention.mjs';
 import { lawyerFields, bindPhoto, readLawyerForm } from './lawyer-form.mjs';
 import { DOMAINS, STATUSES, WEEKDAYS, ROLES, PRICE_UNITS, fmtPrice, SITE_PHOTOS, CASE_CATEGORIES, categoryPill } from './domains.mjs';
 import { SECTORS, SECTOR_BY_KEY } from './sectors.mjs';
@@ -235,7 +236,7 @@ const loaders = {
         <td data-label="Secteur"><span class="pill">${esc(c.sector_label)}</span>${c.activity ? `<br><span class="muted" style="font-size:.82rem">${esc(c.activity)}</span>` : ''}</td>
         <td data-label="Représentants">${c.internal ? '<span class="muted">Direction et responsables (gratuit)</span>' : c.reps.length ? c.reps.map(r => `${esc(r.name)}<br><span class="muted" style="font-size:.78rem">${r.documents_access ? 'Accès offert (tout)' : r.access_until ? `Abonné jusqu’au ${fmtDate(r.access_until)} · ${r.modules.length <= 4 ? r.modules.map(m => `${esc(m.key)}${m.premium ? ' ★' : ''}`).join(', ') : `${r.modules.length} modules`}` : 'Aucun abonnement'}</span>`).join('<br>') : '<span class="muted">Aucun</span>'}</td>
         <td data-label="Contrats">${c.contracts}</td>
-        <td><div style="display:flex;gap:6px;flex-wrap:wrap">${c.internal ? '' : `<button class="btn btn-sm" data-co-sub="${c.id}">Abonnement</button>${c.channel_id ? '<span class="pill s-cloture" title="Salon Discord lié">Salon Discord</span>' : `<button class="btn btn-ghost btn-sm" data-co-chan="${c.id}">Créer le salon Discord</button>`}`}<button class="btn btn-ghost btn-sm" data-co-edit="${c.id}">Modifier</button><button class="btn btn-quiet btn-sm" data-co-del="${c.id}">Supprimer</button></div></td></tr>`).join('')}
+        <td><div style="display:flex;gap:6px;flex-wrap:wrap">${c.internal ? '' : `<button class="btn btn-sm" data-co-sub="${c.id}">Abonnement</button><button class="btn btn-ghost btn-sm" data-co-conv="${c.id}">Convention</button>${c.channel_id ? '<span class="pill s-cloture" title="Salon Discord lié">Salon Discord</span>' : `<button class="btn btn-ghost btn-sm" data-co-chan="${c.id}">Créer le salon Discord</button>`}`}<button class="btn btn-ghost btn-sm" data-co-edit="${c.id}">Modifier</button><button class="btn btn-quiet btn-sm" data-co-del="${c.id}">Supprimer</button></div></td></tr>`).join('')}
       </tbody></table></div>` : '<div class="empty"><h3>Aucune entreprise</h3><p>Ajoutez les entreprises clientes avec leur secteur d’activité (par exemple : PDM, Automobile, vente de véhicules).</p></div>'}`;
     const form = (c = {}) => `<div class="form" style="gap:16px">
       <div class="field"><label for="co-n">Nom de l’entreprise</label><input class="input" id="co-n" name="name" required maxlength="80" value="${esc(c.name || '')}" placeholder="Ex. : Premium Deluxe Motorsport"></div>
@@ -278,6 +279,7 @@ const loaders = {
       try { await api(`/admin/companies/${c.id}/channel`, { method: 'POST' }); toast(`Salon de ${c.name} créé.`); loaders.entreprises(); } catch (e) { toast(e.message, 'error'); }
     });
     // Abonnement activé par l'administration (payé au cabinet en main propre, ou offert) pour les représentants de l'entreprise
+    $$('[data-co-conv]', p).forEach(b => b.onclick = async () => { if (await conventionModal(+b.dataset.coConv)) toast('Convention envoyée : elle apparaît dans l’onglet Contrats.'); });
     $$('[data-co-sub]', p).forEach(b => b.onclick = async () => {
       const c = companies.find(x => x.id === +b.dataset.coSub);
       if (!c.reps.length) { toast('Ajoutez d’abord un représentant à cette entreprise (bouton Modifier).', 'error'); return; }
@@ -463,7 +465,7 @@ const loaders = {
         <td data-label="État">${pill(c)}${c.refused_by ? `<br><span class="muted" style="font-size:.82rem">par ${esc(c.refused_by)}</span>` : ''}${c.status === 'signature' ? `<br><span class="muted" style="font-size:.82rem">${c.signatures.employer ? `Attend la signature ${c.doc ? 'de l’autre partie' : 'du salarié'}${c.sign_link ? ' (lien)' : ' (Discord)'}` : 'Attend la signature de l’entreprise'} : la validation s’ouvre ensuite.</span>` : ''}</td>
         <td><div style="display:flex;gap:6px;flex-wrap:wrap">${c.status === 'validation' ? `<button class="btn btn-sm" data-validate="${c.id}">Valider</button>` : ''}${!c.doc && c.status !== 'refuse' ? `<a class="btn btn-ghost btn-sm" href="/espace-client.html?modifier=${c.id}#contrats">Modifier</a>` : ''}${c.company_id ? `<button class="btn btn-ghost btn-sm" data-share="${c.id}">Envoyer au salon</button>` : ''}${me.role >= 2 ? `<button class="btn btn-ghost btn-sm" data-assign="${c.id}">${c.client_ids?.length ? `Attribué (${c.client_ids.length})` : 'Attribuer à un client'}</button>` : ''}${c.can_send ? `<button class="btn btn-sm" data-send="${c.id}">${c.has_discord ? 'Renvoyer au salarié' : 'Envoyer au salarié'}</button>` : ''}${c.sign_link ? `<button class="btn btn-ghost btn-sm" data-sign-link="${esc(c.sign_link)}">Lien de signature</button>` : ''}<a class="btn btn-ghost btn-sm" href="/api/admin/contracts/${c.id}/pdf" target="_blank" rel="noopener">PDF</a><button class="btn btn-quiet btn-sm" data-del-ct="${c.id}">Supprimer</button></div></td></tr>`;
     const hay = contracts.map(c => norm([c.ref, c.type, c.company, c.employer_name, c.employee_name, c.position, c.case_number, c.status_label, c.status, c.refused_by, c.sector_label].join(' ')));
-    p.innerHTML = `<p class="muted" style="margin-top:0">Les représentants des entreprises abonnées rédigent leurs contrats dans leur espace client (onglet Contrats) ou avec <b>/contrat</b> sur Discord. Après les deux signatures, un avocat valide le contrat ici ou depuis le salon des nouvelles demandes.</p>
+    p.innerHTML = `<div class="conv-bar card"><div><b>Conventions avec nos entreprises clientes</b><br><span class="muted" style="font-size:.88rem">Prestations du catalogue, honoraires, durée, avocat référent : signée par le cabinet, puis par l’entreprise.</span></div><button class="btn btn-sm" id="new-conv">Nouvelle convention</button></div><p class="muted" style="margin-top:0">Les représentants des entreprises abonnées rédigent leurs contrats dans leur espace client (onglet Contrats) ou avec <b>/contrat</b> sur Discord. Après les deux signatures, un avocat valide le contrat ici ou depuis le salon des nouvelles demandes.</p>
       ${contracts.length ? `<div class="toolbar">
         <input class="input search" type="search" name="q" placeholder="Rechercher : référence, entreprise, gérant, salarié, poste, dossier" aria-label="Rechercher un contrat">
         <select class="input" name="type" aria-label="Type"><option value="">Tous les types</option>${types.map(t => `<option value="${esc(t)}">${esc(t)}</option>`).join('')}</select>
@@ -490,6 +492,7 @@ const loaders = {
       });
       $$('[data-send]', p).forEach(b => b.onclick = async () => { if (await sendToEmployee(contracts.find(x => x.id === +b.dataset.send))) loaders.contrats(); });
       $$('[data-share]', p).forEach(b => b.onclick = async () => { try { await api(`/contracts/${b.dataset.share}/share-company`, { method: 'POST' }); toast('Document envoyé dans le salon de l’entreprise.'); } catch (e) { toast(e.message, 'error'); } });
+      $('#new-conv', p).onclick = async () => { if (await conventionModal()) loaders.contrats(); };
       $$('[data-assign]', p).forEach(b => b.onclick = async () => { const { users } = await api('/admin/companies'); if (await assignModal(contracts.find(x => x.id === +b.dataset.assign), users)) { toast('Contrat attribué : le client le retrouve dans son espace.'); loaders.contrats(); } });
       $$('[data-sign-link]', p).forEach(b => b.onclick = async () => {
         try { await navigator.clipboard.writeText(b.dataset.signLink); toast('Lien copié : envoyez-le au salarié.'); } catch { prompt('Lien de signature à envoyer :', b.dataset.signLink); }

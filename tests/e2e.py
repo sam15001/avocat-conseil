@@ -1198,6 +1198,31 @@ with sync_playwright() as p:
     d.goto(BASE + f'/dossier.html?n={num}'); d.wait_for_selector('#fees')
     check('Dossier : carte « Honoraires encaissés »', '150.000 $' in d.inner_text('#fees'))
     d.locator('#fees').screenshot(path=f'{SHOTS}/47-honoraires-dossier.png')
+
+    print('\n[10n] Convention entre le cabinet et une entreprise cliente')
+    st, cf = api(d, '/conventions/form')
+    pdm_ = next((x for x in cf.get('companies', []) if 'Premium Deluxe' in x['name']), None) if st == 200 else None
+    check('Convention : formulaire (entreprises sans le cabinet, catalogue sans les modules)', st == 200 and pdm_ and not any(x['name'] == 'Dominion Law Firm' for x in cf['companies'])
+          and cf['services'] and not any(x['name'].startswith('Module ') for x in cf['services']), (st, [x['name'] for x in cf.get('companies', [])]))
+    check('Un client ne peut pas rédiger de convention', api(c, '/conventions/form')[0] == 403)
+    sv_ = cf['services'][:2]
+    body_ = {'company_id': pdm_['id'], 'party': {'name': 'Tony Castellano', 'title': 'Gérant'}, 'prestations': [{'id': sv_[0]['id'], 'price': '120.000'}, {'id': sv_[1]['id']}],
+             'forfait': '500.000', 'semaines': 3, 'debut': date.today().isoformat(), 'paiement': cf['pay_when'][0], 'referent_id': cf['lawyers'][0]['id'], 'autres': 'Relecture des contrats fournisseurs'}
+    st, cv = api(d, '/conventions', 'POST', body_)
+    tcv = flat(pdf_text(d, f"/contracts/{cv['contract']['id']}/pdf")) if st == 201 else ''
+    check('Convention créée et signée pour le cabinet, en attente de l’entreprise', st == 201 and cv['contract']['status'] == 'signature' and 'employer' in cv['contract']['signatures'] and cv['sign_link'], cv)
+    check('PDF : parties, prestations du catalogue avec tarifs, forfait, référent, deux signatures', all(x in tcv for x in ['Le cabinet Dominion Law Firm', 'Premium Deluxe Motorsport', sv_[0]['name'], '120.000 $', '500.000 $ par semaine', '1.500.000 $', 'Relecture des contrats fournisseurs', 'POUR LE CABINET', 'ENTREPRISE CLIENTE'])
+          and 'POUR L\'ENTREPRISE ' not in tcv, tcv[:900])
+    check('Convention rangée dans le dossier de suivi de l’entreprise', bool(cv.get('case_number')))
+    tok_ = cv['sign_link'].split('t=')[1]
+    check('Signature : il faut recopier le nom du représentant', api(c, f'/contracts/sign/{tok_}', 'POST', {'action': 'sign', 'name': 'Michael'})[0] == 400)
+    st, sg = api(c, f'/contracts/sign/{tok_}', 'POST', {'action': 'sign', 'name': 'Tony Castellano'})
+    check('L’entreprise signe : la convention est définitive, sans validation supplémentaire', st == 200 and sg['status'] == 'valide', sg)
+    d.goto(BASE + '/administration.html#contrats'); d.reload(); d.wait_for_selector('#new-conv'); d.click('#new-conv'); d.wait_for_selector('.conv-list')
+    d.locator('[data-sv]').nth(0).check(); d.locator('[data-sv]').nth(2).check(); d.fill('#cv-fo', '500000'); d.wait_for_timeout(200)
+    check('Formulaire : forfait saisi avec des points et total sur la durée', d.input_value('#cv-fo') == '500.000' and '1.500.000 $' in d.inner_text('#cv-total'), d.inner_text('#cv-total'))
+    d.locator('dialog.modal').screenshot(path=f'{SHOTS}/48-convention.png')
+    d.click('dialog.modal [data-cancel]')
     st, kt = api(c, '/contracts', 'POST', {**base, 'employee': {**base['employee'], 'first_name': 'Tony', 'last_name': 'Castellano', 'discord_id': CIT}})
     check('Même joueur, deux personnages : salarié avec le même compte Discord que l’employeur accepté', st == 201, (st, kt))
     check('… et il signe en recopiant le nom du personnage', st == 201 and api(c, f"/contracts/sign/{kt['sign_link'].split('t=')[1]}", 'POST', {'action': 'sign', 'name': 'Tony Castellano'})[0] == 200)

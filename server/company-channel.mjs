@@ -82,6 +82,8 @@ export async function contractToCompany(c, step) {
     signed: [GOLD, `✍️ Signé — ${c.ref}`, `${what}\nSigné par ${c.doc ? 'l’autre partie' : 'le salarié'}. Un avocat du cabinet le valide maintenant.`],
     validated: [GREEN, `✅ Validé par le cabinet — ${c.ref}`, `${what}\nVersion définitive ci-jointe, à conserver.`],
     refused: [RED, `❌ Refusé — ${c.ref}`, `${what}\nRefusé par ${c.refused_by || 'le signataire'} : ce document n’est pas valable.`],
+    conv_created: [GOLD, `🤝 Convention avec le cabinet — ${c.ref}`, `${titleOf(c)}\nSignée pour le cabinet par ${c.employer_name}. En attente de la signature de ${who || 'l’entreprise'}.`],
+    conv_done: [GREEN, `✅ Convention signée — ${c.ref}`, `${titleOf(c)}\nSignée par le cabinet et par ${who}. Version définitive ci-jointe, à conserver.`],
     shared: [GOLD, `📎 Document du cabinet — ${c.ref}`, `${what}\nTransmis par le cabinet.`]
   }[step];
   if (!txt) return;

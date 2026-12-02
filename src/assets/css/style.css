@@ -1141,3 +1141,13 @@ table.compta tr.total td { border-top: 2px solid var(--bronze); color: var(--bro
 .compta-bars .v { font-size: .68rem; color: var(--paper-dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
 .compta-bars .w { font-size: .72rem; color: var(--paper-dim); white-space: nowrap; }
 .pay-card .big { font-size: 1.6rem; color: var(--bronze-hi); font-weight: 600; }
+
+/* Convention avec une entreprise cliente */
+.conv-bar { display: flex; justify-content: space-between; align-items: center; gap: 14px; flex-wrap: wrap; margin-bottom: 22px; }
+.conv-list { display: grid; gap: 14px; max-height: 340px; overflow: auto; border: 1px solid var(--line); padding: 12px 14px; }
+.conv-group { display: grid; gap: 6px; }
+.conv-group > b { font-size: .8rem; letter-spacing: .06em; text-transform: uppercase; color: var(--bronze-hi); }
+.conv-form .conv-line { display: grid; margin: 0; grid-template-columns: auto 1fr 120px minmax(60px, auto); gap: 10px; align-items: center; font-size: .9rem; }
+.conv-form .conv-line .input { padding: 6px 10px; font-size: .88rem; }
+.conv-total { margin: 0; font-size: .92rem; color: var(--paper-dim); }
+@media (max-width: 560px) { .conv-form .conv-line { grid-template-columns: auto 1fr; } .conv-line .input { grid-column: 2; } .conv-line .muted { grid-column: 2; } }

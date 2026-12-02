@@ -187,13 +187,17 @@ export async function contractPdf(c) {
   page.drawRectangle({ x: M, y: y - 64, width: CW, height: 2, color: GOLD });
   page.drawText(clean(c.company), { x: M + 16, y: y - 28, size: 17, font: F.s, color: INK });
   const sub = [c.sector && sectorLabel(c.sector, c.activity), c.company_address].filter(Boolean).join('  ·  ');
-  if (sub) page.drawText(clean(sub).slice(0, 95), { x: M + 16, y: y - 46, size: 9, font: F.r, color: MUTED });
   const prep = 'PRÉPARÉ PAR', cab = clean(site.name);
+  if (sub) { // le sous-titre s'arrête avant le nom du cabinet, à droite
+    const room = CW - 48 - F.s.widthOfTextAtSize(cab, 11); let t = clean(sub);
+    while (t.length > 4 && F.r.widthOfTextAtSize(t, 9) > room) t = t.slice(0, -2).trimEnd() + '…';
+    page.drawText(t, { x: M + 16, y: y - 46, size: 9, font: F.r, color: MUTED });
+  }
   page.drawText(prep, { x: M + CW - 16 - F.b.widthOfTextAtSize(prep, 7.5), y: y - 24, size: 7.5, font: F.b, color: GOLD });
   page.drawText(cab, { x: M + CW - 16 - F.s.widthOfTextAtSize(cab, 11), y: y - 40, size: 11, font: F.s, color: INK });
   y -= 100;
   const d = docOf(c);
-  const kicker = clean(d ? FAMILIES[d.family] : 'Contrat de travail').toUpperCase();
+  const kicker = clean(d ? (d.kicker || FAMILIES[d.family]) : 'Contrat de travail').toUpperCase();
   page.drawText(kicker, { x: W / 2 - F.b.widthOfTextAtSize(kicker, 8) / 2, y, size: 8, font: F.b, color: GOLD }); y -= 26;
   const title = clean(titleOf(c)), ts = Math.min(20, (CW / Math.max(1, F.s.widthOfTextAtSize(title, 20))) * 20);
   page.drawText(title, { x: W / 2 - F.s.widthOfTextAtSize(title, ts) / 2, y, size: ts, font: F.s, color: INK }); y -= 14;
@@ -223,7 +227,7 @@ export async function contractPdf(c) {
   const st = 'SIGNATURES';
   page.drawText(st, { x: W / 2 - F.s.widthOfTextAtSize(st, 12) / 2, y: y - 12, size: 12, font: F.s, color: INK }); y -= 22;
   page.drawRectangle({ x: M, y, width: CW, height: 1, color: GOLD }); y -= 20;
-  const cols = needsCounter(c) ? 3 : 2, colW = (CW - (cols - 1) * 16) / cols;
+  const cols = needsCounter(c) && !d?.cabinetFirst ? 3 : 2, colW = (CW - (cols - 1) * 16) / cols;
   const sig = (k, label, name, sub, s, pending) => {
     const x = M + k * (colW + 16);
     page.drawText(label, { x, y, size: 7.5, font: F.b, color: GOLD });
@@ -244,12 +248,18 @@ export async function contractPdf(c) {
   };
   const S = c.signatures || {};
   const via = c.source === 'site' ? 'En attente de signature en ligne' : 'En attente de signature sur Discord';
+  if (d?.cabinetFirst) {
+    // Convention du cabinet : le cabinet signe, puis l'entreprise cliente ; sa signature rend l'acte définitif
+    sig(0, 'POUR LE CABINET', c.employer_name, c.employer_title || 'Associé', S.employer, 'En attente de la signature du cabinet');
+    sig(1, clean(d.party.label).slice(0, 40), partyName(c), c.party?.title || 'Représentant', S.employee, 'En attente de signature en ligne');
+  } else {
   sig(0, "POUR L'ENTREPRISE", c.employer_name, c.employer_title || (d ? 'Représentant' : 'Employeur'), S.employer, via);
   if (cols === 3) {
     const pt = d?.party, label = pt ? (pt.ack ? `${pt.label} — REÇU EN MAIN PROPRE` : pt.label) : 'LE SALARIÉ';
     sig(1, clean(label).slice(0, 40), partyName(c), d ? (c.party?.title || (pt.kind === 'salarie' ? 'Salarié' : '')) : (postsOf(c).length > 1 ? postsOf(c).map(p => p.title).join(' / ') : c.position).slice(0, 60), S.employee, via);
   }
-  sig(cols - 1, 'POUR LE CABINET', S.cabinet ? S.cabinet.name : site.name, S.cabinet ? 'Avocat — validation' : 'Validation du cabinet', S.cabinet && { ...S.cabinet, name: S.cabinet.name }, 'En attente de validation par un avocat du cabinet');
+  }
+  if (!d?.cabinetFirst) sig(cols - 1, 'POUR LE CABINET', S.cabinet ? S.cabinet.name : site.name, S.cabinet ? 'Avocat — validation' : 'Validation du cabinet', S.cabinet && { ...S.cabinet, name: S.cabinet.name }, 'En attente de validation par un avocat du cabinet');
   y -= 128;
   page.drawRectangle({ x: M, y, width: CW, height: 1, color: GOLD }); y -= 16;
   const foot = `${clean(site.name)}  ·  Document ${c.ref}${c.tier === 'premium' ? '  ·  Édition Premium' : ''}  ·  Signatures recueillies ${c.source === 'site' ? 'sur le site du cabinet' : 'via Discord'}`;
@@ -274,11 +284,12 @@ export const getContract = async id => fix(await get('contracts', id));
 export const listContracts = async () => (await all('contracts')).map(fix).sort((a, b) => String(b.created_at).localeCompare(String(a.created_at)));
 export async function signContract(c, party, who) {
   const signatures = { ...(c.signatures || {}), [party]: { name: who.name, discord_id: who.discord_id, at: now() } };
-  const status = party === 'cabinet' ? 'valide' : (signatures.employer && (signatures.employee || !needsCounter(c)) ? 'validation' : 'signature');
+  const status = docOf(c)?.cabinetFirst ? (signatures.employer && signatures.employee ? 'valide' : 'signature')
+    : party === 'cabinet' ? 'valide' : (signatures.employer && (signatures.employee || !needsCounter(c)) ? 'validation' : 'signature');
   await update('contracts', c.id, { signatures, status, updated_at: now() });
   const out = { ...c, signatures, status };
   // Salon Discord de l'entreprise : chaque étape, avec le PDF à jour
-  await contractToCompany(out, { employer: 'created', employee: 'signed', cabinet: 'validated' }[party]).catch(() => null);
+  await contractToCompany(out, docOf(c)?.cabinetFirst ? (status === 'valide' ? 'conv_done' : 'conv_created') : { employer: 'created', employee: 'signed', cabinet: 'validated' }[party]).catch(() => null);
   return out;
 }
 export async function refuseContract(c, who) {

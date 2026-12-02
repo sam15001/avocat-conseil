@@ -267,7 +267,46 @@ export const DOCS = [
       ['Effets', [`La cession prend effet le ${dFr(f.date)} et est inscrite au registre des actionnaires. Le Cessionnaire bénéficie des droits attachés aux parts à compter de cette date.`]], LITIGES] }
 ];
 
-export const DOC_BY_KEY = Object.fromEntries(DOCS.map(d => [d.key, d]));
+// ── Documents du cabinet lui-même (hors catalogue des clients) : convention entre Dominion Law Firm et une entreprise cliente.
+// Le cabinet signe en premier (champ « employer »), l'entreprise ensuite (champ « employee ») ; sa signature rend la convention définitive.
+const CLIENT = { kind: 'client', label: 'POUR L’ENTREPRISE CLIENTE', who: 'L’entreprise cliente', countersign: true };
+const PAY_WHEN = ['Chaque semaine, à la date anniversaire de la convention', 'En une fois, à la signature', 'À chaque prestation réalisée'];
+export const CABINET_DOCS = [
+  { key: 'convention', family: 'cabinet', kicker: 'Convention d’honoraires', cabinetFirst: true, title: 'Convention de prestations juridiques', service: null, party: CLIENT,
+    payWhen: PAY_WHEN,
+    body: (f, c) => {
+      const P = Array.isArray(f.prestations) ? f.prestations : Object.values(f.prestations || {});
+      const rep = `${c.party?.name || '[représentant]'}${c.party?.title ? `, ${c.party.title}` : ''}`;
+      const weeks = Number(f.semaines) || 1;
+      return [
+        ['Parties', ['Entre les soussignés :',
+          `Le cabinet Dominion Law Firm - Avocat & Conseil, situé ${c.cabinet_address || 'Eclipse Boulevard, angle Spanish Avenue, Los Santos'}, représenté par ${c.employer_name}${c.employer_title ? `, ${c.employer_title}` : ''}, ci-après « le Cabinet »,`,
+          `Et l’Entreprise ${c.company}${c.company_address ? `, ayant son siège à ${c.company_address}` : ''}, représentée par ${rep}, ci-après « le Client ».`]],
+        ['Objet', ['Le Client confie au Cabinet les prestations juridiques énumérées à l’article 3. Le Cabinet les exécute avec diligence, dans le respect du droit de l’État de FratWorld.']],
+        ['Prestations confiées au Cabinet', [...P.map(p => `• ${p.name}${p.price != null ? ` — ${$$(p.price)}${p.unit ? ` ${p.unit}` : ''}` : ''}${p.detail ? ` : ${p.detail}` : ''}`),
+          ...(f.autres ? bullets(f.autres) : []),
+          'Toute prestation non listée ci-dessus fait l’objet d’un accord écrit préalable, au tarif en vigueur du Cabinet.']],
+        ['Honoraires et paiement', [
+          f.forfait ? `En contrepartie, le Client verse au Cabinet un forfait de ${$$(f.forfait)} par semaine, couvrant l’ensemble des prestations de l’article 3, soit ${$$(f.forfait * weeks)} pour la durée de la convention.`
+            : 'Chaque prestation est facturée au tarif indiqué à l’article 3.',
+          `Modalités de paiement : ${String(f.paiement || PAY_WHEN[0]).replace(/^./, x => x.toLowerCase())}. Chaque paiement donne lieu à une facture inscrite au registre des deux parties (CGI, art. 220-3).`,
+          'Toute somme non réglée à son échéance suspend les prestations du Cabinet jusqu’au paiement, après un rappel écrit resté sans effet pendant 48 heures.']],
+        ['Durée', [`La convention prend effet le ${dFr(f.debut)} pour une durée de ${weeks} semaine${weeks > 1 ? 's' : ''}.`,
+          f.renouvellement === 'oui' ? 'Elle se renouvelle ensuite par périodes identiques, sauf dénonciation écrite par l’une des parties au moins 48 heures avant son échéance.' : 'Elle prend fin à son terme, sauf nouvelle convention signée par les parties.']],
+        ['Avocat référent', [`${f.referent || 'Un avocat du Cabinet'} est l’avocat référent du Client. Il est son interlocuteur pour toute demande et coordonne l’intervention des autres avocats du Cabinet.`]],
+        ['Obligations du Cabinet', ['Le Cabinet conseille le Client avec loyauté, l’informe des risques de chaque démarche et respecte le secret professionnel sur toutes les informations reçues.',
+          'Il est tenu d’une obligation de moyens : il met en œuvre toute sa compétence, sans garantir l’issue d’une procédure ou d’une négociation.',
+          'Il refuse toute mission qui le placerait en conflit d’intérêts avec le Client.']],
+        ['Obligations du Client', ['Le Client transmet au Cabinet des informations exactes et complètes, ainsi que les documents demandés dans les délais convenus.',
+          'Il règle les honoraires aux échéances prévues et informe le Cabinet de tout changement de représentant, d’adresse ou d’activité.']],
+        ['Résiliation', ['Chaque partie peut résilier la convention par écrit, avec un préavis de 7 jours.',
+          'En cas de manquement grave, non réparé 48 heures après une notification écrite, l’autre partie peut la résilier sans préavis.',
+          'Les prestations déjà réalisées restent dues.']],
+        ...(f.particulieres ? [['Clauses particulières', bullets(f.particulieres)]] : []),
+        LITIGES];
+    } }
+];
+export const DOC_BY_KEY = Object.fromEntries([...DOCS, ...CABINET_DOCS].map(d => [d.key, d]));
 // Clauses réservées à la formule Premium (3 semaines), selon la famille
 export const PREMIUM_CLAUSES = {
   travail: [P_RH, P_CONF, P_REF], rh: [P_RH, P_CONF, P_REF], rupture: [P_CONF, P_MED, P_REF],

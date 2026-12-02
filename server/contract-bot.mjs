@@ -218,6 +218,7 @@ async function partyButton(interaction, action, c, u, done) {
 
   const s = await signContract(c, party, { name: myName, discord_id: u.id });
   await caseNote(s, `signé par ${myName} (${party === 'employer' ? 'entreprise' : 'salarié'})`);
+  if (s.status === 'valide') return { defer: { type: 6 }, after: async () => { await sendFinal(s, s.employer_name); await editOriginal(interaction, { content: `✍️ Signé le ${dateFr(now())}. La convention est définitive : vous recevez la version signée.`, components: [] }); } };
   if (s.status === 'validation') return { defer: { type: 6 }, after: async () => editOriginal(interaction, (await toCabinet(s)).data) };
   return done(`✍️ Signé le ${dateFr(now())}. Le contrat attend encore la signature de ${party === 'employer' ? 'votre salarié' : 'l’entreprise'}.`);
 }

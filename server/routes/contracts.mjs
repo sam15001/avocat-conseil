@@ -291,6 +291,11 @@ route('POST', '/api/contracts/sign/:token', async ({ req, params, user }) => {
   if (action !== 'sign') fail(400, 'Action inconnue.');
   const s = await signContract(bound, 'employee', { name: String(typed).trim().slice(0, 80), discord_id: bound.employee_discord_id });
   await caseNote(s, `signé par ${name} (${c.doc ? 'autre partie' : 'salarié'}) sur le site`);
+  if (s.status === 'valide') {
+    await sendFinal(s, s.employer_name);
+    await tell(`✅ ${name} a signé la convention **${c.ref}**. Elle est définitive.`);
+    return json({ ok: true, status: s.status });
+  }
   if (s.status === 'validation') await askCabinet(s);
   await tell(`✍️ ${name} a signé ${c.doc ? 'le document' : 'le contrat'} **${c.ref}**. Un avocat du cabinet le valide maintenant.`);
   return json({ ok: true, status: s.status });
