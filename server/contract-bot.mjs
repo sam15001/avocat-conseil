@@ -96,7 +96,6 @@ async function canDraft(interaction) {
 export async function contractCommand(interaction) {
   if (!interaction.member) return eph('Utilisez /contrat sur le serveur du cabinet.');
   const employee = opt(interaction, 'salarie');
-  if (employee === userOf(interaction).id) return eph('Le salarié doit être une autre personne que vous : choisissez son compte Discord dans l’option « salarie ».');
   // Discord attend la fenêtre en moins de 3 secondes : l'accès est vérifié ici si la base répond vite, sinon à l'envoi
   const who = await Promise.race([canDraft(interaction), new Promise(ok => setTimeout(() => ok(null), 1500))]);
   if (who && !who.ok) return refusal();
@@ -200,7 +199,9 @@ export async function sendFinal(v, name) {
 }
 
 async function partyButton(interaction, action, c, u, done) {
-  const party = u.id === c.employer_discord_id ? 'employer' : u.id === c.employee_discord_id ? 'employee' : null;
+  // Même compte Discord des deux côtés (un joueur, deux personnages) : la signature manquante est celle du salarié
+  const both = u.id === c.employer_discord_id && u.id === c.employee_discord_id;
+  const party = both ? (c.signatures?.employer ? 'employee' : 'employer') : u.id === c.employer_discord_id ? 'employer' : u.id === c.employee_discord_id ? 'employee' : null;
   if (!party) return eph('Ce contrat ne vous concerne pas.');
   if (c.status === 'refuse') return done(`Ce contrat a été refusé par ${c.refused_by}.`);
   if (c.signatures?.[party]) return done(`Vous avez déjà signé ce contrat le ${dateFr(c.signatures[party].at)}.`);

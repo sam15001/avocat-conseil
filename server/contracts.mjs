@@ -91,7 +91,8 @@ function articles(c) {
       'Conformément au décret n° 2026-011, l’Employeur fournit gratuitement au Salarié une tenue identifiable portant le logo ou le nom de l’Entreprise. Le Salarié la porte lorsqu’il est au contact du public ou visible depuis la voie publique.'
     ]],
     ['Obligations du Salarié', [
-      'Le Salarié respecte le règlement intérieur et les consignes de l’Employeur, ainsi que ses obligations de loyauté, de discrétion et de confidentialité. Pendant la durée du contrat, il s’interdit toute activité concurrente et ne divulgue aucune information confidentielle de l’Entreprise.',
+      'Le Salarié respecte le règlement intérieur et les consignes de l’Employeur, ainsi que ses obligations de loyauté, de discrétion et de confidentialité. Il ne divulgue aucune information confidentielle de l’Entreprise.',
+      'Cumul d’emplois : le Salarié peut occuper un ou plusieurs autres emplois dans d’autres entreprises, à condition que ses horaires restent compatibles avec le présent contrat. Il informe l’Employeur de ces emplois et ne travaille pas pour une entreprise concurrente directe sans son accord écrit.',
       'Il signale sans délai tout incident ou risque pour la sécurité du lieu de travail, des personnes ou des biens.'
     ]],
     ['Obligations de l’Employeur', [

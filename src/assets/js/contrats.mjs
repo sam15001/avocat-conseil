@@ -69,7 +69,8 @@ function openForm(box, ctx, done, edit = null) {
       <div class="field"><span class="label">Type de contrat</span><div class="chips">${Object.entries(TYPES).map(([k, l]) => `<label class="chip${ctx.rights?.types?.[k] === false ? ' off' : ''}"><input type="radio" name="type" value="${k}" ${k === firstType ? 'checked' : ''} ${ctx.rights?.types?.[k] === false ? 'disabled' : ''}><span>${l}${ctx.rights?.types?.[k] === false ? ' · module non souscrit' : ''}</span></label>`).join('')}</div></div>
       <div class="cf-grid">
         <div class="field" id="cf-dur" ${firstType === 'CDI' ? 'hidden' : ''}><label for="cf-d">Durée</label><input class="input" id="cf-d" name="duration" maxlength="60" placeholder="Ex. : 3 mois"></div>
-        <div class="field"><label for="cf-et">Votre fonction dans l’entreprise</label><input class="input" id="cf-et" name="employer_title" maxlength="60" value="Gérant"></div>
+        <div class="field"><label for="cf-en">Signataire pour l’entreprise (employeur)</label><input class="input" id="cf-en" name="employer_name" maxlength="80" value="${esc(ctx.me_name || '')}" placeholder="Ex. : Tony Castellano"></div>
+        <div class="field"><label for="cf-et">Sa fonction dans l’entreprise</label><input class="input" id="cf-et" name="employer_title" maxlength="60" value="Gérant"></div>
       </div>
     </fieldset>
 
@@ -201,7 +202,7 @@ function openForm(box, ctx, done, edit = null) {
     const set = (sel, v) => { const el = $(sel, f); if (el && v != null) el.value = v; };
     if (ctx.companies.some(c => c.id === edit.company_id)) { $('#cf-co', f).value = String(edit.company_id); st.company = ctx.companies.find(c => c.id === edit.company_id); renderCompany(); }
     const r = $(`input[name=type][value="${edit.type}"]`, f); if (r) { r.disabled = false; r.checked = true; $('#cf-dur', f).hidden = edit.type === 'CDI'; }
-    set('#cf-d', edit.duration); set('#cf-et', edit.employer_title);
+    set('#cf-d', edit.duration); set('#cf-et', edit.employer_title); set('#cf-en', edit.employer_name);
     set('#cf-ln', edit.employee?.last_name); set('#cf-fn', edit.employee?.first_name); set('#cf-bd', edit.employee?.birth_date); set('#cf-bp', edit.employee?.birth_place); set('#cf-dc', edit.employee?.discord_id);
     const idx = (sector()?.positions || []).findIndex(p => p.title === edit.position);
     st.positionIdx = idx >= 0 ? idx : 'autre'; $('#cf-pp', f).value = String(st.positionIdx);
@@ -220,7 +221,7 @@ function openForm(box, ctx, done, edit = null) {
   const body = () => {
     const v = n => f.elements[n]?.value ?? '';
     return {
-      company_id: +v('company_id'), type: $('input[name=type]:checked', f).value, duration: v('duration'), employer_title: v('employer_title'),
+      company_id: +v('company_id'), type: $('input[name=type]:checked', f).value, duration: v('duration'), employer_title: v('employer_title'), employer_name: v('employer_name'),
       employee: { last_name: v('last_name'), first_name: v('first_name'), birth_date: v('birth_date'), birth_place: v('birth_place'), discord_id: v('discord_id').trim() },
       position: v('position'), missions: st.missions.filter(m => m.on).map(m => m.text),
       salary: Number(v('salary') || 0), salary_mode: v('salary_mode'), commission_rate: v('commission_rate'), commission_base: v('commission_base'), salary_period: v('salary_period'), hours: Number(v('hours')), trial_days: Number(v('trial_days')), start_date: v('start_date'), workplace: v('workplace'),
@@ -381,7 +382,8 @@ function openDocForm(box, ctx, done) {
     <fieldset class="cf-step"><legend><span class="n">1</span>Entreprise et document</legend>
       <div class="cf-grid">
         <div class="field"><label for="df-co">Entreprise</label><select class="input" id="df-co" name="company_id">${ctx.companies.length > 1 ? '<option value="">Choisir l’entreprise…</option>' : ''}${ctx.companies.map(c => `<option value="${c.id}">${esc(c.name)}</option>`).join('')}</select></div>
-        <div class="field"><label for="df-et">Votre fonction dans l’entreprise</label><input class="input" id="df-et" name="employer_title" maxlength="60" value="Gérant"></div>
+        <div class="field"><label for="df-en">Signataire pour l’entreprise</label><input class="input" id="df-en" maxlength="80" value="${esc(ctx.me_name || '')}" placeholder="Ex. : Tony Castellano"></div>
+        <div class="field"><label for="df-et">Sa fonction dans l’entreprise</label><input class="input" id="df-et" name="employer_title" maxlength="60" value="Gérant"></div>
       </div>
       <div class="field"><label for="df-doc">Document</label><select class="input" id="df-doc">${fams.map(([k, l, list]) => `<optgroup label="${esc(l)}">${list.map(d => `<option value="${d.key}" ${M[d.key]?.active ? '' : 'disabled'} ${d === first ? 'selected' : ''}>${esc(d.title)}${M[d.key]?.active ? (M[d.key].premium ? ' · Premium' : '') : ' · module non souscrit'}</option>`).join('')}</optgroup>`).join('')}</select>
         <div id="df-info" class="cf-sector"></div></div>
@@ -442,7 +444,7 @@ function openDocForm(box, ctx, done) {
 
   const body = () => {
     const d = doc(), val = id => $(id, f)?.value?.trim() || '';
-    return { doc: d.key, company_id: +$('#df-co', f).value, employer_title: val('#df-et'), case_number: val('#df-case'),
+    return { doc: d.key, company_id: +$('#df-co', f).value, employer_title: val('#df-et'), employer_name: val('#df-en'), case_number: val('#df-case'),
       fields: Object.fromEntries($$('[data-f]', f).map(el => [el.dataset.f, el.value])),
       party: d.party ? { name: val('#df-pn'), title: val('#df-pt'), address: val('#df-pa'), discord_id: val('#df-pd') } : null,
       clauses: $$('[data-dcl]:checked', f).map(c => ({ id: c.dataset.dcl, text: $(`[data-dclt="${c.dataset.dcl}"]`, f).value })),

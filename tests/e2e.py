@@ -505,7 +505,7 @@ with sync_playwright() as p:
     cid = [x for x in api(r, '/admin/clients')[1]['clients'] if x['discord_id'] == CIT][0]['id']
     check('Admin : accès au service de rédaction accordé au client', api(r, f'/admin/users/{cid}', 'PATCH', {'documents_access': True})[0] == 200)
     resp = interaction({'type': 2, 'data': {'name': 'contrat', 'options': [{'name': 'salarie', 'value': CIT}]}, 'member': member(CIT, [])})
-    check('Salarié = soi-même : refusé', 'autre personne' in resp['data']['content'], resp)
+    check('Salarié = même compte Discord (autre personnage) : formulaire ouvert', resp['type'] == 9, resp)
     resp = interaction({'type': 2, 'data': {'name': 'contrat', 'options': copts}, 'member': member(CIT, [])})
     tpl = resp['data']['components'][0]['components'][0].get('value', '') if resp['type'] == 9 else ''
     check('/contrat ouvre un texte pré-rempli à compléter', resp['type'] == 9 and 'Nom du salarié :' in tpl and 'Type de contrat (CDI, CDD ou CTT) : CDI' in tpl, resp)
@@ -794,7 +794,7 @@ with sync_playwright() as p:
     check('PDF : 100 % commission avec minimum garanti de 1 000 $', 'exclusivement à la commission' in tc2 and 'minimum garanti' in tc2 and '1 000 $' in tc2, (st, tc2[tc2.find('RÉMUNÉRATION'):][:600]))
     for k in (kc, kc2): api(c, f"/contracts/{k['contract']['id']}", 'DELETE')
     tok1 = k1['sign_link'].split('t=')[1]
-    check('L’employeur ne peut pas signer à la place du salarié', api(c, f'/contracts/sign/{tok1}')[0] == 403)
+    check('Employeur connecté : il doit recopier le nom du salarié pour signer', api(c, f'/contracts/sign/{tok1}', 'POST', {'action': 'sign', 'name': 'Tony Moretti'})[0] == 400)
     anon = browser.new_context().new_page()
     st_, inf_ = anon.request.get(BASE + f'/api/contracts/sign/{tok1}').status, None
     check('Lien de signature ouvert sans compte ni Discord', st_ == 200)
@@ -1004,7 +1004,7 @@ with sync_playwright() as p:
     st, adm = api(r, '/admin/contracts')
     check('Administration : documents listés avec leur titre', any(x['type'] == 'Règlement intérieur' and x['status'] == 'valide' for x in adm['contracts']))
     tok = dav['sign_link'].split('t=')[1]
-    check('L’auteur du document ne peut pas signer à la place du salarié', api(j3, f'/contracts/sign/{tok}')[0] == 403)
+    check('Document déjà signé : nouvelle signature impossible', api(j3, f'/contracts/sign/{tok}', 'POST', {'action': 'sign', 'name': 'Lucia Reyes'})[0] == 400)
     # Interface
     j3.goto(BASE + '/espace-client.html#contrats'); j3.reload(); j3.wait_for_selector('#doc-new'); j3.click('#doc-new'); j3.wait_for_selector('#df')
     j3.select_option('#df-co', str(bar_id)); j3.select_option('#df-doc', 'nda'); j3.wait_for_timeout(100)
@@ -1142,6 +1142,11 @@ with sync_playwright() as p:
     check('Administration › Clients : bouton « Synchroniser » et « Jamais (membre Discord) »', 'Jamais (membre Discord)' in r.inner_text('#client-results'))
     r.screenshot(path=f'{SHOTS}/40-membres-discord.png')
     print('\n[10l] Modifier un contrat')
+    st, kt = api(c, '/contracts', 'POST', {**base, 'employee': {**base['employee'], 'first_name': 'Tony', 'last_name': 'Castellano', 'discord_id': CIT}})
+    check('Même joueur, deux personnages : salarié avec le même compte Discord que l’employeur accepté', st == 201, (st, kt))
+    check('… et il signe en recopiant le nom du personnage', st == 201 and api(c, f"/contracts/sign/{kt['sign_link'].split('t=')[1]}", 'POST', {'action': 'sign', 'name': 'Tony Castellano'})[0] == 200)
+    tkt = flat(pdf_text(c, f"/contracts/{kt['contract']['id']}/pdf")) if st == 201 else ''
+    check('Contrat : cumul d’emplois autorisé', 'Cumul d’emplois' in tkt and 'autres emplois' in tkt)
     st, ke = api(c, '/contracts', 'POST', {**base, 'employee': {**base['employee'], 'discord_id': CIT2}})
     st, ed = api(c, f"/contracts/{ke['contract']['id']}/edit")
     check('Contrat en attente : données de modification fournies à l’auteur', st == 200 and ed['contract']['employee']['first_name'] == base['employee']['first_name'])
@@ -1155,9 +1160,13 @@ with sync_playwright() as p:
     check('… et signe avec le nouveau nom', browser.new_context().new_page().request.post(BASE + f"/api/contracts/sign/{ke2['sign_link'].split('t=')[1]}", headers={**H, 'content-type': 'application/json'}, data=json.dumps({'action': 'sign', 'name': 'Tony Castellano'})).status == 200)
     api(a1, f"/admin/contracts/{ke['contract']['id']}/validate", 'POST')
     check('Contrat validé : l’auteur ne peut plus le modifier, la direction oui', api(c, f"/contracts/{ke['contract']['id']}/edit")[0] == 404 and api(d, f"/contracts/{ke['contract']['id']}/edit")[0] == 200)
+    st, kt = api(d, '/contracts', 'POST', {**base, 'employer_name': 'Tony Castellano', 'employer_title': 'Gérant', 'employee': {**base['employee'], 'discord_id': ''}})
+    tkt = flat(pdf_text(d, f"/contracts/{kt['contract']['id']}/pdf"))
+    check('Signataire pour l’entreprise choisi (Tony Castellano, gérant) : dans le contrat et la signature', st == 201 and 'représentée par Tony Castellano' in tkt and tkt.count('Tony Castellano') >= 2, tkt[:500])
+    check('… repris dans le formulaire de modification', api(d, f"/contracts/{kt['contract']['id']}/edit")[1]['contract']['employer_name'] == 'Tony Castellano')
     c.goto(BASE + '/espace-client.html#contrats'); c.reload(); c.wait_for_selector('[data-edit-ct]')
     c.click('[data-edit-ct]'); c.wait_for_selector('#cf'); c.wait_for_timeout(300)
-    check('Interface : formulaire prérempli « Modifier le contrat »', 'Modifier le contrat' in c.inner_text('#cf') and c.input_value('#cf-ln') != '')
+    check('Interface : formulaire prérempli « Modifier le contrat », champ « Signataire pour l’entreprise »', 'Modifier le contrat' in c.inner_text('#cf') and c.input_value('#cf-ln') != '' and c.input_value('#cf-en') != '')
     c.screenshot(path=f'{SHOTS}/41-modifier-contrat.png')
     a1id = api(a1, '/me')[1]['user']['id']
     api(r, f'/admin/clients/{cid}/referent', 'PUT', {'lawyer_id': a1id, 'transfer': False})

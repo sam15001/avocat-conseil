@@ -49,7 +49,6 @@ async function readDoc(req, user) {
     const p = b.party || {};
     const discord = String(p.discord_id || '').trim();
     if (discord && !/^\d{15,22}$/.test(discord)) fail(400, 'Identifiant Discord : 15 à 22 chiffres (clic droit sur le profil, « Copier l’identifiant »).');
-    if (discord && discord === user.discord_id) fail(400, 'L’autre partie doit être une autre personne que vous.');
     party = { name: str(p.name, d.party.kind === 'salarie' ? 'Nom du salarié' : 'Nom de l’autre partie', { min: 2, max: 80 }),
       title: str(p.title, 'Qualité', { optional: true, max: 80 }) || null, address: str(p.address, 'Adresse', { optional: true, max: 120 }) || null,
       discord_id: discord || null };
@@ -60,12 +59,12 @@ async function readDoc(req, user) {
   if (!mod.premium && (picked.length || extra)) fail(403, 'Les clauses supplémentaires et la clause libre sont réservées à la formule Premium (module payé pour 3 semaines).');
   const known = new Map((PREMIUM_CLAUSES[d.family] || []).map(k => [k.id, k]));
   const clause_list = picked.map(k => { const base = known.get(k.id) || fail(400, 'Clause inconnue pour ce document.'); return { title: base.title, text: str(k.text ?? base.text, base.title, { max: 900 }) }; });
-  const employer_name = user.rp_name || displayName(user);
+  const employer_name = str(b.employer_name, 'Signataire pour l’entreprise', { optional: true, max: 80 }) || user.rp_name || displayName(user);
   return { co, case_number: String(b.case_number || '').trim() || null, d, data: {
     doc: d.key, type: 'DOC', family: d.family, tier: mod.premium ? 'premium' : 'standard',
     company: co.name, company_id: co.id, sector: co.sector, activity: co.activity || null, company_address: co.address || null,
     employer_title: str(b.employer_title, 'Votre fonction', { optional: true, max: 60 }) || 'Gérant',
-    employer_name, employer_user_id: user.id, employer_discord_id: user.discord_id || null,
+    employer_name, drafted_by: user.rp_name || displayName(user), employer_user_id: user.id, employer_discord_id: user.discord_id || null,
     fields, party, employee: { first_name: party?.name || '', last_name: '' }, employee_discord_id: party?.discord_id || null,
     position: titleOf({ doc: d.key }), missions: [],
     required_clauses: d.sectorRules ? requiredClauses(co.sector) : [], clause_list, clauses: extra, source: 'site'
@@ -86,7 +85,7 @@ route('POST', '/api/documents', async ({ req, user }) => {
   let c = await createContract({ ...data, ...(counter ? { sign_token: crypto.randomBytes(18).toString('base64url') } : {}) });
   c = found.kase ? await attachToCase(c, found.kase, user.id) : await autoFile(c, user.id);
   c = await signContract(c, 'employer', { name: data.employer_name, discord_id: user.discord_id || null });
-  await caseNote(c, `rédigé sur le site et signé par ${data.employer_name} (entreprise)`);
+  await caseNote(c, `rédigé sur le site${data.drafted_by && data.drafted_by !== data.employer_name ? ` par ${data.drafted_by}` : ''} et signé par ${data.employer_name} (entreprise)`);
   const pdf = await contractPdf(c);
   let dm = null;
   if (c.status === 'validation') await askCabinet(c);
