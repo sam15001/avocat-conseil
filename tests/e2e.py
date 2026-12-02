@@ -1085,6 +1085,14 @@ with sync_playwright() as p:
     r.click('#cl-sub'); r.wait_for_selector('#sub-total')
     check('Fiche client : la fenêtre d’abonnement s’ouvre', r.locator('[data-sub-item]').count() == 50)
     r.keyboard.press('Escape'); r.keyboard.press('Escape')
+    ka = api(c, '/contracts', 'POST', {**base, 'employee': {**base['employee'], 'discord_id': ''}})[1]
+    kb = api(c, '/contracts', 'POST', {**base, 'employee': {**base['employee'], 'discord_id': ''}})[1]
+    mcases = [x for x in api(c, '/cases')[1]['cases'] if x['title'] == 'Service documentaire — Premium Deluxe Motorsport']
+    check('Contrats sans dossier choisi : rangés dans le dossier « Service documentaire » de l’entreprise (un seul)', ka.get('case_number') and ka['case_number'] == kb.get('case_number') and len(mcases) == 1, (ka.get('case_number'), kb.get('case_number'), mcases))
+    st, kd = api(c, f"/cases/{ka['case_number']}")
+    check('… le dossier liste les contrats et apparaît chez le client', st == 200 and {ka['contract']['ref'], kb['contract']['ref']} <= {x['ref'] for x in kd['contracts']})
+    st, ki = api(d, '/contracts', 'POST', {**base, 'company_id': [x for x in api(d, '/contracts/context')[1]['companies'] if x['name'] == 'Dominion Law Firm'][0]['id'], 'position': 'Juriste', 'employee': {**base['employee'], 'discord_id': ''}})
+    check('Contrats de l’équipe du cabinet : pas de dossier client', st == 201 and not ki.get('case_number'), ki.get('case_number'))
     a1id = api(a1, '/me')[1]['user']['id']
     api(r, f'/admin/clients/{cid}/referent', 'PUT', {'lawyer_id': a1id, 'transfer': False})
     st, lc = api(a1, '/lawyer/contracts')

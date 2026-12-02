@@ -2,9 +2,9 @@
 import crypto from 'node:crypto';
 import { route } from '../router.mjs';
 import { json, readJson, str, int, fail } from '../http.mjs';
-import { all, insert, update, remove, now } from '../store.mjs';
+import { all, get, insert, update, remove, now } from '../store.mjs';
 import { CONTRACT_TYPES, contractStatus, contractPdf, createContract, getContract, listContracts, signContract, refuseContract, parseBirth, dateFr,
-  findCaseForContract, attachToCase, caseNote, contractSummary, partyName, titleOf, needsCounter } from '../contracts.mjs';
+  findCaseForContract, attachToCase, autoFile, caseNote, contractSummary, partyName, titleOf, needsCounter } from '../contracts.mjs';
 import { listCompanies, getCompany, companiesOf, canDraftOnSite, cleanCompany } from '../companies.mjs';
 import { SECTOR_BY_KEY, requiredClauses, sectorLabel, suggestedClauses } from '../../shared/sectors.mjs';
 import { STANDARD_MAX_CLAUSES } from '../../shared/offers.mjs';
@@ -156,7 +156,7 @@ route('POST', '/api/contracts', async ({ req, user }) => {
   const found = await findCaseForContract({ number: case_number, company: co.name, siteUserId: user.id, staff: user.role >= 1 });
   if (found.err) fail(400, found.err);
   let c = await createContract({ ...data, sign_token: crypto.randomBytes(18).toString('base64url') });
-  if (found.kase) c = await attachToCase(c, found.kase, user.id);
+  c = found.kase ? await attachToCase(c, found.kase, user.id) : await autoFile(c, user.id);
   c = await signContract(c, 'employer', { name: data.employer_name, discord_id: user.discord_id || null });
   await caseNote(c, `rédigé sur le site et signé par ${data.employer_name} (entreprise)`);
   const pdf = await contractPdf(c), emp = `${c.employee.first_name} ${c.employee.last_name}`;
@@ -167,7 +167,7 @@ route('POST', '/api/contracts', async ({ req, user }) => {
     channelFile('requests', { embeds: [{ color: GOLD, title: `Contrat rédigé sur le site — ${c.ref}`,
       description: `${CONTRACT_TYPES[c.type]}\n**Entreprise :** ${c.company} · ${sectorLabel(c.sector, c.activity)}\n**Employeur :** ${c.employer_name} (signé)\n**Salarié :** ${emp} · ${c.position}\nEn attente de la signature du salarié.` }] }, filename(c), pdf)
   ]);
-  return json({ contract: contractSummary(c), sign_link: signLink(c), dm: dm ? !!dm.ok : null, case_number: found.kase?.number || null }, 201);
+  return json({ contract: contractSummary(c), sign_link: signLink(c), dm: dm ? !!dm.ok : null, case_number: c.case_id ? (await get('cases', c.case_id))?.number || null : null }, 201);
 }, { auth: 'user' });
 
 // Mes contrats : comme représentant d'entreprise ou comme salarié

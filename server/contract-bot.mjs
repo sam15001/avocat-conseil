@@ -2,7 +2,7 @@
 import crypto from 'node:crypto';
 import { all, get, rtdb, now } from './store.mjs';
 import { getSettings, roleFromDiscordRoles } from './config.mjs';
-import { CONTRACT_TYPES, contractStatus, titleOf, partyName, needsCounter, contractPdf, createContract, getContract, signContract, refuseContract, parseBirth, dateFr, findCaseForContract, attachToCase, caseNote } from './contracts.mjs';
+import { CONTRACT_TYPES, contractStatus, titleOf, partyName, needsCounter, contractPdf, createContract, getContract, signContract, refuseContract, parseBirth, dateFr, findCaseForContract, attachToCase, autoFile, caseNote } from './contracts.mjs';
 import { dmFile, channelFile, linkButtons, discordFetch, editOriginal } from './discord.mjs';
 import { findCompanyByName } from './companies.mjs';
 import { requiredClauses } from '../shared/sectors.mjs';
@@ -135,7 +135,7 @@ async function submitContract(interaction) {
     required_clauses: requiredClauses(co.sector, fields.employee, fields.start_date) });
   let c = await createContract({ ...fields, tier: who.rights.modules[fields.type]?.premium ? 'premium' : 'standard', source: 'discord', clauses: clauses || null, employee_discord_id: employee, employer_discord_id: userOf(interaction).id,
     employer_name: who.site?.rp_name || nameOf(userOf(interaction), interaction.member), requested_by_user_id: who.site?.id ?? null });
-  if (found.kase) c = await attachToCase(c, found.kase, who.site?.id ?? null);
+  c = found.kase ? await attachToCase(c, found.kase, who.site?.id ?? null) : await autoFile(c, who.site?.id ?? null);
   return sendForSignature(c, found.kase);
 }
 

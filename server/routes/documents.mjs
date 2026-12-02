@@ -3,8 +3,8 @@
 import crypto from 'node:crypto';
 import { route } from '../router.mjs';
 import { json, readJson, str, fail } from '../http.mjs';
-import { now } from '../store.mjs';
-import { contractPdf, createContract, signContract, parseBirth, findCaseForContract, attachToCase, caseNote, contractSummary, titleOf, needsCounter } from '../contracts.mjs';
+import { get, now } from '../store.mjs';
+import { contractPdf, createContract, signContract, parseBirth, findCaseForContract, attachToCase, autoFile, caseNote, contractSummary, titleOf, needsCounter } from '../contracts.mjs';
 import { companiesOf, canDraftOnSite } from '../companies.mjs';
 import { requiredClauses, sectorLabel } from '../../shared/sectors.mjs';
 import { DOC_BY_KEY, FAMILIES, PREMIUM_CLAUSES } from '../../shared/documents.mjs';
@@ -84,7 +84,7 @@ route('POST', '/api/documents', async ({ req, user }) => {
   if (found.err) fail(400, found.err);
   const counter = needsCounter(data);
   let c = await createContract({ ...data, ...(counter ? { sign_token: crypto.randomBytes(18).toString('base64url') } : {}) });
-  if (found.kase) c = await attachToCase(c, found.kase, user.id);
+  c = found.kase ? await attachToCase(c, found.kase, user.id) : await autoFile(c, user.id);
   c = await signContract(c, 'employer', { name: data.employer_name, discord_id: user.discord_id || null });
   await caseNote(c, `rédigé sur le site et signé par ${data.employer_name} (entreprise)`);
   const pdf = await contractPdf(c);
@@ -97,5 +97,5 @@ route('POST', '/api/documents', async ({ req, user }) => {
     await channelFile('requests', { embeds: [{ color: GOLD, title: `Document rédigé sur le site — ${c.ref}`,
       description: `${d.title} · ${FAMILIES[d.family]}${c.tier === 'premium' ? ' · Premium' : ''}\n**Entreprise :** ${c.company} · ${sectorLabel(c.sector, c.activity)}\n**Signé par :** ${c.employer_name}\n**${d.party.who} :** ${c.party.name}\nEn attente de sa signature.` }] }, filename(c), pdf);
   }
-  return json({ contract: contractSummary(c), sign_link: counter ? signLink(c) : null, dm: dm ? !!dm.ok : null, case_number: found.kase?.number || null }, 201);
+  return json({ contract: contractSummary(c), sign_link: counter ? signLink(c) : null, dm: dm ? !!dm.ok : null, case_number: c.case_id ? (await get('cases', c.case_id))?.number || null : null }, 201);
 }, { auth: 'user' });

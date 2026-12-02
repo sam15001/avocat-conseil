@@ -40,7 +40,16 @@ export async function ensureSeeded() {
   }
   await upgradeCatalog();
   await seedCompanies();
+  await fileOldContracts();
   done = true;
+}
+
+// Une fois : les contrats déjà rédigés sans dossier rejoignent le dossier « Service documentaire » de leur entreprise
+async function fileOldContracts() {
+  const r = await rtdb.txn('meta/docs_cases_v', v => (Number(v) >= 1 ? undefined : 1));
+  if (!r.committed) return;
+  const { listContracts, autoFile } = await import('./contracts.mjs');
+  for (const c of (await listContracts()).filter(c => !c.case_id && c.company_id && c.status !== 'refuse').reverse()) await autoFile(c).catch(() => null);
 }
 
 // Entreprises du groupe enregistrées d'office (une seule fois) : la direction peut rédiger leurs contrats tout de suite

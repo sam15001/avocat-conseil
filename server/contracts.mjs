@@ -289,6 +289,34 @@ export async function findCaseForContract({ number, company, siteUserId, staff }
   return mine.length === 1 ? { kase: mine[0] } : {};
 }
 
+// Sans dossier choisi, les contrats d'une entreprise cliente sont rangés dans son dossier « Service documentaire » (créé au besoin).
+// Client du dossier : l'auteur s'il représente l'entreprise, sinon son premier représentant. Avocat : le référent du client, sinon l'avocat qui a rédigé.
+export async function ensureDocsCase(contract) {
+  if (contract.case_id || !contract.company_id) return null;
+  const co = await get('companies', contract.company_id);
+  if (!co || co.internal) return null;
+  const reps = (Array.isArray(co.rep_ids) ? co.rep_ids : Object.values(co.rep_ids || {})).map(Number).filter(Boolean);
+  const clientId = reps.includes(contract.employer_user_id) ? contract.employer_user_id : reps[0] || contract.employer_user_id;
+  if (!clientId) return null;
+  const cases = await all('cases');
+  const open = cases.find(k => k.docs_company_id === co.id && !CLOSED.includes(k.status));
+  if (open) return open;
+  const [client, author] = await Promise.all([get('users', clientId), get('users', contract.employer_user_id)]);
+  const lawyerId = client?.referent_lawyer_id || ((author?.role ?? 0) >= 1 ? author.id : null);
+  const seq = await nextId('case_number'), t = now();
+  const k = await insert('cases', { number: `AC-${t.slice(0, 4)}-${String(seq).padStart(4, '0')}`, client_id: clientId, client_kind: 'entreprise', company: co.name,
+    domain: 'affaires', service: null, title: `Service documentaire — ${co.name}`, docs_company_id: co.id,
+    description: `Dossier ouvert automatiquement : contrats de travail et documents de ${co.name} rédigés avec le cabinet (${sectorLabel(co.sector, co.activity)}).`,
+    status: lawyerId ? 'en_cours' : 'recue', lawyer_id: lawyerId || null, lawyer_accepted: lawyerId ? true : null, updated_at: t });
+  await addEvent(k.id, { type: 'created', to_status: k.status, message: `Dossier « Service documentaire » ouvert pour ${co.name}` });
+  return k;
+}
+export async function autoFile(contract, actorId = null) {
+  if (contract.case_id) return contract;
+  const k = await ensureDocsCase(contract);
+  return k ? attachToCase(contract, k, actorId) : contract;
+}
+
 export async function attachToCase(contract, kase, actorId = null) {
   await update('contracts', contract.id, { case_id: kase.id, updated_at: now() });
   await addEvent(kase.id, { actor_id: actorId, type: 'contract', message: `${contract.doc ? 'Document' : 'Contrat'} joint au dossier : ${contract.ref} (${contract.doc ? titleOf(contract) : contract.type}${partyName(contract) ? ` — ${partyName(contract)}` : ''}${contract.doc ? '' : `, ${contract.position}`})` });
