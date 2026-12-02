@@ -91,7 +91,7 @@ export function weekReport(lg, cfg, week) {
   const payroll = commissions + fixes + primes_total, net = after_tax - payroll;
   const reserve = net > 0 ? pct(net, cfg.reserve) : 0;
   const partnerIds = lg.users.filter(u => Math.max(u.site_role || 0, u.discord_role || 0) >= 3 && !u.disabled && lg.L.has(u.id)).map(u => u.id);
-  const partners_total = Math.max(0, net - reserve);
+  const partners_total = partnerIds.length ? Math.max(0, net - reserve) : 0;   // sans associé, tout reste dans la trésorerie
   const each = partnerIds.length ? Math.floor(partners_total / partnerIds.length) : 0;
   const alerts = [];
   if (payroll && payroll > Math.max(0, after_tax)) alerts.push({ kind: 'warn', text: `Les paies (${dot(payroll)}) dépassent ce qui reste après l'impôt (${dot(Math.max(0, after_tax))}). L'IRS peut majorer le taux jusqu'à +5 points (art. 220-4 et 220-6).` });
