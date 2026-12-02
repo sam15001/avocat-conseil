@@ -1,5 +1,5 @@
 // Espace avocat
-import { api, $, $$, esc, toast, tabs, requireRole, statusPill, domainName, fmtDate, fmtDateTime, fmtDay, withLoading, confirmModal, modal, dashShell, discordBadge, kpiCard } from './app.mjs';
+import { api, $, $$, esc, toast, tabs, requireRole, statusPill, domainName, fmtDate, fmtDateTime, fmtDay, withLoading, confirmModal, modal, dashShell, discordBadge, kpiCard, sendToEmployee } from './app.mjs';
 import { lawyerFields, bindPhoto, readLawyerForm } from './lawyer-form.mjs';
 import { WEEKDAYS } from './domains.mjs';
 
@@ -19,6 +19,7 @@ function render() {
       { key: 'calendrier', icon: 'calendar', label: 'Calendrier' },
       { key: 'historique', icon: 'history', label: 'Historique' },
       { key: 'disponibilites', icon: 'clock', label: 'Disponibilités' },
+      { key: 'contrats', icon: 'pen', label: 'Contrats' },
       { key: 'paiements', icon: 'check', label: 'Paiements' },
       { key: 'fiche', icon: 'user', label: 'Ma fiche' },
       { sep: true },
@@ -28,7 +29,9 @@ function render() {
   });
   tabs(app, name => loaders[name]());
   api('/lawyer/payments').then(({ payments }) => setPayCount(payments.filter(x => x.status === 'attente').length)).catch(() => {});
+  api('/lawyer/contracts').then(({ contracts }) => setCount('contrats', contracts.filter(x => x.status === 'validation').length)).catch(() => {});
 }
+const setCount = (k, n) => { const el = $(`[data-count="${k}"]`); if (el) { el.textContent = n; el.hidden = !n; } };
 const setPayCount = n => { const el = $('[data-count="paiements"]'); if (el) { el.textContent = n; el.hidden = !n; } };
 const money = n => `${Number(n).toLocaleString('fr-FR')} $`;
 const PAY_PILL = { attente: 's-attente_docs', valide: 's-cloture', refuse: 's-refuse' };
@@ -48,15 +51,41 @@ const table = list => `<div class="table-wrap"><table class="data stack"><thead>
 document.addEventListener('click', e => { const tr = e.target.closest('tr[data-href]'); if (tr && !e.target.closest('a,button')) location.href = tr.dataset.href; });
 
 const loaders = {
+  // Contrats et documents : valider ceux de mes clients (et des autres), relancer les salariés
+  async contrats() {
+    const p = panel('contrats');
+    p.innerHTML = '<span class="loader">Chargement</span>';
+    const { contracts } = await api('/lawyer/contracts');
+    const todo = contracts.filter(c => c.status === 'validation').sort((a, b) => b.mine - a.mine);
+    setCount('contrats', todo.length);
+    const wait = contracts.filter(c => c.status === 'signature').sort((a, b) => b.mine - a.mine);
+    const done = contracts.filter(c => c.status === 'valide').slice(0, 20);
+    const row = c => `<tr><td data-label="Référence"><b>${esc(c.ref)}</b>${c.mine ? ' <span class="pill s-cloture">Votre client</span>' : ''}${c.tier === 'premium' ? ' <span class="pill tier-premium">Premium</span>' : ''}<br><span class="muted" style="font-size:.82rem">${esc(c.type)} · ${fmtDate(c.created_at)}${c.case_number ? ` · ${esc(c.case_number)}` : ''}</span></td>
+      <td data-label="Entreprise">${esc(c.company)}<br><span class="muted" style="font-size:.82rem">${esc(c.employer_name || '')}</span></td>
+      <td data-label="Salarié">${c.employee_name ? esc(c.employee_name) : '<span class="muted">—</span>'}${c.position ? `<br><span class="muted" style="font-size:.82rem">${esc(c.position)}</span>` : ''}</td>
+      <td><div style="display:flex;gap:6px;flex-wrap:wrap">${c.status === 'validation' ? `<button class="btn btn-sm" data-validate="${c.id}">Valider</button>` : ''}${c.can_send ? `<button class="btn btn-ghost btn-sm" data-send="${c.id}">${c.has_discord ? 'Renvoyer au salarié' : 'Envoyer au salarié'}</button>` : ''}${c.sign_link ? `<button class="btn btn-ghost btn-sm" data-link="${esc(c.sign_link)}">Lien de signature</button>` : ''}<a class="btn btn-ghost btn-sm" href="/api/admin/contracts/${c.id}/pdf" target="_blank" rel="noopener">PDF</a></div></td></tr>`;
+    const tbl = (list, empty) => list.length ? `<div class="table-wrap"><table class="data stack"><thead><tr><th>Référence</th><th>Entreprise</th><th>Salarié / destinataire</th><th></th></tr></thead><tbody>${list.map(row).join('')}</tbody></table></div>` : `<p class="muted">${empty}</p>`;
+    p.innerHTML = `<p class="muted" style="margin-top:0;max-width:72ch">Les contrats de vos clients (dont vous êtes l’avocat référent, ou joints à vos dossiers) sont en tête. Validez-les une fois signés par l’entreprise et le salarié : chacun reçoit la version définitive.</p>
+      <h2 style="font-size:1.6rem">À valider (${todo.length})</h2>${tbl(todo, 'Aucun contrat à valider.')}
+      <h2 style="font-size:1.6rem;margin-top:36px">En attente de signature (${wait.length})</h2><p class="muted" style="margin-top:-6px">Le salarié n’a pas encore signé : renvoyez-lui le contrat ou son lien.</p>${tbl(wait, 'Aucun.')}
+      <h2 style="font-size:1.6rem;margin-top:36px">Validés récemment</h2>${tbl(done, 'Aucun.')}`;
+    $$('[data-validate]', p).forEach(b => b.onclick = async () => {
+      const k = contracts.find(x => x.id === +b.dataset.validate);
+      if (!await confirmModal(`Valider ${k.ref} ?`, `Vous validez pour le cabinet ${k.type_label}${k.employee_name ? ` de ${k.employee_name}` : ''} chez ${k.company}. La version définitive est envoyée aux parties.`, { confirm: 'Valider' })) return;
+      try { await api(`/admin/contracts/${k.id}/validate`, { method: 'POST' }); toast('Contrat validé.'); loaders.contrats(); } catch (e) { toast(e.message, 'error'); }
+    });
+    $$('[data-send]', p).forEach(b => b.onclick = async () => { if (await sendToEmployee(contracts.find(x => x.id === +b.dataset.send))) loaders.contrats(); });
+    $$('[data-link]', p).forEach(b => b.onclick = async () => { try { await navigator.clipboard.writeText(b.dataset.link); toast('Lien copié : envoyez-le au salarié.'); } catch { prompt('Lien de signature :', b.dataset.link); } });
+  },
   // Paiements du service documentaire : vérifier la preuve, valider ou refuser avec un motif
   async paiements() {
     const p = panel('paiements');
     p.innerHTML = '<span class="loader">Chargement</span>';
     const { payments, methods } = await api('/lawyer/payments');
     setPayCount(payments.filter(x => x.status === 'attente').length);
-    const f = { status: 'attente', q: '' };
+    const f = { status: '', q: '' };
     p.innerHTML = `<p class="muted" style="margin-top:0;max-width:70ch">Les clients déclarent ici le paiement de leur abonnement au service de rédaction, avec une capture en preuve. Vérifiez le montant et le destinataire sur la capture : la validation ouvre aussitôt la rédaction des contrats. Un refus doit être motivé, le client reçoit le motif.</p>
-      <div class="toolbar"><select class="input" name="status" aria-label="Statut" style="width:auto"><option value="attente">En attente</option><option value="valide">Validés</option><option value="refuse">Refusés</option><option value="">Tous</option></select>
+      <div class="toolbar"><select class="input" name="status" aria-label="Statut" style="width:auto"><option value="">Tous</option><option value="attente">En attente</option><option value="valide">Validés</option><option value="refuse">Refusés</option><option value="">Tous</option></select>
         <input class="input search" type="search" name="q" placeholder="Rechercher : client, entreprise, référence" aria-label="Rechercher un paiement"></div>
       <div id="pay-list"></div>`;
     const norm = v => String(v ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();

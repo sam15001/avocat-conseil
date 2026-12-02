@@ -1085,6 +1085,24 @@ with sync_playwright() as p:
     r.click('#cl-sub'); r.wait_for_selector('#sub-total')
     check('Fiche client : la fenêtre d’abonnement s’ouvre', r.locator('[data-sub-item]').count() == 50)
     r.keyboard.press('Escape'); r.keyboard.press('Escape')
+    a1id = api(a1, '/me')[1]['user']['id']
+    api(r, f'/admin/clients/{cid}/referent', 'PUT', {'lawyer_id': a1id, 'transfer': False})
+    st, lc = api(a1, '/lawyer/contracts')
+    mine_c = [x for x in lc['contracts'] if x['mine']]
+    check('Espace avocat › Contrats : les contrats de mes clients (référent) sont repérés', st == 200 and mine_c and all(x['company'] for x in mine_c), [(x['ref'], x['mine']) for x in lc['contracts']][:6])
+    st, kv = api(c, '/contracts', 'POST', {**base, 'employee': {**base['employee'], 'discord_id': ''}})
+    tokv = kv['sign_link'].split('t=')[1]
+    mock('/mock/messages', 'DELETE')
+    browser.new_context().new_page().request.post(BASE + f'/api/contracts/sign/{tokv}', headers={**H, 'content-type': 'application/json'}, data=json.dumps({'action': 'sign', 'name': 'Lucia Reyes'}))
+    check('Contrat signé : l’avocat référent est mentionné dans le salon du cabinet', any(AV1 in (x.get('content') or '') and kv['contract']['ref'] in json.dumps(x) for x in messages(CH['requests'])), messages(CH['requests']))
+    a1.goto(BASE + '/espace-avocat.html#contrats'); a1.reload(); a1.wait_for_selector(f"[data-panel=contrats] [data-validate='{kv['contract']['id']}']")
+    check('Espace avocat : compteur des contrats à valider', int(a1.inner_text('[data-count="contrats"]') or 0) >= 1)
+    a1.screenshot(path=f'{SHOTS}/39-avocat-contrats.png', full_page=True)
+    a1.click(f"[data-validate='{kv['contract']['id']}']"); a1.click('.modal-foot button[type=submit]'); a1.wait_for_timeout(900)
+    check('Contrats de l’équipe du cabinet invisibles pour un avocat', all(x['company'] != 'Dominion Law Firm' for x in api(a1, '/lawyer/contracts')[1]['contracts'] + api(a1, '/admin/contracts')[1]['contracts']))
+    check('L’avocat valide le contrat de son client depuis son espace', [x for x in api(a1, '/lawyer/contracts')[1]['contracts'] if x['id'] == kv['contract']['id']][0]['status'] == 'valide')
+    a1.goto(BASE + '/espace-avocat.html#paiements'); a1.reload(); a1.wait_for_selector('.pay-card')
+    check('Espace avocat › Paiements : les abonnements enregistrés par l’administration apparaissent (filtre « Tous »)', 'Enregistré par l’administration' in a1.inner_text('#pay-list'))
     st, ap = api(a1, '/lawyer/appointments')
     today_ = date.today().isoformat()
     up = [x for x in ap['appointments'] if x['status'] == 'confirme' and x['date'] >= today_]

@@ -231,7 +231,8 @@ route('PATCH', '/api/admin/users/:id', async ({ req, params, user }) => {
 }, { auth: 2 });
 
 // ── Contrats générés depuis Discord
-route('GET', '/api/admin/contracts', async () => { const nums = new Map((await all('cases')).map(k => [k.id, k.number])); return json({ contracts: (await listContracts()).slice(0, 2000).map(c => ({ case_number: nums.get(c.case_id) || null,
+route('GET', '/api/admin/contracts', async ({ user }) => { const nums = new Map((await all('cases')).map(k => [k.id, k.number])); const internal = new Set((await all('companies')).filter(c => c.internal).map(c => c.id));
+  return json({ contracts: (await listContracts()).filter(c => user.role >= 2 || !internal.has(c.company_id)).slice(0, 2000).map(c => ({ case_number: nums.get(c.case_id) || null,
   ...contractSummary(c), employer_name: c.employer_name, signatures: c.signatures || {}, refused_by: c.refused_by || null,
   client_ids: c.client_ids, has_discord: !!c.employee_discord_id, can_send: c.status === 'signature' && !c.signatures?.employee && (!c.doc || !!c.party),
   sign_link: c.status === 'signature' && c.sign_token && !c.signatures?.employee ? `${(process.env.SITE_URL || '').replace(/\/$/, '')}/signer-contrat.html?t=${c.sign_token}` : null })) }); }, { auth: 1 });

@@ -291,3 +291,21 @@ route('POST', '/api/contracts/:id/send', async ({ req, params, user }) => {
     : 'Discord n’a pas répondu.';
   return json({ ok: false, reason: why, sign_link: signLink(c) });
 }, { auth: 'user' });
+
+// ── Espace avocat : contrats à valider, ceux de mes clients en premier
+// « Mon client » : l'auteur, un représentant de l'entreprise ou un client attribué a l'avocat pour référent, ou le contrat est joint à un de ses dossiers.
+route('GET', '/api/lawyer/contracts', async ({ user }) => {
+  const [contracts, users, companies, cases] = await Promise.all([listContracts(), all('users'), listCompanies(), all('cases')]);
+  const refOf = new Map(users.map(u => [u.id, u.referent_lawyer_id ?? null]));
+  const caseLawyer = new Map(cases.map(k => [k.id, { lawyer: k.lawyer_id, number: k.number }]));
+  const repsOf = new Map(companies.map(c => [c.id, c.rep_ids]));
+  const mine = c => [c.employer_user_id, ...(repsOf.get(c.company_id) || []), ...c.client_ids].some(id => id && refOf.get(id) === user.id)
+    || (c.case_id && caseLawyer.get(c.case_id)?.lawyer === user.id);
+  // Contrats de l'équipe du cabinet (salaires des avocats) : réservés aux responsables et à la direction
+  const internal = new Set(companies.filter(c => c.internal).map(c => c.id));
+  const list = contracts.filter(c => c.status !== 'refuse' && (user.role >= 2 || !internal.has(c.company_id))).slice(0, 300).map(c => ({ ...contractSummary(c), employer_name: c.employer_name, mine: !!mine(c),
+    case_number: caseLawyer.get(c.case_id)?.number || null, has_discord: !!c.employee_discord_id,
+    can_send: c.status === 'signature' && !c.signatures?.employee && needsCounter(c),
+    sign_link: c.status === 'signature' && c.sign_token && !c.signatures?.employee ? signLink(c) : null }));
+  return json({ contracts: list });
+}, { auth: 1 });

@@ -1,6 +1,6 @@
 // Commande /contrat : questionnaire Discord → PDF → signature de l'employeur et du salarié en message privé → validation du cabinet.
 import crypto from 'node:crypto';
-import { all, rtdb, now } from './store.mjs';
+import { all, get, rtdb, now } from './store.mjs';
 import { getSettings, roleFromDiscordRoles } from './config.mjs';
 import { CONTRACT_TYPES, contractStatus, titleOf, partyName, needsCounter, contractPdf, createContract, getContract, signContract, refuseContract, parseBirth, dateFr, findCaseForContract, attachToCase, caseNote } from './contracts.mjs';
 import { dmFile, channelFile, linkButtons, discordFetch, editOriginal } from './discord.mjs';
@@ -231,7 +231,10 @@ export async function askCabinet(s) {
   {
     const pdf = await contractPdf(s);
     const who = !needsCounter(s) ? `Signé par l’entreprise (${s.employer_name}).` : `Signé par l’entreprise (${s.employer_name}) et par ${s.doc ? 'l’autre partie' : 'le salarié'} (${partyName(s)}).`;
-    await channelFile('requests', { embeds: [{ color: GOLD, title: `${s.doc ? 'Document' : 'Contrat'} à valider — ${s.ref}`, description: `${titleOf(s)} · ${s.company}${s.tier === 'premium' ? ' · Premium' : ''}\n${who} Relisez le document joint, puis validez-le pour le cabinet.` }],
+    // L'avocat référent du client est mentionné : le contrat l'attend aussi dans son espace avocat (onglet Contrats)
+    const emp = s.employer_user_id ? await get('users', s.employer_user_id) : null;
+    const ref = emp?.referent_lawyer_id ? await get('users', emp.referent_lawyer_id) : null;
+    await channelFile('requests', { ...(ref?.discord_id ? { content: `<@${ref.discord_id}> contrat de votre client à valider (aussi dans votre espace avocat › Contrats).`, allowed_mentions: { users: [ref.discord_id] } } : {}), embeds: [{ color: GOLD, title: `${s.doc ? 'Document' : 'Contrat'} à valider — ${s.ref}`, description: `${titleOf(s)} · ${s.company}${s.tier === 'premium' ? ' · Premium' : ''}\n${who} Relisez le document joint, puis validez-le pour le cabinet.` }],
       components: [{ type: 1, components: [{ type: 2, style: 1, label: 'Valider pour le cabinet', custom_id: `cvalid:${s.id}`, emoji: { name: '⚖️' } }] }] }, filename(s), pdf);
   }
 }
