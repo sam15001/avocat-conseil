@@ -1,14 +1,26 @@
-// Comptabilité du cabinet : semaine comptable du dimanche 12 h au dimanche suivant 12 h (heure de Paris).
-// Recettes : honoraires encaissés sur les dossiers (saisis par l'avocat) + abonnements du service documentaire (paiements validés).
-// Dépenses saisies par la direction. Impôt au taux indiqué dans les réglages (rien n'est calculé tant qu'il n'est pas renseigné).
-// Les commissions des avocats sont payées sur le bénéfice après impôt ; le reste va à la réserve puis aux associés (direction).
+// Comptabilité du cabinet — même modèle que PDM Management (Code général des impôts de Fratworld, legifrat.fr) :
+// semaine du dimanche 12 h au dimanche 12 h ; CA = honoraires encaissés + abonnements validés ;
+// bénéfice imposable = CA − dépenses hors salaires (art. 220-1, 220-5) ; impôt au barème progressif (art. 220-2), ajustable ±5 pts (art. 220-6),
+// aucun impôt en cas de déficit (art. 220-1) ; reste pour les paies (art. 220-4) − commissions − salaires fixes − primes = bénéfice ou perte nette.
+// Un bénéfice net positif est ensuite réparti : réserve du cabinet, puis part des associés.
 import { all, rtdb } from './store.mjs';
 import { displayName } from './services.mjs';
 
-export const COMPTA_DEFAULTS = { rate_fees: 40, rate_subs: 15, is_rate: null, reserve: 20, lawyers: {} };
+// Barème officiel de l'impôt sur les sociétés (art. 220-2), le même que celui de PDM Management
+export const OFFICIAL_BRACKETS = [{ from: 0, to: 250000, rate: 20 }, { from: 250000, to: 1000000, rate: 25 }, { from: 1000000, to: 5000000, rate: 30 }, { from: 5000000, to: 10000000, rate: 35 }, { from: 10000000, to: null, rate: 40 }];
+export const COMPTA_DEFAULTS = { rate_fees: 40, rate_subs: 15, reserve: 20, brackets: null, lawyers: {}, weeks: {} };
+export const bracketsOf = cfg => (Array.isArray(cfg.brackets) && cfg.brackets.length ? cfg.brackets : OFFICIAL_BRACKETS);
+export function taxOn(base, brackets, adj = 0) {
+  if (base <= 0) return 0;
+  let t = 0;
+  for (const b of brackets) { const hi = b.to == null ? Infinity : b.to; if (base > b.from) t += (Math.min(base, hi) - b.from) * Math.min(100, Math.max(0, b.rate + adj)) / 100; }
+  return Math.round(t);
+}
+// Numéro de semaine (ISO) : celui du lundi qui suit l'ouverture du dimanche midi
+export const weekNumber = w => { const d = new Date(`${w}T12:00:00Z`); d.setUTCDate(d.getUTCDate() + 4); const y = new Date(Date.UTC(d.getUTCFullYear(), 0, 1)); return Math.ceil(((d - y) / 864e5 + 1) / 7); };
 export async function comptaConfig() {
   const v = (await rtdb.get('meta/compta')) || {};
-  return { ...COMPTA_DEFAULTS, ...v, lawyers: v.lawyers || {} };
+  return { ...COMPTA_DEFAULTS, ...v, lawyers: v.lawyers || {}, weeks: v.weeks || {} };
 }
 
 // ── Semaines (heure de Paris)
@@ -30,8 +42,8 @@ const pct = (n, r) => Math.round((Number(n) || 0) * (Number(r) || 0) / 100);
 
 // Lignes de recettes et de dépenses, avec la semaine de chacune
 export async function ledger() {
-  const [fees, expenses, payments, cases, companies, users, lawyers, payouts] = await Promise.all(
-    ['fees', 'expenses', 'payments', 'cases', 'companies', 'users', 'lawyers', 'payouts'].map(t => all(t)));
+  const [fees, expenses, payments, cases, companies, users, lawyers, payouts, primes] = await Promise.all(
+    ['fees', 'expenses', 'payments', 'cases', 'companies', 'users', 'lawyers', 'payouts', 'primes'].map(t => all(t)));
   const U = new Map(users.map(u => [u.id, u])), L = new Map(lawyers.map(l => [l.user_id, l]));
   const name = id => L.get(id)?.display_name || displayName(U.get(id)) || 'Cabinet';
   // Abonnement : crédité à l'avocat du dossier « Service documentaire » de l'entreprise, sinon au référent du client
@@ -45,50 +57,56 @@ export async function ledger() {
   });
   const fee = fees.map(f => ({ ...f, kind: 'honoraires', week: weekOf(f.at), amount: Number(f.amount) }));
   const exp = expenses.map(e => ({ ...e, week: weekOf(e.at), amount: Number(e.amount) }));
-  return { fees: fee, subs, expenses: exp, payouts, users, lawyers, U, L, name };
+  return { fees: fee, subs, expenses: exp, payouts, primes, users, lawyers, U, L, name };
 }
 
 // Rapport d'une semaine
 export function weekReport(lg, cfg, week) {
   const inW = r => r.week === week;
-  const fees = lg.fees.filter(inW), subs = lg.subs.filter(inW), expenses = lg.expenses.filter(inW);
-  const sum = a => a.reduce((t, r) => t + r.amount, 0);
+  const fees = lg.fees.filter(inW), subs = lg.subs.filter(inW), expenses = lg.expenses.filter(inW), primes = lg.primes.filter(p => p.week === week);
+  const sum = a => a.reduce((t, r) => t + Number(r.amount || 0), 0);
   const revenue = { fees: sum(fees), subs: sum(subs) }; revenue.total = revenue.fees + revenue.subs;
-  const expenses_total = sum(expenses), before_tax = revenue.total - expenses_total;
-  const is_rate = cfg.is_rate == null || cfg.is_rate === '' ? null : Number(cfg.is_rate);
-  const tax = is_rate == null ? 0 : Math.max(0, pct(before_tax, is_rate));
-  const after_tax = before_tax - tax;
+  const expenses_total = sum(expenses), before_tax = revenue.total - expenses_total;           // bénéfice imposable (art. 220-1)
+  const meta = cfg.weeks?.[week] || {}, adj = Math.max(-5, Math.min(5, Number(meta.adj) || 0));
+  const brackets = bracketsOf(cfg), tax = taxOn(before_tax, brackets, adj), after_tax = before_tax - tax;   // reste pour les paies (art. 220-4)
   const roleOf = id => { const u = lg.U.get(id); return Math.max(u?.site_role || 0, u?.discord_role || 0); };
-  // Associés (direction) : pas de commission par défaut, ils se partagent le résultat
+  // Associés (direction) : pas de commission par défaut, ils se partagent le bénéfice net
+  // Salaire fixe : seulement pour une semaine où le cabinet a eu une activité (comme PDM : semaine saisie)
+  const active = fees.length + subs.length + expenses.length + primes.length > 0 || lg.payouts.some(p => p.week === week);
   const rates = id => {
     const own = cfg.lawyers?.[id] || {}, partner = roleOf(id) >= 3;
-    return { rate_fees: own.rate_fees ?? (partner ? 0 : cfg.rate_fees), rate_subs: own.rate_subs ?? (partner ? 0 : cfg.rate_subs), partner };
+    return { rate_fees: own.rate_fees ?? (partner ? 0 : cfg.rate_fees), rate_subs: own.rate_subs ?? (partner ? 0 : cfg.rate_subs), fixe: active ? Number(own.fixe) || 0 : 0, partner };
   };
-  const ids = new Set([...lg.lawyers.filter(l => l.active !== false).map(l => l.user_id), ...fees.map(f => f.lawyer_id), ...subs.map(s => s.lawyer_id)].filter(x => x != null));
+  const ids = new Set([...lg.lawyers.filter(l => l.active !== false).map(l => l.user_id), ...fees.map(f => f.lawyer_id), ...subs.map(s => s.lawyer_id), ...primes.map(p => p.lawyer_id)].filter(x => x != null));
   const lawyers = [...ids].map(id => {
-    const r = rates(id), f = fees.filter(x => x.lawyer_id === id), s = subs.filter(x => x.lawyer_id === id);
+    const r = rates(id), f = fees.filter(x => x.lawyer_id === id), s = subs.filter(x => x.lawyer_id === id), pr = primes.filter(x => x.lawyer_id === id);
     const fees_total = sum(f), subs_total = sum(s);
-    const commission = pct(fees_total, r.rate_fees) + pct(subs_total, r.rate_subs);
+    const commission = pct(fees_total, r.rate_fees) + pct(subs_total, r.rate_subs), prime = sum(pr), total = commission + r.fixe + prime;
     const paid = lg.payouts.find(p => p.week === week && p.lawyer_id === id) || null;
-    return { id, name: lg.name(id), partner: r.partner, rate_fees: r.rate_fees, rate_subs: r.rate_subs, n_fees: f.length, fees: fees_total, n_subs: s.length, subs: subs_total, commission,
+    return { id, name: lg.name(id), partner: r.partner, rate_fees: r.rate_fees, rate_subs: r.rate_subs, n_fees: f.length, fees: fees_total, n_subs: s.length, subs: subs_total, commission, fixe: r.fixe,
+      prime, primes: pr.map(x => ({ id: x.id, amount: Number(x.amount), motif: x.motif, by: x.created_by_name })), total,
       paid: paid ? { amount: paid.amount, by: paid.paid_by, at: paid.paid_at } : null };
-  }).sort((a, b) => b.commission - a.commission || b.fees + b.subs - a.fees - a.subs || a.name.localeCompare(b.name));
-  const commissions = lawyers.reduce((t, l) => t + l.commission, 0);
-  const remainder = after_tax - commissions;
-  const reserve = remainder > 0 ? pct(remainder, cfg.reserve) : 0;
+  }).sort((a, b) => b.total - a.total || b.fees + b.subs - a.fees - a.subs || a.name.localeCompare(b.name));
+  const commissions = lawyers.reduce((t, l) => t + l.commission, 0), fixes = lawyers.reduce((t, l) => t + l.fixe, 0), primes_total = lawyers.reduce((t, l) => t + l.prime, 0);
+  const payroll = commissions + fixes + primes_total, net = after_tax - payroll;
+  const reserve = net > 0 ? pct(net, cfg.reserve) : 0;
   const partnerIds = lg.users.filter(u => Math.max(u.site_role || 0, u.discord_role || 0) >= 3 && !u.disabled && lg.L.has(u.id)).map(u => u.id);
-  const partners_total = Math.max(0, remainder - reserve);
+  const partners_total = Math.max(0, net - reserve);
   const each = partnerIds.length ? Math.floor(partners_total / partnerIds.length) : 0;
+  const alerts = [];
+  if (payroll && payroll > Math.max(0, after_tax)) alerts.push({ kind: 'warn', text: `Les paies (${dot(payroll)}) dépassent ce qui reste après l'impôt (${dot(Math.max(0, after_tax))}). L'IRS peut majorer le taux jusqu'à +5 points (art. 220-4 et 220-6).` });
+  if (before_tax < 0) alerts.push({ kind: 'info', text: 'Semaine déficitaire : aucun impôt n’est dû, et le déficit ne se reporte pas (art. 220-1).' });
   return {
-    week, label: weekLabel(week), revenue, expenses_total, before_tax, is_rate, tax, after_tax, commissions, remainder, reserve_rate: Number(cfg.reserve) || 0, reserve,
-    partners_total, partners: partnerIds.map(id => ({ id, name: lg.name(id), share: each })),
-    lawyers, entries: {
+    week, number: weekNumber(week), label: weekLabel(week), revenue, expenses_total, before_tax, adj, brackets, tax, effective_rate: before_tax > 0 ? Math.round((tax / before_tax) * 1000) / 10 : null, after_tax,
+    commissions, fixes, primes: primes_total, payroll, net, bank: meta.bank ?? null, reserve_rate: Number(cfg.reserve) || 0, reserve, partners_total, partners: partnerIds.map(id => ({ id, name: lg.name(id), share: each })),
+    lawyers, alerts, entries: {
       fees: fees.map(f => ({ id: f.id, at: f.at, amount: f.amount, label: f.label, case_number: f.case_number, lawyer: lg.name(f.lawyer_id), by: f.created_by_name })).sort((a, b) => b.at.localeCompare(a.at)),
       subs: subs.map(s => ({ id: s.id, at: s.at, amount: s.amount, label: s.label, lawyer: s.lawyer_id ? lg.name(s.lawyer_id) : 'Cabinet' })).sort((a, b) => b.at.localeCompare(a.at)),
-      expenses: expenses.map(e => ({ id: e.id, at: e.at, amount: e.amount, label: e.label, category: e.category, by: e.created_by_name })).sort((a, b) => b.at.localeCompare(a.at))
-    },
-    warning: remainder < 0 ? 'Les commissions dépassent le bénéfice après impôt de la semaine : le cabinet paie plus qu’il ne gagne.' : null
+      expenses: expenses.map(e => ({ id: e.id, at: e.at, amount: e.amount, label: e.label, category: e.category, proof: e.proof || null, by: e.created_by_name })).sort((a, b) => b.at.localeCompare(a.at))
+    }
   };
 }
+const dot = n => `${String(Math.round(Number(n) || 0)).replace(/\B(?=(\d{3})+(?!\d))/g, '.')} $`;
 
-export const brief = r => ({ week: r.week, label: r.label, revenue: r.revenue.total, fees: r.revenue.fees, subs: r.revenue.subs, expenses: r.expenses_total, tax: r.tax, after_tax: r.after_tax, commissions: r.commissions, remainder: r.remainder });
+export const brief = r => ({ week: r.week, number: r.number, label: r.label, revenue: r.revenue.total, fees: r.revenue.fees, subs: r.revenue.subs, expenses: r.expenses_total, before_tax: r.before_tax, tax: r.tax, after_tax: r.after_tax,
+  commissions: r.commissions, fixes: r.fixes, primes: r.primes, payroll: r.payroll, net: r.net, remainder: r.net });

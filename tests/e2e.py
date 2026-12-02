@@ -1184,17 +1184,43 @@ with sync_playwright() as p:
           and ln['commission'] == round(ln['fees'] * ln['rate_fees'] / 100) + round(ln['subs'] * ln['rate_subs'] / 100), (st, ln))
     check('Abonnements validés comptés dans le chiffre d’affaires', st == 200 and sum(h['subs'] for h in cp['history']) > 0, cp.get('history'))
     check('Responsable : ne peut pas changer les taux', api(r, '/admin/compta/config', 'PUT', {'rate_fees': 50, 'rate_subs': 15, 'reserve': 20})[0] == 403)
-    st, _ = api(d, '/admin/compta/config', 'PUT', {'rate_fees': 40, 'rate_subs': 15, 'reserve': 20, 'is_rate': '10'})
+    def bareme(base, br, adj=0):
+        t = 0
+        for b in br:
+            hi = float('inf') if b['to'] is None else b['to']
+            if base > b['from']: t += (min(base, hi) - b['from']) * min(100, max(0, b['rate'] + adj)) / 100
+        return round(t) if base > 0 else 0
     rp = api(d, '/admin/compta')[1]['report']
-    check('Direction : taux d’impôt → impôt calculé sur le bénéfice', st == 200 and rp['tax'] == round(max(0, rp['before_tax']) * 10 / 100) and rp['after_tax'] == rp['before_tax'] - rp['tax'], rp)
+    off_ = [{'from': 0, 'to': 250000, 'rate': 20}, {'from': 250000, 'to': 1000000, 'rate': 25}, {'from': 1000000, 'to': 5000000, 'rate': 30}, {'from': 5000000, 'to': 10000000, 'rate': 35}, {'from': 10000000, 'to': None, 'rate': 40}]
+    check('Impôt au barème progressif officiel (art. 220-2), comme PDM', rp['tax'] == bareme(rp['before_tax'], off_) and rp['after_tax'] == rp['before_tax'] - rp['tax'], rp)
+    check('Même calcul que PDM Management : 19.860.150 $ → 7.131.560 $ d’impôt', bareme(19860150, off_) == 7131560)
+    st, _ = api(d, '/admin/compta/config', 'PUT', {'brackets': [{'from': '0', 'to': '1.000.000', 'rate': '10'}, {'from': '1.000.000', 'to': '', 'rate': '50'}]})
+    rpb = api(d, '/admin/compta')[1]['report']
+    check('Barème personnalisé (montants avec des points)', st == 200 and rpb['tax'] == bareme(rpb['before_tax'], [{'from': 0, 'to': 1000000, 'rate': 10}, {'from': 1000000, 'to': None, 'rate': 50}]), rpb['tax'])
+    check('Barème incohérent refusé (tranches qui ne se suivent pas)', api(d, '/admin/compta/config', 'PUT', {'brackets': [{'from': 0, 'to': 100, 'rate': 10}, {'from': 200, 'to': None, 'rate': 20}]})[0] == 400)
+    api(d, '/admin/compta/config', 'PUT', {'brackets': None})
+    st, _ = api(d, '/admin/compta/week', 'PUT', {'week': cp['current'], 'adj': 2, 'bank': '24.500.000'})
+    rpa = api(d, '/admin/compta')[1]['report']
+    check('Ajustement IRS de la semaine (+2 points, art. 220-6) et solde bancaire', st == 200 and rpa['adj'] == 2 and rpa['bank'] == 24500000 and rpa['tax'] == bareme(rpa['before_tax'], off_, 2))
+    check('Ajustement hors de −5 / +5 refusé', api(d, '/admin/compta/week', 'PUT', {'week': cp['current'], 'adj': 7})[0] == 400)
+    api(d, '/admin/compta/week', 'PUT', {'week': cp['current'], 'adj': 0})
+    check('Prime sans motif refusée (justificatif, art. 220-3)', api(d, '/admin/compta/primes', 'POST', {'week': cp['current'], 'lawyer_id': kn_['lawyer_id'], 'amount': '100.000'})[0] == 400)
+    st, _ = api(d, '/admin/compta/primes', 'POST', {'week': cp['current'], 'lawyer_id': kn_['lawyer_id'], 'amount': '100.000', 'motif': 'Affaire gagnée'})
+    api(d, '/admin/compta/config', 'PUT', {'lawyers': {str(kn_['lawyer_id']): {'fixe': '50.000'}}})
+    rpp = api(d, '/admin/compta')[1]['report']; lp_ = next(x for x in rpp['lawyers'] if x['id'] == kn_['lawyer_id'])
+    check('Paies : commission + salaire fixe + prime ; bénéfice net = reste pour les paies − paies', st == 201 and lp_['prime'] == 100000 and lp_['fixe'] == 50000 and lp_['total'] == lp_['commission'] + 150000
+          and rpp['net'] == rpp['after_tax'] - rpp['payroll'], (lp_, rpp['net']))
     st, ex = api(d, '/admin/compta/expenses', 'POST', {'label': 'Loyer', 'category': 'Loyer', 'amount': '20.000'})
     rp2 = api(d, '/admin/compta')[1]['report']
     check('Dépense déduite du bénéfice', st == 201 and rp2['expenses_total'] == rp['expenses_total'] + 20000 and rp2['before_tax'] == rp['before_tax'] - 20000)
     check('Semaine en cours : commission pas encore versable', api(d, '/admin/compta/payouts', 'POST', {'week': cp['current'], 'lawyer_id': kn_['lawyer_id']})[0] == 400)
     check('Espace avocat : ma rémunération', api(d, '/lawyer/compta')[0] == 200)
     d.goto(BASE + '/administration.html#comptabilite'); d.reload(); d.wait_for_selector('.compta-nav'); d.wait_for_timeout(300)
-    check('Administration › Comptabilité : compte de résultat et commissions', 'Bénéfice après impôt' in d.inner_text('[data-panel=comptabilite]') and d.locator('table.compta').count() == 1)
+    check('Administration › Comptabilité : bilan comme PDM (KPI, compte de résultat, reste pour les paies)', 'Reste pour les paies' in d.inner_text('[data-panel=comptabilite]') and d.locator('table.compta').count() == 1 and d.locator('.cp-kpi').count() == 4)
     d.screenshot(path=f'{SHOTS}/46-comptabilite.png', full_page=True)
+    d.click('[data-cp=paies]'); d.wait_for_selector('[data-prime]'); d.locator('[data-panel=comptabilite]').screenshot(path=f'{SHOTS}/46b-paies.png')
+    d.click('[data-cp=reglages]'); d.wait_for_selector('#cg-br'); check('Réglages : barème modifiable (5 tranches) et bouton « barème officiel »', d.locator('#cg-br .cp-br').count() == 5 and d.is_visible('#cg-br-reset'))
+    d.locator('[data-panel=comptabilite]').screenshot(path=f'{SHOTS}/46c-bareme.png'); d.click('[data-cp=bilan]')
     d.goto(BASE + f'/dossier.html?n={num}'); d.wait_for_selector('#fees')
     check('Dossier : carte « Honoraires encaissés »', '150.000 $' in d.inner_text('#fees'))
     d.locator('#fees').screenshot(path=f'{SHOTS}/47-honoraires-dossier.png')

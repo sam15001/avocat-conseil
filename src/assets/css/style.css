@@ -1189,3 +1189,23 @@ table.compta tr.total td { border-top: 2px solid var(--bronze); color: var(--bro
 
 .ag-item.short { white-space: nowrap; text-overflow: ellipsis; padding-top: 2px; }
 .ag-row.short { white-space: normal; }
+
+/* Comptabilité — même présentation que PDM Management */
+.cp-tabs { display: flex; gap: 8px; flex-wrap: wrap; margin: 0 0 20px; }
+.cp-tabs button { font: inherit; font-size: .92rem; padding: 9px 18px; border: 1px solid var(--line); background: transparent; color: var(--paper); cursor: pointer; border-radius: 999px; }
+.cp-tabs button.on { background: var(--bronze); border-color: var(--bronze); color: #fff; }
+.cp-kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 14px; }
+.cp-kpi { border: 1px solid var(--line); padding: 16px 18px; display: grid; gap: 6px; background: var(--panel, transparent); }
+.cp-kpi small { font-size: .72rem; letter-spacing: .1em; text-transform: uppercase; color: var(--paper-dim); }
+.cp-kpi b { font-size: 1.55rem; font-variant-numeric: tabular-nums; }
+.cp-kpi .evo, .cp-kpi .muted { font-size: .82rem; }
+.evo.flat { color: var(--paper-dim); }
+.cp-alert { margin: 14px 0 0; padding: 12px 14px; border-left: 3px solid #D9A55B; background: rgba(217,165,91,.10); font-size: .9rem; color: var(--paper); }
+.cp-alert.info { border-left-color: var(--bronze); background: rgba(197,161,107,.08); }
+.cp-note { margin: 22px 0 0; font-size: .82rem; color: var(--paper-dim); max-width: 90ch; }
+.cp-br { display: grid; grid-template-columns: 1fr 1fr 90px 40px; gap: 8px; margin-bottom: 8px; align-items: center; }
+.cp-br.head span { font-size: .8rem; color: var(--paper-dim); }
+.prime-chip { display: inline-flex; align-items: center; gap: 4px; font-size: .8rem; border: 1px solid var(--line); padding: 2px 4px 2px 8px; margin: 0 4px 4px 0; }
+.btn-x { border: 0; background: none; color: var(--paper-dim); cursor: pointer; font-size: 1rem; line-height: 1; }
+table.compta td:not(:first-child), table.compta th:not(:first-child) { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+@media (max-width: 640px) { .cp-br { grid-template-columns: 1fr 1fr 70px 36px; } }

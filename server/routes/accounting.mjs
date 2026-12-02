@@ -3,7 +3,7 @@ import { route } from '../router.mjs';
 import { json, readJson, str, int, fail } from '../http.mjs';
 import { all, get, insert, remove, rtdb, addEvent, now } from '../store.mjs';
 import { getCase, canManageCase, displayName } from '../services.mjs';
-import { ledger, weekReport, weekOf, shiftWeek, weekLabel, comptaConfig, brief } from '../accounting.mjs';
+import { ledger, weekReport, weekOf, shiftWeek, weekLabel, comptaConfig, brief, OFFICIAL_BRACKETS } from '../accounting.mjs';
 
 // Montant saisi « 2.500.000 », « 2 500 000 $ » ou « 2500000 »
 const money = (v, label = 'Montant') => {
@@ -22,37 +22,77 @@ route('GET', '/api/admin/compta', async ({ query }) => {
   const history = Array.from({ length: 8 }, (_, i) => brief(weekReport(lg, cfg, shiftWeek(week, -7 + i))));
   const lawyers = lg.lawyers.filter(l => l.active !== false).map(l => {
     const u = lg.U.get(l.user_id) || {}, own = cfg.lawyers[l.user_id] || {};
-    return { id: l.user_id, name: l.display_name, partner: Math.max(u.site_role || 0, u.discord_role || 0) >= 3, rate_fees: own.rate_fees ?? null, rate_subs: own.rate_subs ?? null };
+    return { id: l.user_id, name: l.display_name, partner: Math.max(u.site_role || 0, u.discord_role || 0) >= 3, rate_fees: own.rate_fees ?? null, rate_subs: own.rate_subs ?? null, fixe: own.fixe ?? null };
   });
   return json({ report, prev: brief(weekReport(lg, cfg, shiftWeek(week, -1))), history, current, is_current: week === current,
-    next: week < current ? shiftWeek(week, 1) : null, previous: shiftWeek(week, -1), config: cfg, lawyers });
+    next: week < current ? shiftWeek(week, 1) : null, previous: shiftWeek(week, -1), config: cfg, official: OFFICIAL_BRACKETS, lawyers });
 }, { auth: 2 });
 
-// Réglages : taux de commission (cabinet et par avocat), taux d'impôt, réserve — direction uniquement
+// Réglages : commissions (cabinet et par avocat), salaire fixe, réserve, barème de l'impôt — direction uniquement
 route('PUT', '/api/admin/compta/config', async ({ req }) => {
-  const b = await readJson(req);
+  const b = await readJson(req, 40000), old = await comptaConfig();
   const rate = (v, label, nullable = false) => {
     if ((v === null || v === '' || v === undefined) && nullable) return null;
     const n = Number(String(v).replace(',', '.'));
     if (!Number.isFinite(n) || n < 0 || n > 100) fail(400, `${label} : un pourcentage entre 0 et 100.`);
     return Math.round(n * 100) / 100;
   };
-  const cfg = { rate_fees: rate(b.rate_fees, 'Commission sur honoraires'), rate_subs: rate(b.rate_subs, 'Commission sur abonnements'),
-    is_rate: rate(b.is_rate, 'Taux d’impôt', true), reserve: rate(b.reserve, 'Réserve du cabinet'), lawyers: {} };
+  const amt = (v, label) => { if (v === null || v === '' || v === undefined) return null; const n = Number(String(v).replace(/[\s.$]/g, '')); if (!Number.isFinite(n) || n < 0 || n > 1e9) fail(400, `${label} : montant invalide.`); return Math.round(n); };
+  // Barème : null = barème officiel (art. 220-2) ; sinon tranches contiguës, de 0 à « au-delà »
+  let brackets = old.brackets ?? null;
+  if (b.brackets !== undefined) {
+    if (b.brackets === null) brackets = null;
+    else {
+      const rows = (Array.isArray(b.brackets) ? b.brackets : []).map((x, i) => ({ from: amt(x.from, `Tranche ${i + 1} (de)`) ?? 0, to: amt(x.to, `Tranche ${i + 1} (à)`), rate: rate(x.rate, `Tranche ${i + 1} (taux)`) }));
+      if (!rows.length) fail(400, 'Le barème doit avoir au moins une tranche.');
+      rows.sort((x, y) => x.from - y.from);
+      if (rows[0].from !== 0) fail(400, 'La première tranche commence à 0 $.');
+      rows.forEach((r, i) => { if (i < rows.length - 1 && r.to !== rows[i + 1].from) fail(400, `Tranche ${i + 1} : elle doit finir là où commence la suivante (${rows[i + 1].from} $).`); });
+      if (rows.at(-1).to != null) fail(400, 'La dernière tranche doit rester ouverte (champ « à » vide = au-delà).');
+      brackets = rows;
+    }
+  }
+  const cfg = { ...old, rate_fees: b.rate_fees !== undefined ? rate(b.rate_fees, 'Commission sur honoraires') : old.rate_fees, rate_subs: b.rate_subs !== undefined ? rate(b.rate_subs, 'Commission sur abonnements') : old.rate_subs,
+    reserve: b.reserve !== undefined ? rate(b.reserve, 'Réserve du cabinet') : old.reserve, brackets, lawyers: b.lawyers ? {} : old.lawyers };
+  delete cfg.is_rate;
   for (const [id, r] of Object.entries(b.lawyers || {})) {
     if (!(await get('lawyers', int(id, 'Avocat')))) continue;
-    const o = { rate_fees: rate(r?.rate_fees, 'Commission sur honoraires', true), rate_subs: rate(r?.rate_subs, 'Commission sur abonnements', true) };
-    if (o.rate_fees != null || o.rate_subs != null) cfg.lawyers[id] = o;
+    const o = { rate_fees: rate(r?.rate_fees, 'Commission sur honoraires', true), rate_subs: rate(r?.rate_subs, 'Commission sur abonnements', true), fixe: amt(r?.fixe, 'Salaire fixe') };
+    if (o.rate_fees != null || o.rate_subs != null || o.fixe) cfg.lawyers[id] = o;
   }
   await rtdb.put('meta/compta', cfg);
   return json({ ok: true, config: cfg });
 }, { auth: 3 });
 
+// Déclaration de la semaine : ajustement IRS (±5 points, art. 220-6) et solde bancaire de fin de semaine
+route('PUT', '/api/admin/compta/week', async ({ req }) => {
+  const b = await readJson(req), week = okWeek(b.week), cfg = await comptaConfig();
+  const adj = Number(b.adj || 0);
+  if (!Number.isInteger(adj) || adj < -5 || adj > 5) fail(400, 'L’ajustement IRS va de −5 à +5 points (art. 220-6).');
+  const bank = b.bank === '' || b.bank == null ? null : Math.round(Number(String(b.bank).replace(/[\s.$]/g, '')));
+  if (bank != null && !Number.isFinite(bank)) fail(400, 'Solde bancaire invalide.');
+  await rtdb.put(`meta/compta/weeks/${week}`, { adj, bank, updated_at: now() });
+  return json({ ok: true });
+}, { auth: 2 });
+
+// Primes : montant + motif obligatoire (justificatif, art. 220-3)
+route('POST', '/api/admin/compta/primes', async ({ req, user }) => {
+  const b = await readJson(req), week = okWeek(b.week), id = int(b.lawyer_id, 'Avocat');
+  if (!(await get('lawyers', id))) fail(404, 'Avocat introuvable.');
+  const row = await insert('primes', { week, lawyer_id: id, amount: money(b.amount, 'Prime'), motif: str(b.motif, 'Motif de la prime (justificatif, art. 220-3)', { min: 3, max: 120 }), created_by: user.id, created_by_name: who(user), created_at: now() });
+  return json({ ok: true, id: row.id }, 201);
+}, { auth: 2 });
+route('DELETE', '/api/admin/compta/primes/:id', async ({ params }) => {
+  if (!(await get('primes', int(params.id, 'id')))) fail(404, 'Prime introuvable.');
+  await remove('primes', int(params.id, 'id'));
+  return json({ ok: true });
+}, { auth: 2 });
+
 // Dépenses du cabinet (loyer, achats, frais de procédure…)
 route('POST', '/api/admin/compta/expenses', async ({ req, user }) => {
   const b = await readJson(req);
   const row = await insert('expenses', { label: str(b.label, 'Libellé', { max: 120 }), category: str(b.category, 'Catégorie', { optional: true, max: 40 }) || 'Autre',
-    amount: money(b.amount), at: b.date && /^\d{4}-\d{2}-\d{2}$/.test(b.date) ? new Date(`${b.date}T14:00:00Z`).toISOString() : now(), created_by: user.id, created_by_name: who(user), created_at: now() });
+    proof: str(b.proof, 'Justificatif', { optional: true, max: 120 }) || null, amount: money(b.amount), at: b.date && /^\d{4}-\d{2}-\d{2}$/.test(b.date) ? new Date(`${b.date}T14:00:00Z`).toISOString() : now(), created_by: user.id, created_by_name: who(user), created_at: now() });
   return json({ ok: true, id: row.id }, 201);
 }, { auth: 2 });
 route('DELETE', '/api/admin/compta/expenses/:id', async ({ params }) => {
@@ -64,13 +104,13 @@ route('DELETE', '/api/admin/compta/expenses/:id', async ({ params }) => {
 // Commission versée à un avocat pour une semaine close (montant figé au moment du versement)
 route('POST', '/api/admin/compta/payouts', async ({ req, user }) => {
   const b = await readJson(req), week = okWeek(b.week), id = int(b.lawyer_id, 'Avocat');
-  if (week === weekOf()) fail(400, 'La semaine n’est pas close : les commissions se versent après le dimanche 12 h.');
+  if (week === weekOf()) fail(400, 'La semaine n’est pas close : les paies se versent après le dimanche 12 h.');
   const [lg, cfg] = await Promise.all([ledger(), comptaConfig()]);
   const line = weekReport(lg, cfg, week).lawyers.find(l => l.id === id);
-  if (!line || line.commission <= 0) fail(400, 'Aucune commission à verser pour cet avocat cette semaine.');
-  if (line.paid) fail(409, `Commission déjà versée par ${line.paid.by}.`);
-  await insert('payouts', { week, lawyer_id: id, amount: line.commission, paid_by: who(user), paid_by_id: user.id, paid_at: now() });
-  return json({ ok: true, amount: line.commission });
+  if (!line || line.total <= 0) fail(400, 'Rien à verser à cet avocat cette semaine.');
+  if (line.paid) fail(409, `Paie déjà versée par ${line.paid.by}.`);
+  await insert('payouts', { week, lawyer_id: id, amount: line.total, paid_by: who(user), paid_by_id: user.id, paid_at: now() });
+  return json({ ok: true, amount: line.total });
 }, { auth: 2 });
 route('DELETE', '/api/admin/compta/payouts', async ({ query }) => {
   const week = okWeek(query.get('week')), id = int(query.get('lawyer_id'), 'Avocat');

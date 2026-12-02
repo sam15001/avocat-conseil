@@ -1,5 +1,5 @@
 // Administration du cabinet (responsable juridique et direction)
-import { api, $, $$, esc, toast, resizeImage, tabs, requireRole, roleName, statusPill, domainName, fmtDate, fmtDateTime, fmtDay, fmtShort, withLoading, modal, confirmModal, dashShell, discordBadge, kpiCard, initials, ICONS, sendToEmployee, dollars, bindMoney } from './app.mjs';
+import { api, $, $$, esc, toast, resizeImage, tabs, requireRole, roleName, statusPill, domainName, fmtDate, fmtDateTime, fmtDay, fmtShort, withLoading, modal, confirmModal, dashShell, discordBadge, kpiCard, initials, ICONS, sendToEmployee, dollars, bindMoney, fmtDots } from './app.mjs';
 import { conventionModal } from './convention.mjs';
 import { lawyerFields, bindPhoto, readLawyerForm } from './lawyer-form.mjs';
 import { DOMAINS, STATUSES, WEEKDAYS, ROLES, PRICE_UNITS, fmtPrice, SITE_PHOTOS, CASE_CATEGORIES, categoryPill } from './domains.mjs';
@@ -22,7 +22,7 @@ function render() {
   });
   const titles = Object.fromEntries(TABS.map(([k, l]) => [k, l]));
   const subs = { tableau: "Vue d'ensemble du cabinet", dossiers: 'Recherche, filtres et attribution', 'rendez-vous': 'Agenda de tous les avocats', avocats: 'Fiches, coordonnées, photos et accès', prestations: 'Catalogue et tarifs, par module',
-    clients: 'Comptes citoyens et historique', candidatures: 'Candidatures reçues depuis la page Recrutement', messages: 'Messages du formulaire de contact', actualites: 'Articles publiés sur le site', comptabilite: 'Semaine comptable du dimanche 12 h au dimanche 12 h : recettes, commissions, part des associés', contrats: 'Contrats de travail rédigés sur le site ou sur Discord (/contrat)', entreprises: 'Entreprises clientes, secteur d’activité et représentants', photos: 'Locaux, bureaux, tribunal : vos propres photos', parametres: 'Salons et rôles Discord' };
+    clients: 'Comptes citoyens et historique', candidatures: 'Candidatures reçues depuis la page Recrutement', messages: 'Messages du formulaire de contact', actualites: 'Articles publiés sur le site', comptabilite: 'Semaine fiscale du dimanche 12 h au dimanche 12 h : recettes, impôt au barème, paies, bénéfice net', contrats: 'Contrats de travail rédigés sur le site ou sur Discord (/contrat)', entreprises: 'Entreprises clientes, secteur d’activité et représentants', photos: 'Locaux, bureaux, tribunal : vos propres photos', parametres: 'Salons et rôles Discord' };
   tabs(app, name => { $('.dash-head h1').textContent = titles[name]; $('.dash-head .sub').textContent = subs[name]; return loaders[name](); });
 }
 
@@ -63,6 +63,8 @@ const face = (photo, name) => `<span class="face">${photo ? `<img src="${esc(pho
 let lawyersCache = null;
 const getLawyers = async (fresh) => (lawyersCache && !fresh) ? lawyersCache : (lawyersCache = (await api('/admin/lawyers')).lawyers);
 
+let compSub = 'bilan';
+const brRow = b => `<div class="cp-br"><input class="input" data-money inputmode="numeric" value="${b.from === '' ? '' : fmtDots(b.from)}" aria-label="De"><input class="input" data-money inputmode="numeric" value="${b.to == null ? '' : fmtDots(b.to)}" placeholder="au-delà" aria-label="À"><input class="input" inputmode="decimal" value="${b.rate}" aria-label="Taux %"><button type="button" class="btn btn-quiet btn-sm" data-br-del aria-label="Supprimer la tranche">×</button></div>`;
 const loaders = {
   async tableau() {
     const p = panel('tableau');
@@ -347,108 +349,162 @@ const loaders = {
     });
   },
 
-  async comptabilite(week) {
+  async comptabilite(week, part) {
     const p = panel('comptabilite');
     p.innerHTML = '<span class="loader">Chargement</span>';
     const d = await api(`/admin/compta${week ? `?week=${week}` : ''}`);
-    const r = d.report, pv = d.prev, cfg = d.config;
-    const evo = (a, b) => b ? `<span class="evo ${a >= b ? 'up' : 'down'}">${a >= b ? '+' : '−'}${Math.abs(Math.round(((a - b) / Math.abs(b)) * 100))} %</span>` : '<span class="muted">—</span>';
-    const line = (label, a, b, cls = '') => `<tr class="${cls}"><td>${label}</td><td class="num">${dollars(a)}</td><td class="num muted">${b == null ? '' : dollars(b)}</td></tr>`;
-    const closed = !d.is_current;
-    const wk = w => new Date(w + 'T12:00:00').toLocaleDateString('fr-FR', { day: 'numeric', month: 'short' });
-    const maxH = Math.max(1, ...d.history.map(h => Math.max(h.revenue, 0)));
+    const r = d.report, pv = d.prev, cfg = d.config, closed = !d.is_current;
+    const sub = part || compSub || 'bilan'; compSub = sub;
+    const pc = n => `${String(Math.round(n * 10) / 10).replace('.', ',')} %`;
+    const vs = (a, b, invert) => { const df = a - b, cls = df === 0 ? 'flat' : ((invert ? df < 0 : df > 0) ? 'up' : 'down');
+      return b || a ? `<span class="evo ${cls}">${df > 0 ? '▲ +' : df < 0 ? '▼ ' : '= '}${dollars(df).replace('−', '')}${b ? ` (${df > 0 ? '+' : ''}${pc((df / Math.abs(b)) * 100)})` : ''} vs S-1</span>` : '<span class="muted">— vs S-1</span>'; };
+    const kpi = (lbl, a, b, extra, invert) => `<div class="cp-kpi"><small>${lbl}</small><b>${dollars(a)}</b>${vs(a, b, invert)}${extra ? `<span class="muted">${extra}</span>` : ''}</div>`;
+    const varCells = (a, b, invert) => { const df = a - b; if (!a && !b) return '<td class="num muted">—</td><td class="num muted">—</td>'; const cls = df === 0 ? 'flat' : ((invert ? df < 0 : df > 0) ? 'up' : 'down');
+      return `<td class="num evo ${cls}">${df > 0 ? '+' : ''}${dollars(df)}</td><td class="num evo ${cls}">${b ? `${df > 0 ? '+' : ''}${pc((df / Math.abs(b)) * 100)}` : '—'}</td>`; };
+    const row = (lbl, a, b, cls = '', invert) => `<tr class="${cls}"><td>${lbl}</td><td class="num">${dollars(a)}</td><td class="num muted">${dollars(b)}</td>${varCells(a, b, invert)}</tr>`;
+    const alerts = [...r.alerts, ...(d.is_current ? [{ kind: 'info', text: 'Semaine en cours : clôture le dimanche à 12 h (ce qui est encaissé le dimanche après-midi compte pour la semaine suivante). Déclaration le dimanche entre 12 h et 23 h 59, impôt à payer le lundi avant 23 h 59 (art. 110-4).' }] : [])];
+    const TABS = [['bilan', 'Bilan'], ['paies', 'Paies'], ['recettes', 'Recettes'], ['depenses', 'Dépenses'], ...(me.role >= 3 ? [['reglages', 'Réglages']] : [])];
+    const bilan = `
+      <div class="cp-kpis">
+        ${kpi('Chiffre d’affaires', r.revenue.total, pv.revenue, `${r.entries.fees.length} honoraire${r.entries.fees.length > 1 ? 's' : ''} · ${r.entries.subs.length} abonnement${r.entries.subs.length > 1 ? 's' : ''}`)}
+        ${kpi('Paies (dont primes)', r.payroll, pv.payroll, r.primes ? `Primes : ${dollars(r.primes)}` : '', true)}
+        ${kpi('Impôt', r.tax, pv.tax, r.before_tax > 0 ? `Taux effectif ${pc(r.effective_rate)}` : 'Pas d’impôt (déficit)', true)}
+        ${kpi(r.net >= 0 ? 'Bénéfice net' : 'Perte nette', r.net, pv.net)}
+      </div>
+      ${alerts.map(a => `<p class="cp-alert ${a.kind}">${a.kind === 'warn' ? '⚠️ ' : ''}${esc(a.text)}</p>`).join('')}
+      <div class="card" style="margin-top:18px"><div class="card-head"><h2>Compte de résultat</h2></div>
+        <div class="table-wrap"><table class="data compta"><thead><tr><th></th><th class="num">S${r.number}</th><th class="num">S-1</th><th class="num">Écart</th><th class="num">Écart %</th></tr></thead><tbody>
+          ${row('Honoraires encaissés sur les dossiers', r.revenue.fees, pv.fees)}
+          ${row('+ Abonnements du service documentaire', r.revenue.subs, pv.subs)}
+          ${row('<b>= Chiffre d’affaires</b>', r.revenue.total, pv.revenue, 'sub')}
+          ${r.expenses_total || pv.expenses ? row('− Dépenses hors salaires', r.expenses_total, pv.expenses, '', true) : ''}
+          ${row('<b>= Bénéfice imposable</b> <small class="muted">(art. 220-1)</small>', r.before_tax, pv.before_tax, 'sub')}
+          ${row(`− Impôt sur les sociétés <small class="muted">(barème${r.adj ? `, ${r.adj > 0 ? '+' : ''}${r.adj} pt` : ''})</small>`, r.tax, pv.tax, '', true)}
+          ${row('<b>= Reste pour les paies</b> <small class="muted">(art. 220-4)</small>', r.after_tax, pv.after_tax, 'sub')}
+          ${row('− Commissions', r.commissions, pv.commissions, '', true)}
+          ${r.fixes || pv.fixes ? row('− Salaires fixes', r.fixes, pv.fixes, '', true) : ''}
+          ${r.primes || pv.primes ? row('− Primes', r.primes, pv.primes, '', true) : ''}
+          ${row(`<b>= ${r.net >= 0 ? 'BÉNÉFICE NET' : 'PERTE NETTE'}</b>`, r.net, pv.net, 'total')}
+        </tbody></table></div>
+        ${r.net > 0 ? `<p class="muted" style="margin:14px 0 0;font-size:.9rem">Répartition du bénéfice net : réserve du cabinet ${pc(r.reserve_rate)} = <b>${dollars(r.reserve)}</b>, part des associés <b>${dollars(r.partners_total)}</b>${r.partners.length ? ` (${r.partners.map(x => `${esc(x.name)} : ${dollars(x.share)}`).join(' · ')})` : ' (aucun associé : rôle Direction avec une fiche avocat)'}.</p>` : ''}
+      </div>
+      <div class="grid-2" style="margin-top:22px">
+        <div class="card"><h2>Déclaration hebdomadaire à l’IRS <small class="muted" style="font-size:.8rem">(art. 220-5)</small></h2>
+          <dl class="recap" style="border:0;margin:0 0 14px">
+            <div><dt>Chiffre d’affaires</dt><dd>${dollars(r.revenue.total)}</dd></div><div><dt>Dépenses hors salaires</dt><dd>${dollars(r.expenses_total)}</dd></div>
+            <div><dt>Bénéfice imposable</dt><dd>${dollars(r.before_tax)}</dd></div><div><dt>Impôt (barème IRS)</dt><dd><b>${dollars(r.tax)}</b></dd></div>
+            <div><dt>Reste pour les paies</dt><dd>${dollars(r.after_tax)}</dd></div><div><dt>Paies versées</dt><dd>${dollars(r.payroll)}</dd></div></dl>
+          <form class="form" id="wk-form" style="gap:12px"><div class="cf-grid">
+            <div class="field"><label for="wk-b">Solde bancaire en fin de semaine ($)</label><input class="input" id="wk-b" name="bank" data-money inputmode="numeric" value="${r.bank != null ? fmtDots(r.bank) : ''}" placeholder="Ex. : 24.500.000"></div>
+            <div class="field"><label for="wk-a">Ajustement IRS de la semaine (points)</label><input class="input" id="wk-a" name="adj" type="number" min="-5" max="5" step="1" value="${r.adj || ''}" placeholder="0"></div></div>
+            <button class="btn btn-sm" type="submit" style="justify-self:start">Enregistrer</button></form></div>
+        <div class="card"><h2>Chiffre d’affaires — 8 semaines</h2>
+          <div class="compta-bars">${d.history.map(h => `<div class="cb${h.week === r.week ? ' on' : ''}" title="S${h.number} : ${dollars(h.revenue)} de chiffre d’affaires, ${dollars(h.net)} de résultat net">
+            <span class="v">${h.revenue ? dollars(h.revenue).replace(' $', '') : ''}</span><div class="bar" style="height:${Math.max(2, (Math.max(h.revenue, 0) / Math.max(1, ...d.history.map(x => x.revenue))) * 100)}%"></div><span class="w">S${h.number}</span></div>`).join('')}</div></div>
+      </div>
+      <p class="cp-note">À respecter : un registre des recettes et des dépenses avec justificatifs, conservé 8 semaines (art. 220-3). L’enveloppe des salaires ne doit pas dépasser le bénéfice brut moins l’impôt (art. 220-4). Sanctions : jusqu’à +5 points en cas de retard ou de dépassement, jusqu’à −5 points pour une entreprise exemplaire (art. 220-6), 500 000 $ d’amende si les papiers ne sont pas présentés (art. 610-4). Source : legifrat.fr.</p>`;
+    const paies = `
+      <div class="card"><div class="card-head"><h2>Paies de la semaine</h2><span class="muted">${closed ? 'Semaine close : à verser' : 'Provisoire jusqu’à dimanche 12 h'}</span></div>
+        <div class="table-wrap"><table class="data stack"><thead><tr><th>Avocat</th><th>Honoraires · abonnements</th><th>Commission</th><th>Fixe</th><th>Primes</th><th>Total</th><th>Versement</th></tr></thead><tbody>
+          ${r.lawyers.map(l => `<tr><td data-label="Avocat"><b>${esc(l.name)}</b>${l.partner ? ' <span class="pill">Associé</span>' : ''}</td>
+            <td data-label="Honoraires · abonnements">${dollars(l.fees)} · ${dollars(l.subs)}<br><span class="muted" style="font-size:.8rem">${l.rate_fees} % · ${l.rate_subs} %</span></td>
+            <td data-label="Commission">${dollars(l.commission)}</td><td data-label="Fixe">${dollars(l.fixe)}</td>
+            <td data-label="Primes">${l.primes.map(x => `<span class="prime-chip" title="${esc(x.motif)} — ${esc(x.by || '')}">${dollars(x.amount)} · ${esc(x.motif)} <button class="btn-x" data-del-prime="${x.id}" aria-label="Retirer la prime">×</button></span>`).join('') || '<span class="muted">—</span>'}
+              <button class="btn btn-quiet btn-sm" data-prime="${l.id}">+ Prime</button></td>
+            <td data-label="Total"><b>${dollars(l.total)}</b></td>
+            <td data-label="Versement">${l.paid ? `<span class="pill s-cloture">Versée</span> <span class="muted" style="font-size:.8rem">${dollars(l.paid.amount)} · ${esc(l.paid.by)}</span> <button class="btn btn-quiet btn-sm" data-unpay="${l.id}">Annuler</button>`
+              : closed && l.total > 0 ? `<button class="btn btn-sm" data-pay="${l.id}">Marquer versée</button>` : '<span class="muted">—</span>'}</td></tr>`).join('') || '<tr><td colspan="7" class="muted">Aucun avocat.</td></tr>'}
+          <tr class="total"><td><b>Total</b></td><td>${dollars(r.revenue.fees)} · ${dollars(r.revenue.subs)}</td><td>${dollars(r.commissions)}</td><td>${dollars(r.fixes)}</td><td>${dollars(r.primes)}</td><td><b>${dollars(r.payroll)}</b></td><td></td></tr>
+        </tbody></table></div>
+        <p class="hint" style="margin:12px 0 0">Commission = honoraires de ses dossiers × taux + abonnements de ses clients × taux. Les associés n’ont ni commission ni fixe par défaut : ils se partagent le bénéfice net. Une prime demande un motif (justificatif, art. 220-3).</p></div>`;
+    const recettes = `<div class="card"><h2>Recettes de la semaine</h2>
+      ${r.entries.fees.length + r.entries.subs.length ? `<ul class="list-plain fee-list">${[...r.entries.fees.map(f => ({ ...f, t: 'Honoraires', href: `/dossier.html?n=${encodeURIComponent(f.case_number)}`, sub: `${f.case_number} · ${f.lawyer}` })), ...r.entries.subs.map(s_ => ({ ...s_, t: 'Abonnement', sub: `crédité à ${s_.lawyer}` }))]
+        .sort((a, b) => b.at.localeCompare(a.at)).map(x => `<li><span>${x.href ? `<a href="${x.href}">${esc(x.label)}</a>` : esc(x.label)}<br><span class="muted" style="font-size:.8rem">${x.t} · ${esc(x.sub)} · ${fmtDate(x.at)}</span></span><b>${dollars(x.amount)}</b></li>`).join('')}</ul>`
+        : '<p class="muted">Aucune recette cette semaine. Les honoraires se saisissent dans chaque dossier (« Honoraires encaissés »), les abonnements arrivent seuls quand un paiement est validé.</p>'}</div>`;
+    const depenses = `<div class="grid-2">
+      <div class="card"><h2>Ajouter une dépense</h2><p class="hint" style="margin-top:0">Dépenses <b>hors salaires</b> (loyer, véhicules de service, licences, fournitures…). Elles réduisent le bénéfice imposable ; les salaires et les primes ne le réduisent pas (art. 220-1).</p>
+        <form class="form" id="exp-form" style="gap:12px"><div class="cf-grid">
+          <div class="field"><label for="ex-l">Libellé</label><input class="input" id="ex-l" name="label" required maxlength="120" placeholder="Ex. : loyer des locaux"></div>
+          <div class="field"><label for="ex-c">Catégorie</label><select class="input" id="ex-c" name="category">${['Loyer / locaux', 'Véhicules de service', 'Licences / taxes', 'Fournitures', 'Frais de procédure', 'Communication', 'Autre'].map(x => `<option>${x}</option>`).join('')}</select></div>
+          <div class="field"><label for="ex-a">Montant ($)</label><input class="input" id="ex-a" name="amount" data-money inputmode="numeric" required placeholder="Ex. : 50.000"></div>
+          <div class="field"><label for="ex-p">Justificatif (facultatif)</label><input class="input" id="ex-p" name="proof" maxlength="120" placeholder="N° de facture, lien…"></div></div>
+          <button class="btn btn-sm" type="submit" style="justify-self:start">Ajouter la dépense</button></form></div>
+      <div class="card"><h2>Dépenses de la semaine</h2>
+        ${r.entries.expenses.length ? `<ul class="list-plain fee-list">${r.entries.expenses.map(x => `<li><span>${esc(x.label)}<br><span class="muted" style="font-size:.8rem">${esc(x.category || '')}${x.proof ? ` · ${esc(x.proof)}` : ''} · ${esc(x.by || '')} · ${fmtDate(x.at)}</span></span><span><b>${dollars(x.amount)}</b> <button class="btn btn-quiet btn-sm" data-del-exp="${x.id}">Supprimer</button></span></li>`).join('')}</ul>` : '<p class="muted">Aucune dépense cette semaine.</p>'}</div></div>`;
+    const br = cfg.brackets?.length ? cfg.brackets : d.official;
+    const reglages = me.role >= 3 ? `<form class="form" id="cfg-form" style="gap:22px">
+      <div class="card"><h2>Rémunération des avocats</h2><div class="cf-grid">
+        <div class="field"><label for="cg-f">Commission sur honoraires (%)</label><input class="input" id="cg-f" name="rate_fees" inputmode="decimal" value="${cfg.rate_fees}"></div>
+        <div class="field"><label for="cg-s">Commission sur abonnements (%)</label><input class="input" id="cg-s" name="rate_subs" inputmode="decimal" value="${cfg.rate_subs}"></div>
+        <div class="field"><label for="cg-r">Réserve sur le bénéfice net (%)</label><input class="input" id="cg-r" name="reserve" inputmode="decimal" value="${cfg.reserve}"></div></div>
+        <span class="label" style="display:block;font-size:.85rem;margin:18px 0 8px">Par avocat <span class="muted">(vide = taux du cabinet ; associés : 0 % par défaut)</span></span>
+        <div class="table-wrap"><table class="data stack"><thead><tr><th>Avocat</th><th>Honoraires (%)</th><th>Abonnements (%)</th><th>Salaire fixe / semaine ($)</th></tr></thead><tbody>
+        ${d.lawyers.map(l => `<tr><td data-label="Avocat">${esc(l.name)}${l.partner ? ' <span class="pill">Associé</span>' : ''}</td>
+          <td data-label="Honoraires (%)"><input class="input" style="max-width:110px" data-lf="${l.id}" inputmode="decimal" value="${l.rate_fees ?? ''}" placeholder="${l.partner ? 0 : cfg.rate_fees}"></td>
+          <td data-label="Abonnements (%)"><input class="input" style="max-width:110px" data-ls="${l.id}" inputmode="decimal" value="${l.rate_subs ?? ''}" placeholder="${l.partner ? 0 : cfg.rate_subs}"></td>
+          <td data-label="Salaire fixe / semaine ($)"><input class="input" style="max-width:150px" data-lx="${l.id}" data-money inputmode="numeric" value="${l.fixe ? fmtDots(l.fixe) : ''}" placeholder="0"></td></tr>`).join('')}</tbody></table></div></div>
+      <div class="card"><h2>Impôt sur les sociétés — barème</h2>
+        <p class="hint" style="margin-top:0">Code général des impôts de Fratworld : calcul par semaine fiscale (art. 110-4), sur le bénéfice brut = CA − dépenses hors salaires (art. 220-1, 220-5), au barème progressif (art. 220-2). Les salaires et les primes ne réduisent pas l’impôt. Pas d’impôt en cas de déficit (art. 220-1). L’IRS peut ajuster les taux de ±5 points (art. 220-6).</p>
+        <div class="cp-br head"><span>De ($)</span><span>À ($, vide = au-delà)</span><span>Taux %</span><span></span></div>
+        <div id="cg-br">${br.map(b => brRow(b)).join('')}</div>
+        <div style="display:flex;gap:10px;flex-wrap:wrap;margin-top:10px"><button type="button" class="btn btn-ghost btn-sm" id="cg-br-add">+ Ajouter une tranche</button><button type="button" class="btn btn-ghost btn-sm" id="cg-br-reset">Remettre le barème officiel</button></div>
+        <p class="muted" style="margin:10px 0 0;font-size:.85rem">${cfg.brackets?.length ? 'Barème personnalisé.' : 'Barème officiel (art. 220-2), le même que PDM Management.'}</p></div>
+      <button class="btn" type="submit" style="justify-self:start">Enregistrer les réglages</button></form>` : '';
     p.innerHTML = `
       <div class="compta-nav card">
-        <button class="btn btn-ghost btn-sm" data-week="${d.previous}">← Semaine précédente</button>
-        <div><b>Semaine ${esc(r.label)}</b><br><span class="muted" style="font-size:.85rem">${closed ? 'Semaine close' : 'Semaine en cours — clôture dimanche à 12 h'}</span></div>
-        ${d.next ? `<button class="btn btn-ghost btn-sm" data-week="${d.next}">Semaine suivante →</button>` : '<span></span>'}
+        <button class="btn btn-ghost btn-sm" data-week="${d.previous}">◂ Semaine précédente</button>
+        <div><b>Semaine ${r.number} · ${esc(r.label)}</b><br><span class="muted" style="font-size:.85rem">${closed ? 'Semaine close' : 'Semaine fiscale en cours — clôture dimanche à 12 h'}</span></div>
+        <div style="display:flex;gap:8px;justify-content:flex-end;flex-wrap:wrap">${d.next ? `<button class="btn btn-ghost btn-sm" data-week="${d.next}">Semaine suivante ▸</button>` : ''}${closed ? `<button class="btn btn-ghost btn-sm" data-week="${d.current}">Cette semaine</button>` : ''}</div>
       </div>
-      ${r.warning ? `<p class="cf-warn" style="margin:0 0 18px">${esc(r.warning)}</p>` : ''}
-      <div class="kpi-cards">
-        ${kpiCard('coins', dollars(r.revenue.total), 'Chiffre d’affaires', true)}
-        ${kpiCard('briefcase', dollars(r.after_tax), 'Bénéfice après impôt')}
-        ${kpiCard('scales', dollars(r.commissions), 'Commissions des avocats')}
-        ${kpiCard('users', dollars(r.partners_total), 'Part des associés')}
-      </div>
-      <div class="grid-2" style="margin-top:22px">
-        <div class="card"><div class="card-head"><h2>Compte de résultat</h2><span class="muted">S-1 ${evo(r.revenue.total, pv.revenue)}</span></div>
-          <div class="table-wrap"><table class="data compta"><thead><tr><th></th><th class="num">Cette semaine</th><th class="num">S-1</th></tr></thead><tbody>
-            ${line('Honoraires encaissés sur les dossiers', r.revenue.fees, pv.fees)}
-            ${line('Abonnements du service documentaire', r.revenue.subs, pv.subs)}
-            ${line('<b>Chiffre d’affaires</b>', r.revenue.total, pv.revenue, 'sub')}
-            ${line('− Dépenses', r.expenses_total, pv.expenses)}
-            ${line('<b>Bénéfice avant impôt</b>', r.before_tax, null, 'sub')}
-            ${r.is_rate == null ? '<tr><td colspan="3" class="muted" style="font-size:.85rem">Impôt non calculé : renseignez le taux dans les réglages ci-dessous.</td></tr>' : line(`− Impôt (${String(r.is_rate).replace('.', ',')} %)`, r.tax, pv.tax)}
-            ${line('<b>Bénéfice après impôt</b>', r.after_tax, pv.after_tax, 'sub')}
-            ${line('− Commissions des avocats', r.commissions, pv.commissions)}
-            ${line('<b>Résultat du cabinet</b>', r.remainder, pv.remainder, 'sub')}
-            ${line(`− Réserve du cabinet (${String(r.reserve_rate).replace('.', ',')} %)`, r.reserve, null)}
-            ${line(`<b>Part des associés</b>${r.partners.length ? ` <span class="muted" style="font-weight:400">(${r.partners.map(x => `${esc(x.name)} : ${dollars(x.share)}`).join(' · ')})</span>` : ' <span class="muted" style="font-weight:400">(aucun associé : rôle Direction avec une fiche avocat)</span>'}`, r.partners_total, null, 'total')}
-          </tbody></table></div></div>
-        <div class="card"><h2>Chiffre d’affaires — 8 semaines</h2>
-          <div class="compta-bars">${d.history.map(h => `<div class="cb${h.week === r.week ? ' on' : ''}" title="Semaine du ${wk(h.week)} : ${dollars(h.revenue)} de chiffre d’affaires, ${dollars(h.remainder)} de résultat">
-            <span class="v">${h.revenue ? dollars(h.revenue).replace(' $', '') : ''}</span><div class="bar" style="height:${Math.max(2, (Math.max(h.revenue, 0) / maxH) * 100)}%"></div><span class="w">${wk(h.week)}</span></div>`).join('')}</div>
-          <p class="hint" style="margin:12px 0 0">Survolez une barre pour voir le résultat de la semaine. Les semaines s’ouvrent le dimanche à 12 h.</p></div>
-      </div>
-      <div class="card" style="margin-top:22px"><div class="card-head"><h2>Commissions des avocats</h2><span class="muted">${closed ? 'À verser' : 'Provisoire jusqu’à dimanche 12 h'}</span></div>
-        <div class="table-wrap"><table class="data stack"><thead><tr><th>Avocat</th><th>Honoraires</th><th>Abonnements</th><th>Taux</th><th>Commission</th><th>Versement</th></tr></thead><tbody>
-          ${r.lawyers.map(l => `<tr><td data-label="Avocat"><b>${esc(l.name)}</b>${l.partner ? ' <span class="pill">Associé</span>' : ''}</td>
-            <td data-label="Honoraires">${dollars(l.fees)} <span class="muted" style="font-size:.8rem">(${l.n_fees})</span></td><td data-label="Abonnements">${dollars(l.subs)} <span class="muted" style="font-size:.8rem">(${l.n_subs})</span></td>
-            <td data-label="Taux">${l.rate_fees} % · ${l.rate_subs} %</td><td data-label="Commission"><b>${dollars(l.commission)}</b></td>
-            <td data-label="Versement">${l.paid ? `<span class="pill s-cloture">Versée</span> <span class="muted" style="font-size:.8rem">${dollars(l.paid.amount)} · ${esc(l.paid.by)} · ${fmtDate(l.paid.at)}</span> <button class="btn btn-quiet btn-sm" data-unpay="${l.id}">Annuler</button>`
-              : closed && l.commission > 0 ? `<button class="btn btn-sm" data-pay="${l.id}">Marquer versée</button>` : '<span class="muted">—</span>'}</td></tr>`).join('') || '<tr><td colspan="6" class="muted">Aucun avocat.</td></tr>'}
-        </tbody></table></div>
-        <p class="hint" style="margin:12px 0 0">Taux : honoraires · abonnements. Les associés ne touchent pas de commission par défaut : ils se partagent le résultat.</p></div>
-      <div class="grid-2" style="margin-top:22px">
-        <div class="card"><h2>Recettes de la semaine</h2>
-          ${r.entries.fees.length + r.entries.subs.length ? `<ul class="list-plain fee-list">${[...r.entries.fees.map(f => ({ ...f, t: 'Honoraires', href: `/dossier.html?n=${encodeURIComponent(f.case_number)}`, sub: `${f.case_number} · ${f.lawyer}` })), ...r.entries.subs.map(s_ => ({ ...s_, t: 'Abonnement', sub: `crédité à ${s_.lawyer}` }))]
-            .sort((a, b) => b.at.localeCompare(a.at)).map(x => `<li><span>${x.href ? `<a href="${x.href}">${esc(x.label)}</a>` : esc(x.label)}<br><span class="muted" style="font-size:.8rem">${x.t} · ${esc(x.sub)} · ${fmtDate(x.at)}</span></span><b>${dollars(x.amount)}</b></li>`).join('')}</ul>`
-            : '<p class="muted">Aucune recette cette semaine. Les honoraires se saisissent dans chaque dossier (« Honoraires encaissés »), les abonnements arrivent seuls quand un paiement est validé.</p>'}</div>
-        <div class="card"><h2>Dépenses</h2>
-          <form class="form" id="exp-form" style="gap:12px;margin-bottom:16px">
-            <div class="cf-grid"><div class="field"><label for="ex-l">Libellé</label><input class="input" id="ex-l" name="label" required maxlength="120" placeholder="Ex. : loyer des locaux"></div>
-              <div class="field"><label for="ex-c">Catégorie</label><select class="input" id="ex-c" name="category">${['Loyer', 'Matériel', 'Véhicules', 'Frais de procédure', 'Communication', 'Autre'].map(x => `<option>${x}</option>`).join('')}</select></div>
-              <div class="field"><label for="ex-a">Montant ($)</label><input class="input" id="ex-a" name="amount" data-money inputmode="numeric" required placeholder="Ex. : 50.000"></div></div>
-            <button class="btn btn-sm" type="submit" style="justify-self:start">Ajouter la dépense</button></form>
-          ${r.entries.expenses.length ? `<ul class="list-plain fee-list">${r.entries.expenses.map(x => `<li><span>${esc(x.label)}<br><span class="muted" style="font-size:.8rem">${esc(x.category || '')} · ${esc(x.by || '')} · ${fmtDate(x.at)}</span></span><span><b>${dollars(x.amount)}</b> <button class="btn btn-quiet btn-sm" data-del-exp="${x.id}">Supprimer</button></span></li>`).join('')}</ul>` : '<p class="muted">Aucune dépense cette semaine.</p>'}</div>
-      </div>
-      ${me.role >= 3 ? `<div class="card" style="margin-top:22px"><div class="card-head"><h2>Réglages de la rémunération</h2><span class="muted">Direction</span></div>
-        <form class="form" id="cfg-form" style="gap:16px">
-          <div class="cf-grid">
-            <div class="field"><label for="cg-f">Commission sur honoraires (%)</label><input class="input" id="cg-f" name="rate_fees" inputmode="decimal" value="${cfg.rate_fees}"></div>
-            <div class="field"><label for="cg-s">Commission sur abonnements (%)</label><input class="input" id="cg-s" name="rate_subs" inputmode="decimal" value="${cfg.rate_subs}"></div>
-            <div class="field"><label for="cg-i">Taux d’impôt (%)</label><input class="input" id="cg-i" name="is_rate" inputmode="decimal" value="${cfg.is_rate ?? ''}" placeholder="Taux officiel du serveur"></div>
-            <div class="field"><label for="cg-r">Réserve du cabinet (%)</label><input class="input" id="cg-r" name="reserve" inputmode="decimal" value="${cfg.reserve}"></div>
-          </div>
-          <div><span class="label" style="display:block;font-size:.85rem;margin-bottom:8px">Taux propres à un avocat <span class="muted">(vide = taux du cabinet ; associés : 0 % par défaut)</span></span>
-            <div class="table-wrap"><table class="data stack"><thead><tr><th>Avocat</th><th>Honoraires (%)</th><th>Abonnements (%)</th></tr></thead><tbody>
-            ${d.lawyers.map(l => `<tr><td data-label="Avocat">${esc(l.name)}${l.partner ? ' <span class="pill">Associé</span>' : ''}</td>
-              <td data-label="Honoraires (%)"><input class="input" style="max-width:110px" data-lf="${l.id}" inputmode="decimal" value="${l.rate_fees ?? ''}" placeholder="${l.partner ? 0 : cfg.rate_fees}"></td>
-              <td data-label="Abonnements (%)"><input class="input" style="max-width:110px" data-ls="${l.id}" inputmode="decimal" value="${l.rate_subs ?? ''}" placeholder="${l.partner ? 0 : cfg.rate_subs}"></td></tr>`).join('')}</tbody></table></div></div>
-          <button class="btn btn-sm" type="submit" style="justify-self:start">Enregistrer les réglages</button>
-        </form></div>` : ''}`;
-    const reload = () => loaders.comptabilite(r.week);
-    $$('[data-week]', p).forEach(b => b.onclick = () => loaders.comptabilite(b.dataset.week));
+      <div class="cp-tabs" role="tablist">${TABS.map(([k, l]) => `<button type="button" role="tab" class="${k === sub ? 'on' : ''}" data-cp="${k}" aria-selected="${k === sub}">${l}</button>`).join('')}</div>
+      <div class="cp-part">${{ bilan, paies, recettes, depenses, reglages }[sub] || bilan}</div>`;
+    const reload = (s2 = sub) => loaders.comptabilite(r.week, s2);
+    $$('[data-week]', p).forEach(b => b.onclick = () => loaders.comptabilite(b.dataset.week, sub));
+    $$('[data-cp]', p).forEach(b => b.onclick = () => reload(b.dataset.cp));
+    bindMoney(p);
+    $('#wk-form', p)?.addEventListener('submit', e => { e.preventDefault(); const f = e.currentTarget; withLoading(f.querySelector('[type=submit]'), async () => {
+      try { await api('/admin/compta/week', { method: 'PUT', body: { week: r.week, bank: f.bank.value, adj: f.adj.value || 0 } }); toast('Déclaration enregistrée.'); reload(); } catch (err) { toast(err.message, 'error'); } }); });
     $$('[data-pay]', p).forEach(b => b.onclick = () => withLoading(b, async () => {
-      try { const x = await api('/admin/compta/payouts', { method: 'POST', body: { week: r.week, lawyer_id: +b.dataset.pay } }); toast(`Commission de ${dollars(x.amount)} marquée versée.`); reload(); } catch (e) { toast(e.message, 'error'); }
+      try { const x = await api('/admin/compta/payouts', { method: 'POST', body: { week: r.week, lawyer_id: +b.dataset.pay } }); toast(`Paie de ${dollars(x.amount)} marquée versée.`); reload(); } catch (e) { toast(e.message, 'error'); }
     }));
     $$('[data-unpay]', p).forEach(b => b.onclick = async () => {
-      if (!await confirmModal('Annuler ce versement ?', 'La commission redevient « à verser ».', { confirm: 'Annuler le versement', cancel: 'Garder' })) return;
+      if (!await confirmModal('Annuler ce versement ?', 'La paie redevient « à verser ».', { confirm: 'Annuler le versement', cancel: 'Garder' })) return;
       try { await api(`/admin/compta/payouts?week=${r.week}&lawyer_id=${b.dataset.unpay}`, { method: 'DELETE' }); toast('Versement annulé.'); reload(); } catch (e) { toast(e.message, 'error'); }
     });
-    const ef = $('#exp-form', p); bindMoney(ef);
-    ef.onsubmit = e => { e.preventDefault(); withLoading(ef.querySelector('[type=submit]'), async () => {
-      try { await api('/admin/compta/expenses', { method: 'POST', body: { label: ef.label.value, category: ef.category.value, amount: ef.amount.value, ...(closed ? { date: r.week } : {}) } }); toast('Dépense ajoutée.'); reload(); } catch (err) { toast(err.message, 'error'); }
+    $$('[data-prime]', p).forEach(b => b.onclick = async () => {
+      const l = r.lawyers.find(x => x.id === +b.dataset.prime);
+      const ok = await modal({ title: `Prime — ${l.name}`, confirm: 'Ajouter la prime', body: `<div class="form" style="gap:14px"><div class="field"><label for="pr-a">Montant ($)</label><input class="input" id="pr-a" name="amount" data-money inputmode="numeric" required placeholder="Ex. : 200.000"></div>
+        <div class="field"><label for="pr-m">Motif (obligatoire, justificatif art. 220-3)</label><input class="input" id="pr-m" name="motif" required maxlength="120" placeholder="Ex. : affaire gagnée, meilleur avocat de la semaine"></div></div>`,
+        onOpen: dlg => bindMoney(dlg), onSubmit: x => api('/admin/compta/primes', { method: 'POST', body: { week: r.week, lawyer_id: l.id, amount: x.amount, motif: x.motif } }) });
+      if (ok) { toast('Prime ajoutée.'); reload(); }
+    });
+    $$('[data-del-prime]', p).forEach(b => b.onclick = async () => {
+      if (!await confirmModal('Retirer cette prime ?', 'Elle disparaît des paies de la semaine.', { confirm: 'Retirer', cancel: 'Garder', danger: true })) return;
+      try { await api(`/admin/compta/primes/${b.dataset.delPrime}`, { method: 'DELETE' }); toast('Prime retirée.'); reload(); } catch (e) { toast(e.message, 'error'); }
+    });
+    const ef = $('#exp-form', p);
+    if (ef) ef.onsubmit = e => { e.preventDefault(); withLoading(ef.querySelector('[type=submit]'), async () => {
+      try { await api('/admin/compta/expenses', { method: 'POST', body: { label: ef.label.value, category: ef.category.value, amount: ef.amount.value, proof: ef.proof.value, ...(closed ? { date: r.week } : {}) } }); toast('Dépense ajoutée.'); reload(); } catch (err) { toast(err.message, 'error'); }
     }); };
     $$('[data-del-exp]', p).forEach(b => b.onclick = async () => {
       if (!await confirmModal('Supprimer cette dépense ?', 'Elle sera retirée du compte de résultat.', { confirm: 'Supprimer', cancel: 'Garder', danger: true })) return;
       try { await api(`/admin/compta/expenses/${b.dataset.delExp}`, { method: 'DELETE' }); toast('Dépense supprimée.'); reload(); } catch (e) { toast(e.message, 'error'); }
     });
     const cf = $('#cfg-form', p);
-    if (cf) cf.onsubmit = e => { e.preventDefault(); withLoading(cf.querySelector('[type=submit]'), async () => {
-      const lawyers = Object.fromEntries(d.lawyers.map(l => [l.id, { rate_fees: $(`[data-lf="${l.id}"]`, cf).value.trim(), rate_subs: $(`[data-ls="${l.id}"]`, cf).value.trim() }]));
-      try { await api('/admin/compta/config', { method: 'PUT', body: { rate_fees: cf.rate_fees.value, rate_subs: cf.rate_subs.value, is_rate: cf.is_rate.value.trim(), reserve: cf.reserve.value, lawyers } }); toast('Réglages enregistrés.'); reload(); } catch (err) { toast(err.message, 'error'); }
-    }); };
+    if (cf) {
+      const bindDel = () => $$('[data-br-del]', cf).forEach(b => b.onclick = () => b.closest('.cp-br').remove());
+      bindDel();
+      $('#cg-br-add', cf).onclick = () => { const last = $$('#cg-br .cp-br', cf).at(-1); const to = last ? $$('input', last)[1].value : ''; $('#cg-br', cf).insertAdjacentHTML('beforeend', brRow({ from: to ? Number(to.replace(/\./g, '')) : '', to: null, rate: '' })); bindDel(); };
+      $('#cg-br-reset', cf).onclick = async () => {
+        if (!await confirmModal('Remettre le barème officiel ?', 'Barème de l’article 220-2 : 20 %, 25 %, 30 %, 35 %, 40 %.', { confirm: 'Remettre', cancel: 'Garder' })) return;
+        try { await api('/admin/compta/config', { method: 'PUT', body: { brackets: null } }); toast('Barème officiel rétabli.'); reload(); } catch (e) { toast(e.message, 'error'); }
+      };
+      cf.onsubmit = e => { e.preventDefault(); withLoading(cf.querySelector('[type=submit]'), async () => {
+        const lawyers = Object.fromEntries(d.lawyers.map(l => [l.id, { rate_fees: $(`[data-lf="${l.id}"]`, cf).value.trim(), rate_subs: $(`[data-ls="${l.id}"]`, cf).value.trim(), fixe: $(`[data-lx="${l.id}"]`, cf).value.trim() }]));
+        const brackets = $$('#cg-br .cp-br', cf).map(x => { const [a, b, c] = $$('input', x).map(i => i.value.trim()); return { from: a, to: b === '' ? null : b, rate: c }; });
+        try { await api('/admin/compta/config', { method: 'PUT', body: { rate_fees: cf.rate_fees.value, rate_subs: cf.rate_subs.value, reserve: cf.reserve.value, lawyers, brackets } }); toast('Réglages enregistrés.'); reload(); } catch (err) { toast(err.message, 'error'); }
+      }); };
+    }
   },
   async contrats() {
     const p = panel('contrats');

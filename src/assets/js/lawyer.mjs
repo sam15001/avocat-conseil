@@ -59,13 +59,15 @@ const loaders = {
     p.innerHTML = '<span class="loader">Chargement</span>';
     const { current, previous } = await api('/lawyer/compta');
     const block = (w, title) => {
-      const l = w.line || { fees: 0, subs: 0, commission: 0, rate_fees: 0, rate_subs: 0 };
+      const l = w.line || { fees: 0, subs: 0, commission: 0, total: 0, fixe: 0, prime: 0, rate_fees: 0, rate_subs: 0 };
       return `<div class="card pay-card"><div class="card-head"><div><h2 style="margin:0">${title}</h2><span class="muted" style="font-size:.85rem">${esc(w.label)}</span></div>
-        ${w === previous ? (l.paid ? `<span class="pill s-cloture">Versée le ${fmtDate(l.paid.at)}</span>` : l.commission ? '<span class="pill s-attente_docs">À verser</span>' : '') : '<span class="pill">En cours</span>'}</div>
-        <div class="big">${dollars(l.commission)}</div><p class="muted" style="margin:4px 0 16px">Commission${w.partner_share != null ? ` · part d’associé : <b>${dollars(w.partner_share)}</b>` : ''}</p>
+        ${w === previous ? (l.paid ? `<span class="pill s-cloture">Versée le ${fmtDate(l.paid.at)}</span>` : (l.total ?? l.commission) ? '<span class="pill s-attente_docs">À verser</span>' : '') : '<span class="pill">En cours</span>'}</div>
+        <div class="big">${dollars(l.total ?? l.commission)}</div><p class="muted" style="margin:4px 0 16px">Paie de la semaine (commission${l.fixe ? ' + fixe' : ''}${l.prime ? ' + primes' : ''})${w.partner_share != null ? ` · part d’associé : <b>${dollars(w.partner_share)}</b>` : ''}</p>
         <dl class="recap" style="border:0;margin:0">
           <div><dt>Honoraires de vos dossiers</dt><dd>${dollars(l.fees)} × ${l.rate_fees} %</dd></div>
-          <div><dt>Abonnements de vos clients</dt><dd>${dollars(l.subs)} × ${l.rate_subs} %</dd></div></dl>
+          <div><dt>Abonnements de vos clients</dt><dd>${dollars(l.subs)} × ${l.rate_subs} %</dd></div>
+          ${l.fixe ? `<div><dt>Salaire fixe</dt><dd>${dollars(l.fixe)}</dd></div>` : ''}
+          ${l.prime ? `<div><dt>Primes</dt><dd>${dollars(l.prime)}${(l.primes || []).length ? ` <span class="muted">(${l.primes.map(x => esc(x.motif)).join(', ')})</span>` : ''}</dd></div>` : ''}</dl>
         ${w.fees.length + w.subs.length ? `<ul class="list-plain fee-list" style="margin-top:14px">${[...w.fees.map(f => ({ at: f.at, amount: f.amount, t: `${f.case_number} · ${f.label}` })), ...w.subs.map(s => ({ at: s.at, amount: s.amount, t: s.label }))]
           .sort((a, b) => b.at.localeCompare(a.at)).map(x => `<li><span>${esc(x.t)}<br><span class="muted" style="font-size:.8rem">${fmtDate(x.at)}</span></span><b>${dollars(x.amount)}</b></li>`).join('')}</ul>` : '<p class="muted" style="margin-top:14px">Aucune recette.</p>'}
       </div>`;
