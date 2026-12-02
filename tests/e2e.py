@@ -1204,6 +1204,8 @@ with sync_playwright() as p:
     check('Ajustement IRS de la semaine (+2 points, art. 220-6) et solde bancaire', st == 200 and rpa['adj'] == 2 and rpa['bank'] == 24500000 and rpa['tax'] == bareme(rpa['before_tax'], off_, 2))
     check('Ajustement hors de −5 / +5 refusé', api(d, '/admin/compta/week', 'PUT', {'week': cp['current'], 'adj': 7})[0] == 400)
     api(d, '/admin/compta/week', 'PUT', {'week': cp['current'], 'adj': 0})
+    tr_ = api(d, '/admin/compta')[1]['treasury']
+    check('Trésorerie : base financière de 800.000 $ + résultats nets cumulés − parts des associés', tr_['capital'] == 800000 and tr_['total'] == 800000 + tr_['results'] - tr_['distributed'], tr_)
     check('Prime sans motif refusée (justificatif, art. 220-3)', api(d, '/admin/compta/primes', 'POST', {'week': cp['current'], 'lawyer_id': kn_['lawyer_id'], 'amount': '100.000'})[0] == 400)
     st, _ = api(d, '/admin/compta/primes', 'POST', {'week': cp['current'], 'lawyer_id': kn_['lawyer_id'], 'amount': '100.000', 'motif': 'Affaire gagnée'})
     api(d, '/admin/compta/config', 'PUT', {'lawyers': {str(kn_['lawyer_id']): {'fixe': '50.000'}}})
@@ -1216,7 +1218,7 @@ with sync_playwright() as p:
     check('Semaine en cours : commission pas encore versable', api(d, '/admin/compta/payouts', 'POST', {'week': cp['current'], 'lawyer_id': kn_['lawyer_id']})[0] == 400)
     check('Espace avocat : ma rémunération', api(d, '/lawyer/compta')[0] == 200)
     d.goto(BASE + '/administration.html#comptabilite'); d.reload(); d.wait_for_selector('.compta-nav'); d.wait_for_timeout(300)
-    check('Administration › Comptabilité : bilan comme PDM (KPI, compte de résultat, reste pour les paies)', 'Reste pour les paies' in d.inner_text('[data-panel=comptabilite]') and d.locator('table.compta').count() == 1 and d.locator('.cp-kpi').count() == 4)
+    check('Administration › Comptabilité : bilan comme PDM (KPI, compte de résultat, reste pour les paies)', 'Reste pour les paies' in d.inner_text('[data-panel=comptabilite]') and d.locator('table.compta').count() == 1 and d.locator('.cp-kpi').count() == 5)
     d.screenshot(path=f'{SHOTS}/46-comptabilite.png', full_page=True)
     d.click('[data-cp=paies]'); d.wait_for_selector('[data-prime]'); d.locator('[data-panel=comptabilite]').screenshot(path=f'{SHOTS}/46b-paies.png')
     d.click('[data-cp=reglages]'); d.wait_for_selector('#cg-br'); check('Réglages : barème modifiable (5 tranches) et bouton « barème officiel »', d.locator('#cg-br .cp-br').count() == 5 and d.is_visible('#cg-br-reset'))

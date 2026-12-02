@@ -1209,3 +1209,6 @@ table.compta tr.total td { border-top: 2px solid var(--bronze); color: var(--bro
 .btn-x { border: 0; background: none; color: var(--paper-dim); cursor: pointer; font-size: 1rem; line-height: 1; }
 table.compta td:not(:first-child), table.compta th:not(:first-child) { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
 @media (max-width: 640px) { .cp-br { grid-template-columns: 1fr 1fr 70px 36px; } }
+
+.cp-kpi.accent { border-color: var(--bronze); }
+.cp-kpi.accent b { color: var(--bronze-hi); }

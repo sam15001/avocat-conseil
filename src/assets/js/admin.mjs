@@ -353,7 +353,7 @@ const loaders = {
     const p = panel('comptabilite');
     p.innerHTML = '<span class="loader">Chargement</span>';
     const d = await api(`/admin/compta${week ? `?week=${week}` : ''}`);
-    const r = d.report, pv = d.prev, cfg = d.config, closed = !d.is_current;
+    const r = d.report, pv = d.prev, cfg = d.config, closed = !d.is_current, T = d.treasury;
     const sub = part || compSub || 'bilan'; compSub = sub;
     const pc = n => `${String(Math.round(n * 10) / 10).replace('.', ',')} %`;
     const vs = (a, b, invert) => { const df = a - b, cls = df === 0 ? 'flat' : ((invert ? df < 0 : df > 0) ? 'up' : 'down');
@@ -370,6 +370,7 @@ const loaders = {
         ${kpi('Paies (dont primes)', r.payroll, pv.payroll, r.primes ? `Primes : ${dollars(r.primes)}` : '', true)}
         ${kpi('Impôt', r.tax, pv.tax, r.before_tax > 0 ? `Taux effectif ${pc(r.effective_rate)}` : 'Pas d’impôt (déficit)', true)}
         ${kpi(r.net >= 0 ? 'Bénéfice net' : 'Perte nette', r.net, pv.net)}
+        <div class="cp-kpi accent"><small>Trésorerie du cabinet</small><b>${dollars(T.total)}</b><span class="evo ${T.change > 0 ? 'up' : T.change < 0 ? 'down' : 'flat'}">${T.change > 0 ? '▲ +' : T.change < 0 ? '▼ ' : '= '}${dollars(T.change).replace('−', '')} cette semaine</span><span class="muted">Base financière ${dollars(T.capital)}</span></div>
       </div>
       ${alerts.map(a => `<p class="cp-alert ${a.kind}">${a.kind === 'warn' ? '⚠️ ' : ''}${esc(a.text)}</p>`).join('')}
       <div class="card" style="margin-top:18px"><div class="card-head"><h2>Compte de résultat</h2></div>
@@ -386,6 +387,7 @@ const loaders = {
           ${r.primes || pv.primes ? row('− Primes', r.primes, pv.primes, '', true) : ''}
           ${row(`<b>= ${r.net >= 0 ? 'BÉNÉFICE NET' : 'PERTE NETTE'}</b>`, r.net, pv.net, 'total')}
         </tbody></table></div>
+        <p class="muted" style="margin:14px 0 0;font-size:.9rem">Trésorerie : base financière <b>${dollars(T.capital)}</b> ${T.results >= 0 ? '+' : '−'} résultats nets cumulés ${dollars(Math.abs(T.results))}${T.distributed ? ` − parts des associés ${dollars(T.distributed)}` : ''} = <b>${dollars(T.total)}</b>${r.bank != null ? ` · solde bancaire déclaré ${dollars(r.bank)}${r.bank !== T.total ? ` (écart ${dollars(r.bank - T.total)})` : ' (identique)'}` : ''}.</p>
         ${r.net > 0 ? `<p class="muted" style="margin:14px 0 0;font-size:.9rem">Répartition du bénéfice net : réserve du cabinet ${pc(r.reserve_rate)} = <b>${dollars(r.reserve)}</b>, part des associés <b>${dollars(r.partners_total)}</b>${r.partners.length ? ` (${r.partners.map(x => `${esc(x.name)} : ${dollars(x.share)}`).join(' · ')})` : ' (aucun associé : rôle Direction avec une fiche avocat)'}.</p>` : ''}
       </div>
       <div class="grid-2" style="margin-top:22px">
@@ -436,7 +438,8 @@ const loaders = {
       <div class="card"><h2>Rémunération des avocats</h2><div class="cf-grid">
         <div class="field"><label for="cg-f">Commission sur honoraires (%)</label><input class="input" id="cg-f" name="rate_fees" inputmode="decimal" value="${cfg.rate_fees}"></div>
         <div class="field"><label for="cg-s">Commission sur abonnements (%)</label><input class="input" id="cg-s" name="rate_subs" inputmode="decimal" value="${cfg.rate_subs}"></div>
-        <div class="field"><label for="cg-r">Réserve sur le bénéfice net (%)</label><input class="input" id="cg-r" name="reserve" inputmode="decimal" value="${cfg.reserve}"></div></div>
+        <div class="field"><label for="cg-r">Réserve sur le bénéfice net (%)</label><input class="input" id="cg-r" name="reserve" inputmode="decimal" value="${cfg.reserve}"></div>
+        <div class="field"><label for="cg-c">Base financière du cabinet ($)</label><input class="input" id="cg-c" name="capital" data-money inputmode="numeric" value="${fmtDots(cfg.capital ?? 800000)}"></div></div>
         <span class="label" style="display:block;font-size:.85rem;margin:18px 0 8px">Par avocat <span class="muted">(vide = taux du cabinet ; associés : 0 % par défaut)</span></span>
         <div class="table-wrap"><table class="data stack"><thead><tr><th>Avocat</th><th>Honoraires (%)</th><th>Abonnements (%)</th><th>Salaire fixe / semaine ($)</th></tr></thead><tbody>
         ${d.lawyers.map(l => `<tr><td data-label="Avocat">${esc(l.name)}${l.partner ? ' <span class="pill">Associé</span>' : ''}</td>
@@ -502,7 +505,7 @@ const loaders = {
       cf.onsubmit = e => { e.preventDefault(); withLoading(cf.querySelector('[type=submit]'), async () => {
         const lawyers = Object.fromEntries(d.lawyers.map(l => [l.id, { rate_fees: $(`[data-lf="${l.id}"]`, cf).value.trim(), rate_subs: $(`[data-ls="${l.id}"]`, cf).value.trim(), fixe: $(`[data-lx="${l.id}"]`, cf).value.trim() }]));
         const brackets = $$('#cg-br .cp-br', cf).map(x => { const [a, b, c] = $$('input', x).map(i => i.value.trim()); return { from: a, to: b === '' ? null : b, rate: c }; });
-        try { await api('/admin/compta/config', { method: 'PUT', body: { rate_fees: cf.rate_fees.value, rate_subs: cf.rate_subs.value, reserve: cf.reserve.value, lawyers, brackets } }); toast('Réglages enregistrés.'); reload(); } catch (err) { toast(err.message, 'error'); }
+        try { await api('/admin/compta/config', { method: 'PUT', body: { rate_fees: cf.rate_fees.value, rate_subs: cf.rate_subs.value, reserve: cf.reserve.value, capital: cf.capital.value, lawyers, brackets } }); toast('Réglages enregistrés.'); reload(); } catch (err) { toast(err.message, 'error'); }
       }); };
     }
   },

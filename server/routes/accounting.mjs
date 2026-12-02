@@ -3,7 +3,7 @@ import { route } from '../router.mjs';
 import { json, readJson, str, int, fail } from '../http.mjs';
 import { all, get, insert, remove, rtdb, addEvent, now } from '../store.mjs';
 import { getCase, canManageCase, displayName } from '../services.mjs';
-import { ledger, weekReport, weekOf, shiftWeek, weekLabel, comptaConfig, brief, OFFICIAL_BRACKETS } from '../accounting.mjs';
+import { ledger, weekReport, weekOf, shiftWeek, weekLabel, comptaConfig, brief, OFFICIAL_BRACKETS, treasury } from '../accounting.mjs';
 
 // Montant saisi « 2.500.000 », « 2 500 000 $ » ou « 2500000 »
 const money = (v, label = 'Montant') => {
@@ -24,7 +24,7 @@ route('GET', '/api/admin/compta', async ({ query }) => {
     const u = lg.U.get(l.user_id) || {}, own = cfg.lawyers[l.user_id] || {};
     return { id: l.user_id, name: l.display_name, partner: Math.max(u.site_role || 0, u.discord_role || 0) >= 3, rate_fees: own.rate_fees ?? null, rate_subs: own.rate_subs ?? null, fixe: own.fixe ?? null };
   });
-  return json({ report, prev: brief(weekReport(lg, cfg, shiftWeek(week, -1))), history, current, is_current: week === current,
+  return json({ report, treasury: treasury(lg, cfg, week), prev: brief(weekReport(lg, cfg, shiftWeek(week, -1))), history, current, is_current: week === current,
     next: week < current ? shiftWeek(week, 1) : null, previous: shiftWeek(week, -1), config: cfg, official: OFFICIAL_BRACKETS, lawyers });
 }, { auth: 2 });
 
@@ -53,7 +53,8 @@ route('PUT', '/api/admin/compta/config', async ({ req }) => {
     }
   }
   const cfg = { ...old, rate_fees: b.rate_fees !== undefined ? rate(b.rate_fees, 'Commission sur honoraires') : old.rate_fees, rate_subs: b.rate_subs !== undefined ? rate(b.rate_subs, 'Commission sur abonnements') : old.rate_subs,
-    reserve: b.reserve !== undefined ? rate(b.reserve, 'Réserve du cabinet') : old.reserve, brackets, lawyers: b.lawyers ? {} : old.lawyers };
+    reserve: b.reserve !== undefined ? rate(b.reserve, 'Réserve du cabinet') : old.reserve, brackets,
+    capital: b.capital !== undefined ? (amt(b.capital, 'Base financière') ?? 0) : (old.capital ?? 800000), lawyers: b.lawyers ? {} : old.lawyers };
   delete cfg.is_rate;
   for (const [id, r] of Object.entries(b.lawyers || {})) {
     if (!(await get('lawyers', int(id, 'Avocat')))) continue;

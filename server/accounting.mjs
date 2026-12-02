@@ -8,7 +8,7 @@ import { displayName } from './services.mjs';
 
 // Barème officiel de l'impôt sur les sociétés (art. 220-2), le même que celui de PDM Management
 export const OFFICIAL_BRACKETS = [{ from: 0, to: 250000, rate: 20 }, { from: 250000, to: 1000000, rate: 25 }, { from: 1000000, to: 5000000, rate: 30 }, { from: 5000000, to: 10000000, rate: 35 }, { from: 10000000, to: null, rate: 40 }];
-export const COMPTA_DEFAULTS = { rate_fees: 40, rate_subs: 15, reserve: 20, brackets: null, lawyers: {}, weeks: {} };
+export const COMPTA_DEFAULTS = { capital: 800000, rate_fees: 40, rate_subs: 15, reserve: 20, brackets: null, lawyers: {}, weeks: {} };
 export const bracketsOf = cfg => (Array.isArray(cfg.brackets) && cfg.brackets.length ? cfg.brackets : OFFICIAL_BRACKETS);
 export function taxOn(base, brackets, adj = 0) {
   if (base <= 0) return 0;
@@ -110,3 +110,17 @@ const dot = n => `${String(Math.round(Number(n) || 0)).replace(/\B(?=(\d{3})+(?!
 
 export const brief = r => ({ week: r.week, number: r.number, label: r.label, revenue: r.revenue.total, fees: r.revenue.fees, subs: r.revenue.subs, expenses: r.expenses_total, before_tax: r.before_tax, tax: r.tax, after_tax: r.after_tax,
   commissions: r.commissions, fixes: r.fixes, primes: r.primes, payroll: r.payroll, net: r.net, remainder: r.net });
+
+// Trésorerie : base financière du cabinet + résultat net de chaque semaine depuis la première activité − part des associés distribuée.
+// La réserve reste dans la trésorerie.
+export function treasury(lg, cfg, week) {
+  const weeks = [...lg.fees, ...lg.subs, ...lg.expenses, ...lg.primes].map(r => r.week).filter(Boolean).sort();
+  const capital = Number(cfg.capital ?? COMPTA_DEFAULTS.capital) || 0;
+  let total = capital, before = capital, results = 0, distributed = 0;
+  if (weeks.length) for (let w = weeks[0]; w <= week; w = shiftWeek(w, 1)) {
+    const r = weekReport(lg, cfg, w);
+    if (w === week) before = total;
+    results += r.net; distributed += r.partners_total; total += r.net - r.partners_total;
+  }
+  return { capital, results, distributed, total, before, change: total - before };
+}
