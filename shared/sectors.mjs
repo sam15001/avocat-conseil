@@ -32,6 +32,7 @@ export const GENERAL_CLAUSES = [
 export const SECTORS = [
   { key: 'automobile', commission: 'du prix de chaque véhicule qu’il vend', label: 'Automobile', example: 'Vente de véhicules neufs et d’occasion',
     positions: [
+      { title: 'Gérant de concession', missions: ['Diriger la concession et son équipe (recrutement, planning, encadrement)', 'Fixer les objectifs de vente et suivre les résultats', 'Valider les prix, remises, reprises et commandes de véhicules', 'Gérer le stock et les relations avec les fournisseurs', 'Tenir la caisse et le registre des ventes avec leurs justificatifs', 'Veiller au respect des règles de vente et de sécurité de la concession', 'Traiter les réclamations des clients', 'Rendre compte de l’activité à la direction'] },
       { title: 'Commercial automobile', missions: ['Accueillir et conseiller les clients en concession', 'Présenter les véhicules et organiser les essais', 'Établir les devis et conclure les ventes', 'Enregistrer chaque vente avec ses justificatifs'] },
       { title: 'Responsable des ventes', missions: ['Encadrer et former l’équipe commerciale', 'Valider les ventes, remises et reprises', 'Suivre le stock et les commandes de véhicules', 'Rendre compte des résultats à la direction'] },
       { title: 'Responsable des occasions', missions: ['Estimer et racheter les véhicules d’occasion', 'Contrôler l’état des véhicules repris', 'Fixer les prix de revente avec la direction'] },
