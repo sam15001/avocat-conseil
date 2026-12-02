@@ -6,6 +6,7 @@ import { OFFERS, OFFER_BY_KEY, PERIODS, FAMILIES, TIER_FEATURES, offerPrice, ext
 import { draftRights, decidePayment, paymentView, proofOf, itemsLabel, money, settlePaymentMessage } from '../payments.mjs';
 import { companiesOf } from '../companies.mjs';
 import { sendFile, dm } from '../discord.mjs';
+import { postToCompany } from '../company-channel.mjs';
 import { getSettings } from '../config.mjs';
 import { displayName } from '../services.mjs';
 
@@ -108,6 +109,7 @@ async function grantSubscription(userIds, b, actor, company = null) {
     reason: method === 'offert' ? 'Abonnement offert par le cabinet' : 'Payé au cabinet', decided_by: by, decided_by_id: actor.id, decided_at: now(), created_at: now() });
   for (const u of users) if (u.discord_id) await dm(u.discord_id, { title: 'Abonnement activé', description: `Le cabinet a activé votre abonnement au service de rédaction${company ? ` pour **${company}**` : ''} : **${itemsLabel({ items })}**, formule ${PERIODS[period].tier} (${PERIODS[period].label}).${amount ? `\n\nMontant réglé : ${money(amount)}.` : ''}\n\nVous pouvez rédiger vos documents depuis votre espace client.` },
     [['Mon espace client', '/espace-client.html#contrats']]).catch(() => null);
+  if (company) await postToCompany({ company }, { color: 0x8FA67A, title: '✅ Abonnement activé', description: `Service de rédaction : **${itemsLabel({ items })}**\nFormule ${PERIODS[period].tier} (${PERIODS[period].label})${amount ? ` · ${money(amount)} réglés au cabinet` : ' · offert par le cabinet'}.\nRédigez vos documents : ${process.env.SITE_URL || ''}/espace-client.html#contrats` });
   return { amount, users: users.length };
 }
 

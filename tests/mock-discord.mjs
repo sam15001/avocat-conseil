@@ -16,6 +16,8 @@ const USERS = {
 };
 let nextUser = 'citoyen';
 const messages = [];
+const guildChannels = [];
+const permLog = [];
 
 const send = (res, status, body) => { res.writeHead(status, { 'content-type': 'application/json' }); res.end(JSON.stringify(body)); };
 const userFromAuth = req => USERS[(req.headers.authorization || '').replace('Bearer ', '')];
@@ -27,6 +29,7 @@ http.createServer(async (req, res) => {
   const p = url.pathname.replace('/api/v10', '');
 
   if (p === '/mock/next-user' && req.method === 'POST') { nextUser = JSON.parse(body).user; return send(res, 200, { ok: true }); }
+  if (p === '/mock/guild-channels') return send(res, 200, { channels: guildChannels, perms: permLog });
   if (p === '/mock/messages') { if (req.method === 'DELETE') messages.length = 0; return send(res, 200, messages); }
   if (p === '/oauth2/authorize') {
     const state = url.searchParams.get('state');
@@ -55,6 +58,12 @@ http.createServer(async (req, res) => {
   if (p === '/applications/@me') return send(res, 200, { id: process.env.MOCK_APP_ID || '100000000000000001', name: 'Bot de test', verify_key: process.env.MOCK_VERIFY_KEY || '', interactions_endpoint_url: `${SITE}/api/discord/interactions` });
   if (p === '/users/@me/channels' && req.method === 'POST') return send(res, 200, { id: 'dm-' + JSON.parse(body).recipient_id });
   if (/^\/applications\/\d+\/guilds\/\d+\/commands$/.test(p) && req.method === 'PUT') return send(res, 200, JSON.parse(body).map((c, i) => ({ id: String(900 + i), ...c })));
+  // Salons du serveur (salons privés des entreprises)
+  const gc = p.match(/^\/guilds\/(\d+)\/channels$/);
+  if (gc && req.method === 'GET') return send(res, 200, guildChannels);
+  if (gc && req.method === 'POST') { const ch = { id: String(700000000000000000n + BigInt(guildChannels.length + 1)), ...JSON.parse(body) }; guildChannels.push(ch); return send(res, 201, ch); }
+  const perm = p.match(/^\/channels\/(\d+)\/permissions\/(\d+)$/);
+  if (perm) { permLog.push({ channel: perm[1], id: perm[2], method: req.method }); res.writeHead(204); return res.end(); }
   const m = p.match(/^\/channels\/([\w-]+)\/messages$/);
   if (m && req.method === 'POST') {
     if (String(req.headers['content-type'] || '').startsWith('multipart/form-data')) {

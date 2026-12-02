@@ -4,6 +4,7 @@ import site from '../site.config.mjs';
 import { all, get, insert, update, now, nextId, addEvent } from './store.mjs';
 import { sectorLabel, SECTOR_BY_KEY } from '../shared/sectors.mjs';
 import { DOC_BY_KEY, FAMILIES } from '../shared/documents.mjs';
+import { contractToCompany } from './company-channel.mjs';
 
 export const CONTRACT_TYPES = {
   CDI: 'Contrat à Durée Indéterminée (CDI)',
@@ -258,11 +259,16 @@ export async function signContract(c, party, who) {
   const signatures = { ...(c.signatures || {}), [party]: { name: who.name, discord_id: who.discord_id, at: now() } };
   const status = party === 'cabinet' ? 'valide' : (signatures.employer && (signatures.employee || !needsCounter(c)) ? 'validation' : 'signature');
   await update('contracts', c.id, { signatures, status, updated_at: now() });
-  return { ...c, signatures, status };
+  const out = { ...c, signatures, status };
+  // Salon Discord de l'entreprise : chaque étape, avec le PDF à jour
+  await contractToCompany(out, { employer: 'created', employee: 'signed', cabinet: 'validated' }[party]).catch(() => null);
+  return out;
 }
 export async function refuseContract(c, who) {
   await update('contracts', c.id, { status: 'refuse', refused_by: who.name, updated_at: now() });
-  return { ...c, status: 'refuse', refused_by: who.name };
+  const out = { ...c, status: 'refuse', refused_by: who.name };
+  await contractToCompany(out, 'refused').catch(() => null);
+  return out;
 }
 
 // ── Rattachement à un dossier du cabinet (client particulier, ou entreprise représentée par un citoyen)

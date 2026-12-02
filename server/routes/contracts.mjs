@@ -8,6 +8,7 @@ import { CONTRACT_TYPES, contractStatus, contractPdf, createContract, getContrac
 import { listCompanies, getCompany, companiesOf, canDraftOnSite, cleanCompany } from '../companies.mjs';
 import { SECTOR_BY_KEY, requiredClauses, sectorLabel, suggestedClauses } from '../../shared/sectors.mjs';
 import { STANDARD_MAX_CLAUSES } from '../../shared/offers.mjs';
+import { createCompanyChannel, syncCompanyChannel, contractToCompany } from '../company-channel.mjs';
 import { askCabinet, sendFinal, signButtons, filename } from '../contract-bot.mjs';
 import { dm, dmFile, channelFile } from '../discord.mjs';
 import { displayName } from '../services.mjs';
@@ -41,10 +42,31 @@ route('POST', '/api/admin/companies', async ({ req }) => {
 route('PUT', '/api/admin/companies/:id', async ({ req, params }) => {
   const id = int(params.id, 'id');
   if (!await getCompany(id)) fail(404, 'Entreprise introuvable.');
+  const before = await getCompany(id);
   const data = cleanCompany(await readJson(req, 20000), (await listCompanies()).filter(c => c.id !== id));
   await update('companies', id, { ...data, updated_at: now() });
+  await syncCompanyChannel({ ...before, ...data }, before).catch(() => null);
   return json({ ok: true });
 }, { auth: 2 });
+
+// Salon Discord privé de l'entreprise, créé par le bot
+route('POST', '/api/admin/companies/:id/channel', async ({ params }) => {
+  const co = await getCompany(int(params.id, 'id'));
+  if (!co) fail(404, 'Entreprise introuvable.');
+  if (co.internal) fail(400, 'Le cabinet n’a pas de salon entreprise.');
+  const r = await createCompanyChannel(co);
+  if (!r.ok) fail(502, r.reason);
+  return json(r);
+}, { auth: 2 });
+
+// Transmettre un contrat ou document au salon de son entreprise
+route('POST', '/api/contracts/:id/share-company', async ({ params }) => {
+  const c = await getContract(int(params.id, 'id'));
+  if (!c) fail(404, 'Contrat introuvable.');
+  const r = await contractToCompany(c, 'shared');
+  if (!r?.ok) fail(400, r?.skipped === 'no-channel' ? 'Cette entreprise n’a pas encore de salon Discord : créez-le dans Administration › Entreprises.' : 'Discord a refusé l’envoi.');
+  return json({ ok: true });
+}, { auth: 1 });
 
 route('DELETE', '/api/admin/companies/:id', async ({ params }) => {
   const id = int(params.id, 'id');

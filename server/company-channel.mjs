@@ -1,0 +1,89 @@
+// Salon Discord privé de chaque entreprise cliente : ses contrats, documents et abonnements y arrivent automatiquement.
+// Le salon est créé par le bot (catégorie « Entreprises »), visible seulement par les représentants de l'entreprise et l'équipe du cabinet.
+import { get, update } from './store.mjs';
+import { discordFetch, sendFile, postMessage } from './discord.mjs';
+import { getSettings, SITE_URL } from './config.mjs';
+import { listCompanies, findCompanyByName } from './companies.mjs';
+
+const GOLD = 0xB08D57, GREEN = 0x8FA67A, RED = 0xB5524B;
+// Voir le salon, écrire, joindre des fichiers, lire l'historique
+const ALLOW = String(1024 + 2048 + 32768 + 65536);
+const VIEW = String(1024);
+const slug = s => String(s).normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 80) || 'entreprise';
+const repIds = co => (Array.isArray(co.rep_ids) ? co.rep_ids : Object.values(co.rep_ids || {})).map(Number).filter(Boolean);
+
+async function repDiscordIds(co) {
+  const out = [];
+  for (const id of repIds(co)) { const u = await get('users', id); if (/^\d{15,22}$/.test(u?.discord_id || '')) out.push(u.discord_id); }
+  return out;
+}
+
+// Catégorie « Entreprises » : réglage de l'administration, sinon trouvée ou créée sur le serveur
+async function category(guild) {
+  const s = await getSettings();
+  if (s.category_companies) return s.category_companies;
+  const list = await discordFetch(`/guilds/${guild}/channels`);
+  const found = list.ok && Array.isArray(list.data) ? list.data.find(c => c.type === 4 && /^entreprises?$/i.test(c.name)) : null;
+  if (found) return found.id;
+  const made = await discordFetch(`/guilds/${guild}/channels`, { method: 'POST', body: { name: 'Entreprises', type: 4, permission_overwrites: [{ id: guild, type: 0, deny: VIEW }] } });
+  return made.ok ? made.data.id : null;
+}
+
+export async function createCompanyChannel(co) {
+  const guild = process.env.DISCORD_GUILD_ID;
+  if (!guild || !process.env.DISCORD_BOT_TOKEN) return { ok: false, reason: 'Le bot n’est pas configuré (DISCORD_GUILD_ID et DISCORD_BOT_TOKEN).' };
+  const s = await getSettings();
+  const staffRoles = [s.role_avocat, s.role_responsable, s.role_direction].filter(Boolean);
+  const overwrites = [{ id: guild, type: 0, deny: VIEW },
+    ...(process.env.DISCORD_APPLICATION_ID ? [{ id: process.env.DISCORD_APPLICATION_ID, type: 1, allow: ALLOW }] : []),
+    ...staffRoles.map(id => ({ id, type: 0, allow: ALLOW })),
+    ...(await repDiscordIds(co)).map(id => ({ id, type: 1, allow: ALLOW }))];
+  const parent = await category(guild);
+  const r = await discordFetch(`/guilds/${guild}/channels`, { method: 'POST', body: { name: `🏢-${slug(co.name)}`, type: 0, ...(parent ? { parent_id: parent } : {}),
+    topic: `Espace privé de ${co.name} avec Dominion Law Firm : contrats, documents et abonnement.`, permission_overwrites: overwrites } });
+  if (!r.ok) return { ok: false, reason: r.status === 403 ? 'Le bot n’a pas la permission « Gérer les salons » sur le serveur.' : `Discord a refusé la création du salon (erreur ${r.status}).` };
+  await update('companies', co.id, { channel_id: r.data.id });
+  await postMessage(r.data.id, { embeds: [{ color: GOLD, title: `Bienvenue, ${co.name}`, description: `Ce salon privé relie votre entreprise au cabinet **Dominion Law Firm**.\n\nVous y recevez automatiquement vos contrats et documents (à chaque étape : signature, validation), ainsi que votre abonnement au service de rédaction.\n\nPour rédiger : ${SITE_URL()}/espace-client.html#contrats` }] }).catch(() => null);
+  return { ok: true, channel_id: r.data.id };
+}
+
+// Représentants ajoutés ou retirés : accès au salon mis à jour
+export async function syncCompanyChannel(co, before = null) {
+  if (!co.channel_id || !process.env.DISCORD_BOT_TOKEN) return;
+  const now = new Set(await repDiscordIds(co)), old = new Set(before ? await repDiscordIds(before) : []);
+  for (const id of now) if (!old.has(id)) await discordFetch(`/channels/${co.channel_id}/permissions/${id}`, { method: 'PUT', body: { type: 1, allow: ALLOW } }).catch(() => null);
+  for (const id of old) if (!now.has(id)) await discordFetch(`/channels/${co.channel_id}/permissions/${id}`, { method: 'DELETE' }).catch(() => null);
+}
+
+async function companyOf(x) {
+  if (x.company_id) { const co = await get('companies', x.company_id); if (co) return co; }
+  return x.company ? findCompanyByName(x.company) : null;
+}
+
+// Message dans le salon de l'entreprise (avec un PDF si fourni). Sans salon : rien.
+export async function postToCompany(x, embed, file = null) {
+  try {
+    const co = await companyOf(x);
+    if (!co?.channel_id || co.internal) return { ok: false, skipped: 'no-channel' };
+    const payload = { embeds: [{ footer: { text: 'Dominion Law Firm - Avocat & Conseil' }, ...embed }] };
+    return file ? await sendFile(co.channel_id, payload, file.name, file.data) : await postMessage(co.channel_id, payload);
+  } catch (e) { return { ok: false, error: e.message }; }
+}
+
+// Étapes d'un contrat ou document, avec le PDF à jour
+export async function contractToCompany(c, step) {
+  const { contractPdf, titleOf, partyName, needsCounter } = await import('./contracts.mjs');
+  const who = partyName(c), what = `${titleOf(c)}${who ? ` — ${who}` : ''}`;
+  const txt = {
+    created: [GOLD, `📄 Nouveau ${c.doc ? 'document' : 'contrat'} — ${c.ref}`, `${what}\nSigné pour l’entreprise par ${c.employer_name}.\n${needsCounter(c) ? `En attente de la signature ${c.doc ? 'de l’autre partie' : 'du salarié'}.` : 'Transmis au cabinet pour validation.'}`],
+    signed: [GOLD, `✍️ Signé — ${c.ref}`, `${what}\nSigné par ${c.doc ? 'l’autre partie' : 'le salarié'}. Un avocat du cabinet le valide maintenant.`],
+    validated: [GREEN, `✅ Validé par le cabinet — ${c.ref}`, `${what}\nVersion définitive ci-jointe, à conserver.`],
+    refused: [RED, `❌ Refusé — ${c.ref}`, `${what}\nRefusé par ${c.refused_by || 'le signataire'} : ce document n’est pas valable.`],
+    shared: [GOLD, `📎 Document du cabinet — ${c.ref}`, `${what}\nTransmis par le cabinet.`]
+  }[step];
+  if (!txt) return;
+  const pdf = await contractPdf(c);
+  return postToCompany(c, { color: txt[0], title: txt[1], description: txt[2] }, { name: `${c.ref}.pdf`, data: pdf });
+}
+
+export { listCompanies };

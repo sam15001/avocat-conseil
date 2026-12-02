@@ -226,7 +226,7 @@ const loaders = {
         <td data-label="Secteur"><span class="pill">${esc(c.sector_label)}</span>${c.activity ? `<br><span class="muted" style="font-size:.82rem">${esc(c.activity)}</span>` : ''}</td>
         <td data-label="Représentants">${c.internal ? '<span class="muted">Direction et responsables (gratuit)</span>' : c.reps.length ? c.reps.map(r => `${esc(r.name)}<br><span class="muted" style="font-size:.78rem">${r.documents_access ? 'Accès offert (tout)' : r.access_until ? `Abonné jusqu’au ${fmtDate(r.access_until)} · ${r.modules.length <= 4 ? r.modules.map(m => `${esc(m.key)}${m.premium ? ' ★' : ''}`).join(', ') : `${r.modules.length} modules`}` : 'Aucun abonnement'}</span>`).join('<br>') : '<span class="muted">Aucun</span>'}</td>
         <td data-label="Contrats">${c.contracts}</td>
-        <td><div style="display:flex;gap:6px;flex-wrap:wrap">${c.internal ? '' : `<button class="btn btn-sm" data-co-sub="${c.id}">Abonnement</button>`}<button class="btn btn-ghost btn-sm" data-co-edit="${c.id}">Modifier</button><button class="btn btn-quiet btn-sm" data-co-del="${c.id}">Supprimer</button></div></td></tr>`).join('')}
+        <td><div style="display:flex;gap:6px;flex-wrap:wrap">${c.internal ? '' : `<button class="btn btn-sm" data-co-sub="${c.id}">Abonnement</button>${c.channel_id ? '<span class="pill s-cloture" title="Salon Discord lié">Salon Discord</span>' : `<button class="btn btn-ghost btn-sm" data-co-chan="${c.id}">Créer le salon Discord</button>`}`}<button class="btn btn-ghost btn-sm" data-co-edit="${c.id}">Modifier</button><button class="btn btn-quiet btn-sm" data-co-del="${c.id}">Supprimer</button></div></td></tr>`).join('')}
       </tbody></table></div>` : '<div class="empty"><h3>Aucune entreprise</h3><p>Ajoutez les entreprises clientes avec leur secteur d’activité (par exemple : PDM, Automobile, vente de véhicules).</p></div>'}`;
     const form = (c = {}) => `<div class="form" style="gap:16px">
       <div class="field"><label for="co-n">Nom de l’entreprise</label><input class="input" id="co-n" name="name" required maxlength="80" value="${esc(c.name || '')}" placeholder="Ex. : Premium Deluxe Motorsport"></div>
@@ -235,6 +235,8 @@ const loaders = {
         <div class="field"><label for="co-a">Activité précise</label><input class="input" id="co-a" name="activity" maxlength="140" value="${esc(c.activity || '')}" placeholder="${esc(SECTOR_BY_KEY[c.sector]?.example || 'Ex. : vente de véhicules')}"></div></div>
       <p class="hint" id="co-note" style="margin:-6px 0 0;font-size:.82rem;color:var(--muted)">${esc(SECTOR_BY_KEY[c.sector]?.note || '')}</p>
       <div class="field"><label for="co-ad">Adresse (facultatif)</label><input class="input" id="co-ad" name="address" maxlength="160" value="${esc(c.address || '')}" placeholder="Ex. : Portola Drive, Rockford Hills"></div>
+      ${c.internal ? '' : `<div class="field"><label for="co-ch">Salon Discord de l’entreprise (facultatif)</label><input class="input" id="co-ch" name="channel_id" inputmode="numeric" maxlength="22" value="${esc(c.channel_id || '')}" placeholder="Identifiant d’un salon existant, ou laissez vide et utilisez « Créer le salon »">
+        <p class="hint">Ses contrats, documents et abonnements y sont envoyés automatiquement.</p></div>`}
       <div class="field"><label for="co-rq">Représentants autorisés à rédiger les contrats</label>
         <input class="input" id="co-rq" type="search" placeholder="Rechercher un client (pseudo Discord, nom RP)" aria-label="Rechercher un client">
         <div id="co-reps" style="display:flex;flex-wrap:wrap;gap:6px;margin-top:8px"></div>
@@ -256,11 +258,16 @@ const loaders = {
             $$('[data-addrep]', d).forEach(b => b.onclick = () => { reps.push(+b.dataset.addrep); e.target.value = ''; $('#co-hits', d).innerHTML = ''; drawReps(); });
           };
         },
-        onSubmit: data => api(c.id ? `/admin/companies/${c.id}` : '/admin/companies', { method: c.id ? 'PUT' : 'POST', body: { name: data.name, sector: data.sector, activity: data.activity, address: data.address, rep_ids: reps } }) });
+        onSubmit: data => api(c.id ? `/admin/companies/${c.id}` : '/admin/companies', { method: c.id ? 'PUT' : 'POST', body: { name: data.name, sector: data.sector, activity: data.activity, address: data.address, rep_ids: reps, ...(c.internal ? {} : { channel_id: data.channel_id || '' }) } }) });
       if (r) { toast(c.id ? 'Entreprise mise à jour.' : 'Entreprise ajoutée.'); loaders.entreprises(); }
     };
     $('#co-new', p).onclick = () => open();
     $$('[data-co-edit]', p).forEach(b => b.onclick = () => open(companies.find(c => c.id === +b.dataset.coEdit)));
+    $$('[data-co-chan]', p).forEach(b => b.onclick = async () => {
+      const c = companies.find(x => x.id === +b.dataset.coChan);
+      if (!await confirmModal(`Créer le salon Discord de ${c.name} ?`, `Le bot crée un salon privé dans la catégorie « Entreprises », visible seulement par ${c.reps.length ? c.reps.map(r => r.name).join(', ') : 'l’équipe du cabinet (ajoutez ensuite les représentants)'} et l’équipe du cabinet. Contrats, documents et abonnements y arriveront automatiquement.`, { confirm: 'Créer le salon' })) return;
+      try { await api(`/admin/companies/${c.id}/channel`, { method: 'POST' }); toast(`Salon de ${c.name} créé.`); loaders.entreprises(); } catch (e) { toast(e.message, 'error'); }
+    });
     // Abonnement activé par l'administration (payé au cabinet en main propre, ou offert) pour les représentants de l'entreprise
     $$('[data-co-sub]', p).forEach(b => b.onclick = async () => {
       const c = companies.find(x => x.id === +b.dataset.coSub);
@@ -342,7 +349,7 @@ const loaders = {
         <td data-label="Entreprise">${esc(c.company)}<br><span class="muted" style="font-size:.82rem">${esc(c.employer_name)}${c.sector_label ? ` · ${esc(c.sector_label)}` : ''}${c.source === 'site' ? ' · site' : ''}</span></td><td data-label="Salarié">${esc(c.employee_name)}<br><span class="muted" style="font-size:.82rem">${esc(c.position)}</span></td>
         <td data-label="Signatures">${['employer', 'employee', 'cabinet'].map(k => `${c.signatures[k] ? '✔' : '○'} ${{ employer: 'Entreprise', employee: 'Salarié', cabinet: 'Cabinet' }[k]}`).join('<br>')}</td>
         <td data-label="État">${pill(c)}${c.refused_by ? `<br><span class="muted" style="font-size:.82rem">par ${esc(c.refused_by)}</span>` : ''}${c.status === 'signature' ? `<br><span class="muted" style="font-size:.82rem">${c.signatures.employer ? `Attend la signature ${c.doc ? 'de l’autre partie' : 'du salarié'}${c.sign_link ? ' (lien)' : ' (Discord)'}` : 'Attend la signature de l’entreprise'} : la validation s’ouvre ensuite.</span>` : ''}</td>
-        <td><div style="display:flex;gap:6px;flex-wrap:wrap">${c.status === 'validation' ? `<button class="btn btn-sm" data-validate="${c.id}">Valider</button>` : ''}${me.role >= 2 ? `<button class="btn btn-ghost btn-sm" data-assign="${c.id}">${c.client_ids?.length ? `Attribué (${c.client_ids.length})` : 'Attribuer à un client'}</button>` : ''}${c.can_send ? `<button class="btn btn-sm" data-send="${c.id}">${c.has_discord ? 'Renvoyer au salarié' : 'Envoyer au salarié'}</button>` : ''}${c.sign_link ? `<button class="btn btn-ghost btn-sm" data-sign-link="${esc(c.sign_link)}">Lien de signature</button>` : ''}<a class="btn btn-ghost btn-sm" href="/api/admin/contracts/${c.id}/pdf" target="_blank" rel="noopener">PDF</a><button class="btn btn-quiet btn-sm" data-del-ct="${c.id}">Supprimer</button></div></td></tr>`;
+        <td><div style="display:flex;gap:6px;flex-wrap:wrap">${c.status === 'validation' ? `<button class="btn btn-sm" data-validate="${c.id}">Valider</button>` : ''}${c.company_id ? `<button class="btn btn-ghost btn-sm" data-share="${c.id}">Envoyer au salon</button>` : ''}${me.role >= 2 ? `<button class="btn btn-ghost btn-sm" data-assign="${c.id}">${c.client_ids?.length ? `Attribué (${c.client_ids.length})` : 'Attribuer à un client'}</button>` : ''}${c.can_send ? `<button class="btn btn-sm" data-send="${c.id}">${c.has_discord ? 'Renvoyer au salarié' : 'Envoyer au salarié'}</button>` : ''}${c.sign_link ? `<button class="btn btn-ghost btn-sm" data-sign-link="${esc(c.sign_link)}">Lien de signature</button>` : ''}<a class="btn btn-ghost btn-sm" href="/api/admin/contracts/${c.id}/pdf" target="_blank" rel="noopener">PDF</a><button class="btn btn-quiet btn-sm" data-del-ct="${c.id}">Supprimer</button></div></td></tr>`;
     const hay = contracts.map(c => norm([c.ref, c.type, c.company, c.employer_name, c.employee_name, c.position, c.case_number, c.status_label, c.status, c.refused_by, c.sector_label].join(' ')));
     p.innerHTML = `<p class="muted" style="margin-top:0">Les représentants des entreprises abonnées rédigent leurs contrats dans leur espace client (onglet Contrats) ou avec <b>/contrat</b> sur Discord. Après les deux signatures, un avocat valide le contrat ici ou depuis le salon des nouvelles demandes.</p>
       ${contracts.length ? `<div class="toolbar">
@@ -370,6 +377,7 @@ const loaders = {
         try { await api(`/contracts/${k.id}`, { method: 'DELETE' }); toast('Contrat supprimé.'); loaders.contrats(); } catch (e) { toast(e.message, 'error'); }
       });
       $$('[data-send]', p).forEach(b => b.onclick = async () => { if (await sendToEmployee(contracts.find(x => x.id === +b.dataset.send))) loaders.contrats(); });
+      $$('[data-share]', p).forEach(b => b.onclick = async () => { try { await api(`/contracts/${b.dataset.share}/share-company`, { method: 'POST' }); toast('Document envoyé dans le salon de l’entreprise.'); } catch (e) { toast(e.message, 'error'); } });
       $$('[data-assign]', p).forEach(b => b.onclick = async () => { const { users } = await api('/admin/companies'); if (await assignModal(contracts.find(x => x.id === +b.dataset.assign), users)) { toast('Contrat attribué : le client le retrouve dans son espace.'); loaders.contrats(); } });
       $$('[data-sign-link]', p).forEach(b => b.onclick = async () => {
         try { await navigator.clipboard.writeText(b.dataset.signLink); toast('Lien copié : envoyez-le au salarié.'); } catch { prompt('Lien de signature à envoyer :', b.dataset.signLink); }
@@ -415,7 +423,7 @@ const loaders = {
         <h2 style="margin:0">Salons et rôles Discord</h2>
         <p class="muted" style="margin:0">Collez les identifiants (mode développeur de Discord, clic droit puis « Copier l'identifiant »). Plusieurs rôles possibles, séparés par des virgules. Laissez vide pour reprendre la valeur de l'environnement.</p>
         <h3 style="margin:12px 0 0;font-size:1.2rem">Salons de notification</h3>
-        ${settings.filter(s => s.key.startsWith('channel_')).map(field).join('')}
+        ${settings.filter(s => s.key.startsWith('channel_') || s.key.startsWith('category_')).map(field).join('')}
         <h3 style="margin:12px 0 0;font-size:1.2rem">Rôles et accès</h3>
         ${settings.filter(s => s.key.startsWith('role_')).map(field).join('')}
         <div><button class="btn" type="submit">Enregistrer les paramètres</button></div>

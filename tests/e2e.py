@@ -1093,6 +1093,38 @@ with sync_playwright() as p:
     check('… le dossier liste les contrats et apparaît chez le client', st == 200 and {ka['contract']['ref'], kb['contract']['ref']} <= {x['ref'] for x in kd['contracts']})
     st, ki = api(d, '/contracts', 'POST', {**base, 'company_id': [x for x in api(d, '/contracts/context')[1]['companies'] if x['name'] == 'Dominion Law Firm'][0]['id'], 'position': 'Juriste', 'employee': {**base['employee'], 'discord_id': ''}})
     check('Contrats de l’équipe du cabinet : pas de dossier client', st == 201 and not ki.get('case_number'), ki.get('case_number'))
+    print('\n[10j] Salon Discord privé de chaque entreprise')
+    check('Créer le salon : réservé à l’administration', api(a1, f'/admin/companies/{pdm_id}/channel', 'POST')[0] == 403)
+    st, chn = api(r, f'/admin/companies/{pdm_id}/channel', 'POST')
+    G = mock('/mock/guild-channels')
+    cat = [x for x in G['channels'] if x.get('type') == 4]
+    pch = [x for x in G['channels'] if x.get('id') == chn.get('channel_id')]
+    ow = pch[0]['permission_overwrites'] if pch else []
+    check('Salon créé dans la catégorie « Entreprises », privé (tout le monde masqué), ouvert au représentant et aux rôles du cabinet',
+          st == 200 and cat and pch and pch[0]['parent_id'] == cat[0]['id'] and pch[0]['name'] == '🏢-premium-deluxe-motorsport'
+          and any(o['id'] == '200000000000000001' and o.get('deny') for o in ow) and any(o['id'] == CIT and o['type'] == 1 for o in ow), (st, chn, pch))
+    PCH = chn['channel_id']
+    check('… message de bienvenue dans le salon', any('Bienvenue, Premium Deluxe Motorsport' in json.dumps(x, ensure_ascii=False) for x in messages(PCH)))
+    mock('/mock/messages', 'DELETE')
+    st, kx = api(c, '/contracts', 'POST', {**base, 'employee': {**base['employee'], 'discord_id': ''}})
+    check('Nouveau contrat PDM : publié dans le salon de PDM avec le PDF', any('Nouveau contrat' in json.dumps(x, ensure_ascii=False) and x.get('file', {}).get('pdf') for x in messages(PCH)), messages(PCH))
+    browser.new_context().new_page().request.post(BASE + f"/api/contracts/sign/{kx['sign_link'].split('t=')[1]}", headers={**H, 'content-type': 'application/json'}, data=json.dumps({'action': 'sign', 'name': 'Lucia Reyes'}))
+    api(a1, f"/admin/contracts/{kx['contract']['id']}/validate", 'POST')
+    txt = json.dumps(messages(PCH), ensure_ascii=False)
+    check('… puis « Signé » et « Validé par le cabinet » (version définitive)', '✍️ Signé' in txt and '✅ Validé par le cabinet' in txt, txt[:600])
+    mock('/mock/messages', 'DELETE')
+    check('Envoyer un document au salon depuis l’espace avocat', api(a1, f"/contracts/{kx['contract']['id']}/share-company", 'POST')[0] == 200 and any('Document du cabinet' in json.dumps(x, ensure_ascii=False) for x in messages(PCH)))
+    check('Entreprise sans salon : envoi refusé avec explication', api(a1, f"/contracts/{dav['contract']['id']}/share-company", 'POST')[0] == 400)
+    api(r, f'/admin/companies/{pdm_id}/subscription', 'POST', {'period': 'semaine', 'items': ['CTT'], 'method': 'offert'})
+    check('Abonnement activé : annoncé dans le salon de l’entreprise', any('Abonnement activé' in json.dumps(x, ensure_ascii=False) for x in messages(PCH)))
+    co_ = [x for x in api(r, '/admin/companies')[1]['companies'] if x['id'] == pdm_id][0]
+    api(r, f'/admin/companies/{pdm_id}', 'PUT', {'name': co_['name'], 'sector': co_['sector'], 'activity': co_['activity'], 'address': co_['address'], 'rep_ids': co_['rep_ids'] + [jid_]})
+    G2 = mock('/mock/guild-channels')
+    check('Nouveau représentant : accès au salon ajouté ; le lien du salon est conservé', any(x['id'] == '500000000000000008' and x['method'] == 'PUT' for x in G2['perms'])
+          and [x for x in api(r, '/admin/companies')[1]['companies'] if x['id'] == pdm_id][0].get('channel_id') == PCH)
+    api(r, f'/admin/companies/{pdm_id}', 'PUT', {'name': co_['name'], 'sector': co_['sector'], 'activity': co_['activity'], 'address': co_['address'], 'rep_ids': co_['rep_ids']})
+    r.goto(BASE + '/administration.html#entreprises'); r.reload(); r.wait_for_selector('[data-co-chan]')
+    check('Administration › Entreprises : « Salon Discord » lié ou bouton « Créer le salon Discord »', r.locator('[data-panel=entreprises] .pill', has_text='Salon Discord').count() == 1)
     a1id = api(a1, '/me')[1]['user']['id']
     api(r, f'/admin/clients/{cid}/referent', 'PUT', {'lawyer_id': a1id, 'transfer': False})
     st, lc = api(a1, '/lawyer/contracts')

@@ -52,6 +52,12 @@ export async function decidePayment(id, decision, reason, actor) {
       : { title: 'Paiement refusé', description: `Votre paiement de **${money(p.amount)}** (${itemsLabel(p)}) a été refusé par ${by}.\n\n**Motif :** ${why}\n\nVous pouvez déclarer un nouveau paiement avec une preuve corrigée.` },
       [['Mon espace client', '/espace-client.html#contrats']]);
   }
+  if (p.company) {
+    const { postToCompany } = await import('./company-channel.mjs');
+    await postToCompany({ company: p.company }, decision === 'valide'
+      ? { color: 0x8FA67A, title: '✅ Paiement validé', description: `${itemsLabel(p)} · ${periodInfo(p.period)?.label} (${periodInfo(p.period)?.tier}) · ${money(p.amount)}\nValidé par ${by}. Le service de rédaction est ouvert.` }
+      : { color: 0xB5524B, title: '❌ Paiement refusé', description: `${itemsLabel(p)} · ${money(p.amount)}\nMotif : ${why}` });
+  }
   return { ...p, status: decision, reason: why || null, decided_by: by };
 }
 

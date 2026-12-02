@@ -29,5 +29,7 @@ export function cleanCompany(b, existing = []) {
   const activity = String(b.activity || '').trim().slice(0, 140);
   if (b.sector === 'autre' && activity.length < 3) fail(400, 'Pour « Autre activité », précisez l’activité exacte.');
   const rep_ids = [...new Set((Array.isArray(b.rep_ids) ? b.rep_ids : []).map(Number).filter(Number.isInteger))].slice(0, 20);
-  return { name, sector: b.sector, activity: activity || null, address: String(b.address || '').trim().slice(0, 160) || null, rep_ids };
+  const channel = String(b.channel_id ?? '').trim();
+  if (channel && !/^\d{15,22}$/.test(channel)) fail(400, 'Salon Discord : collez l’identifiant du salon (15 à 22 chiffres), ou laissez vide.');
+  return { name, sector: b.sector, activity: activity || null, address: String(b.address || '').trim().slice(0, 160) || null, rep_ids, ...(b.channel_id !== undefined ? { channel_id: channel || null } : {}) };
 }
