@@ -1040,10 +1040,10 @@ details > .recap-list { margin-top: 8px; }
 
 /* Plan d'accès (page Contact) */
 .map-card { margin: 18px 0 0; }
-.map-frame { position: relative; border: 1px solid var(--line); overflow: hidden; max-width: 900px; }
+.map-frame { position: relative; border: 1px solid var(--line); overflow: hidden; max-width: 460px; }
 .map-frame img { display: block; width: 100%; height: auto; }
-.map-pin { position: absolute; width: 46px; height: 46px; margin: -23px 0 0 -23px; border: 3px solid var(--bronze); border-radius: 50%; box-shadow: 0 0 0 4px rgba(0,0,0,.25); animation: map-pulse 2s ease-out infinite; pointer-events: none; }
-.map-label { position: absolute; transform: translate(-50%, -64px); background: var(--bronze); color: #fff; font: 600 .78rem/1 var(--sans); letter-spacing: .04em; padding: 6px 10px; white-space: nowrap; box-shadow: 0 2px 8px rgba(0,0,0,.3); }
+.map-pin { position: absolute; width: 30px; height: 30px; margin: -15px 0 0 -15px; border: 3px solid var(--bronze); border-radius: 50%; box-shadow: 0 0 0 4px rgba(0,0,0,.25); animation: map-pulse 2s ease-out infinite; pointer-events: none; }
+.map-label { position: absolute; transform: translate(-50%, -46px); background: var(--bronze); color: #fff; font: 600 .78rem/1 var(--sans); letter-spacing: .04em; padding: 6px 10px; white-space: nowrap; box-shadow: 0 2px 8px rgba(0,0,0,.3); }
 .map-label::after { content: ''; position: absolute; left: 50%; bottom: -6px; margin-left: -6px; border: 6px solid transparent; border-bottom: 0; border-top-color: var(--bronze); }
 .map-card figcaption { margin-top: 10px; font-size: .9rem; }
 @keyframes map-pulse { 0% { transform: scale(.85); opacity: 1; } 100% { transform: scale(1.5); opacity: 0; } }
