@@ -1,5 +1,6 @@
 import crypto from 'node:crypto';
 import { route } from '../router.mjs';
+import { maybeRemind } from '../agenda.mjs';
 import { json, redirect, parseCookies, cookie, readJson, str } from '../http.mjs';
 import { DISCORD_AUTHORIZE, SITE_URL, IS_HTTPS, getSettings, roleFromDiscordRoles } from '../config.mjs';
 import { discordFetch } from '../discord.mjs';
@@ -102,7 +103,7 @@ route('GET', '/api/auth/callback', async ({ req, query }) => {
 
 route('POST', '/api/auth/logout', async () => json({ ok: true }, 200, { 'set-cookie': clearSessionCookie() }));
 
-route('GET', '/api/me', async ({ user }) => json({ user: publicUser(user) }));
+route('GET', '/api/me', async ({ user }) => { if (user?.role >= 1) await maybeRemind(); return json({ user: publicUser(user) }); });
 
 route('PATCH', '/api/me', async ({ req, user }) => {
   const b = await readJson(req);

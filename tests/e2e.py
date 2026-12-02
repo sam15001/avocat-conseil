@@ -3,7 +3,7 @@ Prérequis : npm run dev (port 8888) + node tests/mock-discord.mjs (port 9999), 
 Usage : python3 tests/e2e.py <dossier_captures> <clé_privée_ed25519_hex>
 """
 import json, sys, time, urllib.request, os
-from datetime import date, timedelta
+from datetime import date, timedelta, datetime
 from playwright.sync_api import sync_playwright
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
@@ -1231,6 +1231,38 @@ with sync_playwright() as p:
     check('Formulaire : mission générale → champ Exclusions affiché', d.is_visible('#cv-ex'))
     d.locator('#cv-ex').scroll_into_view_if_needed(); d.locator('dialog.modal').screenshot(path=f'{SHOTS}/49-convention-generale.png')
     d.click('dialog.modal [data-cancel]')
+
+    print('\n[10o] Agenda : par avocat, commun, événements, rappels Discord')
+    from zoneinfo import ZoneInfo
+    soon = datetime.now(ZoneInfo('Europe/Paris')) + timedelta(minutes=30)
+    st, ev = api(d, '/agenda/events', 'POST', {'title': 'Réunion d’équipe', 'kind': 'reunion', 'date': soon.strftime('%Y-%m-%d'), 'time': soon.strftime('%H:%M'), 'duration': 60, 'place': 'Cabinet', 'participants': 'all'})
+    check('Agenda : événement du cabinet ajouté (tout le cabinet)', st == 201, ev)
+    wk0 = (soon - timedelta(days=soon.weekday())).strftime('%Y-%m-%d'); wk1 = (soon + timedelta(days=6 - soon.weekday())).strftime('%Y-%m-%d')
+    st, ag = api(d, f'/agenda?from={wk0}&to={wk1}&who=all')
+    check('Agenda commun : rendez-vous de tous les avocats + événements, liste des avocats pour le menu', st == 200 and any(x['kind'] == 'event' and x['title'] == 'Réunion d’équipe' for x in ag['items']) and len(ag['lawyers']) >= 2, ag)
+    other = next(l for l in ag['lawyers'] if l['id'] != ag['me'])
+    st, ag2 = api(d, f"/agenda?from={wk0}&to={wk1}&who={other['id']}")
+    check('Agenda d’un autre avocat : ses rendez-vous seulement, et les événements où il participe', st == 200 and all(x['kind'] == 'event' or x['lawyer_id'] == other['id'] for x in ag2['items']) and any(x['kind'] == 'event' for x in ag2['items']))
+    check('Un client n’a pas accès à l’agenda du cabinet', api(c, f'/agenda?from={wk0}&to={wk1}')[0] == 403)
+    ap_ = next((x for x in api(d, '/lawyer/appointments?all=1')[1]['appointments'] if x['status'] == 'confirme'), None)
+    if ap_:
+        rdv = datetime.now(ZoneInfo('Europe/Paris')) + timedelta(minutes=40)
+        for k_, v_ in [('date', rdv.strftime('%Y-%m-%d')), ('time', rdv.strftime('%H:%M')), ('reminded_at', None)]:
+            urllib.request.urlopen(urllib.request.Request(f"http://localhost:9998/tables/appointments/{ap_['id']}/{k_}.json?auth=test-firebase-secret", method='DELETE' if v_ is None else 'PUT', data=None if v_ is None else json.dumps(v_).encode()))
+    n0 = len(messages())
+    st, rm = api(d, '/cron/reminders')
+    new_ = messages()[n0:]
+    check('Rappels Discord : événement dans l’heure → participants + salon des rendez-vous', st == 200 and rm['reminders']['sent'] >= 1 and any('Réunion d’équipe' in json.dumps(x, ensure_ascii=False) for x in new_ if x['channel'] == CH['appts']), (rm, [x['channel'] for x in new_]))
+    check('Rappel du rendez-vous client envoyé (avocat et client)', not ap_ or sum('⏰' in json.dumps(x, ensure_ascii=False) and ap_['client_name'] in json.dumps(x, ensure_ascii=False) for x in new_) >= 1, new_[:3])
+    check('Jamais deux fois le même rappel', api(d, '/cron/reminders')[1]['reminders']['sent'] == 0)
+    d.goto(BASE + '/espace-avocat.html#calendrier'); d.reload(); d.wait_for_selector('.ag-grid'); d.select_option('#ag-who', 'all'); d.wait_for_selector('.ag-legend'); d.wait_for_timeout(300)
+    check('Espace avocat › Agenda : grille de la semaine, menu des avocats, agenda commun', d.locator('.ag-item.ev').count() >= 1 and d.locator('#ag-who option').count() >= 3)
+    d.locator('#ag').screenshot(path=f'{SHOTS}/50-agenda-commun.png')
+    d.locator('.ag-item.ev').first.click(); d.wait_for_selector('dialog.modal')
+    check('Clic sur un événement : détails + modifier', 'Réunion du cabinet' in d.inner_text('dialog.modal'))
+    d.click('dialog.modal [data-cancel]')
+    d.click('#ag-new'); d.wait_for_selector('#ev-t'); d.locator('dialog.modal').screenshot(path=f'{SHOTS}/51-agenda-evenement.png'); d.click('dialog.modal [data-cancel]')
+    d.select_option('#ag-who', 'me'); d.wait_for_timeout(300)
     st, kt = api(c, '/contracts', 'POST', {**base, 'employee': {**base['employee'], 'first_name': 'Tony', 'last_name': 'Castellano', 'discord_id': CIT}})
     check('Même joueur, deux personnages : salarié avec le même compte Discord que l’employeur accepté', st == 201, (st, kt))
     check('… et il signe en recopiant le nom du personnage', st == 201 and api(c, f"/contracts/sign/{kt['sign_link'].split('t=')[1]}", 'POST', {'action': 'sign', 'name': 'Tony Castellano'})[0] == 200)

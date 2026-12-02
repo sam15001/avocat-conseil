@@ -68,7 +68,7 @@
   "crons": [
     {
       "path": "/api/cron/members",
-      "schedule": "17 5 * * *"
+      "schedule": "17 8 * * *"
     }
   ]
 }

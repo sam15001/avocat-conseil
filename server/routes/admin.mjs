@@ -164,7 +164,9 @@ route('GET', '/api/cron/members', async ({ req }) => {
   if (process.env.CRON_SECRET && req.headers.get('authorization') !== `Bearer ${process.env.CRON_SECRET}`) fail(401, 'Non autorisé.');
   const members = await syncMembers({ force: true }).catch(e => ({ ok: false, reason: e.message }));
   const renewals = await remindRenewals().catch(e => ({ error: e.message }));
-  return json({ members, renewals });
+  const { runReminders, dailyDigest } = await import('../agenda.mjs');
+  const agenda = { digest: await dailyDigest().catch(e => ({ error: e.message })), reminders: await runReminders().catch(e => ({ error: e.message })) };
+  return json({ members, renewals, agenda });
 });
 // Relance manuelle des échéances (mêmes règles que la tâche quotidienne, jamais deux fois le même message)
 route('POST', '/api/admin/renewals/remind', async () => json(await remindRenewals()), { auth: 2 });
