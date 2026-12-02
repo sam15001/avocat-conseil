@@ -795,12 +795,15 @@ with sync_playwright() as p:
     for k in (kc, kc2): api(c, f"/contracts/{k['contract']['id']}", 'DELETE')
     tok1 = k1['sign_link'].split('t=')[1]
     check('L’employeur ne peut pas signer à la place du salarié', api(c, f'/contracts/sign/{tok1}')[0] == 403)
-    check('Un autre compte Discord ne peut pas ouvrir le lien', api(j2, f'/contracts/sign/{tok1}')[0] == 403)
+    anon = browser.new_context().new_page()
+    st_, inf_ = anon.request.get(BASE + f'/api/contracts/sign/{tok1}').status, None
+    check('Lien de signature ouvert sans compte ni Discord', st_ == 200)
+    check('Signature avec un nom qui ne correspond pas : refusée', anon.request.post(BASE + f'/api/contracts/sign/{tok1}', headers={**H, 'content-type': 'application/json'}, data=json.dumps({'action': 'sign', 'name': 'Jean Dupont'})).status == 400)
     check('Lien invalide refusé', api(l, '/contracts/sign/nimportequoi12345678')[0] == 404)
-    l.goto(BASE + f'/signer-contrat.html?t={tok1}'); l.wait_for_selector('#sf')
-    l.screenshot(path=f'{SHOTS}/25-signature-salarie.png', full_page=True)
+    anon.goto(BASE + f'/signer-contrat.html?t={tok1}'); anon.wait_for_selector('#sf')
+    anon.screenshot(path=f'{SHOTS}/25-signature-salarie.png', full_page=True)
     mock('/mock/messages', 'DELETE')
-    l.check('#sf-ok'); l.click('#sf button[type=submit]'); l.wait_for_selector('.cf-note'); l.wait_for_timeout(300)
+    anon.fill('#sf-name', 'reyes lucia'); anon.check('#sf-ok'); anon.click('#sf button[type=submit]'); anon.wait_for_selector('.cf-note'); anon.wait_for_timeout(300)
     st, kk = api(r, '/admin/contracts')
     k1row = [x for x in kk['contracts'] if x['ref'] == k1['contract']['ref']][0]
     check('Le salarié signe sur le site : contrat « à valider »', k1row['status'] == 'validation' and k1row['signatures'].get('employee'), k1row)
@@ -825,8 +828,8 @@ with sync_playwright() as p:
     tok2 = k2['sign_link'].split('t=')[1]
     st, info = api(j2, f'/contracts/sign/{tok2}')
     check('Lien sans Discord : ouvert par le salarié connecté', st == 200 and info['contract']['employee']['first_name'] == 'Jade', info)
-    check('Le salarié refuse : contrat refusé', api(j2, f'/contracts/sign/{tok2}', 'POST', {'action': 'refuse'})[1]['status'] == 'refuse')
-    check('… et le lien ne peut plus servir à un autre compte', api(l, f'/contracts/sign/{tok2}')[0] == 403)
+    check('Le salarié refuse (en recopiant son nom) : contrat refusé', api(j2, f'/contracts/sign/{tok2}', 'POST', {'action': 'refuse', 'name': 'Jade MOREL'})[1]['status'] == 'refuse')
+    check('… et le lien ne permet plus de signer', api(j2, f'/contracts/sign/{tok2}', 'POST', {'action': 'sign', 'name': 'Jade Morel'})[0] == 400)
     # /contrat sur Discord : l'entreprise du registre applique son secteur
     mock('/mock/messages', 'DELETE')
     resp = interaction({'type': 2, 'data': {'name': 'contrat', 'options': copts}, 'member': member(CIT, [])})

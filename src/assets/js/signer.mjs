@@ -1,5 +1,5 @@
 // Signature d'un contrat de travail par le salarié, depuis le lien envoyé par l'employeur
-import { api, $, esc, toast, getMe, loginUrl } from './app.mjs';
+import { api, $, esc, toast } from './app.mjs';
 
 const app = $('#app');
 const token = new URLSearchParams(location.search).get('t') || '';
@@ -7,16 +7,9 @@ const money = n => `${Number(n).toLocaleString('fr-FR')} $`;
 const dateFr = iso => new Date(`${iso}T12:00:00`).toLocaleDateString('fr-FR', { day: 'numeric', month: 'long', year: 'numeric' });
 
 async function render() {
-  const me = await getMe();
-  if (!me) {
-    app.innerHTML = `<div class="gate"><h1 style="font-size:2.2rem">Signer votre contrat de travail</h1>
-      <p>Connectez-vous avec votre compte Discord pour lire et signer le contrat que votre employeur vous a envoyé.</p>
-      <a class="btn btn-discord" href="${loginUrl()}">Se connecter avec Discord</a></div>`;
-    return;
-  }
   let c;
   try { ({ contract: c } = await api(`/contracts/sign/${encodeURIComponent(token)}`)); }
-  catch (e) { app.innerHTML = `<div class="gate"><h1 style="font-size:2.2rem">Contrat indisponible</h1><p>${esc(e.message)}</p><a class="btn btn-ghost" href="/espace-client.html">Aller à mon espace client</a></div>`; return; }
+  catch (e) { app.innerHTML = `<div class="gate"><h1 style="font-size:2.2rem">Contrat indisponible</h1><p>${esc(e.message)}</p><p class="muted">Demandez à votre employeur de vous renvoyer le lien de signature.</p></div>`; return; }
   const state = c.status === 'refuse' ? `<p class="cf-warn">Ce contrat a été refusé${c.refused_by ? ` par ${esc(c.refused_by)}` : ''}. Il n’est pas valable.</p>`
     : c.signed ? `<p class="cf-note">Vous avez signé ce contrat. ${c.status === 'valide' ? 'Il est validé par le cabinet : la version définitive est dans votre espace client.' : 'Un avocat du cabinet le valide maintenant ; vous recevrez la version définitive.'}</p>` : '';
   const who = c.doc ? (c.party?.name || c.employee_name) : `${c.employee.first_name} ${c.employee.last_name}`;
@@ -39,16 +32,21 @@ async function render() {
     <iframe src="/api/contracts/sign/${encodeURIComponent(token)}/pdf" title="Contrat ${esc(c.ref)}"></iframe>
     <p style="margin:10px 0 24px"><a href="/api/contracts/sign/${encodeURIComponent(token)}/pdf" target="_blank" rel="noopener">Ouvrir le contrat dans un nouvel onglet</a></p>
     ${!c.signed && c.status === 'signature' ? `<form class="form" id="sf" style="gap:16px">
+      <div class="field"><label for="sf-name">Votre signature : recopiez votre prénom et votre nom</label>
+        <input class="input sign-input" id="sf-name" autocomplete="name" maxlength="80" placeholder="${esc(who)}" style="font-family:var(--display);font-size:1.5rem;font-style:italic">
+        <p class="hint">Tel qu’indiqué sur le document : <b>${esc(who)}</b>.</p></div>
       <label class="check"><input type="checkbox" id="sf-ok" required> ${c.ack ? `J’ai reçu ce document en main propre. Je signe sous le nom de ${esc(who)} pour en accuser réception : ma signature ne vaut pas accord sur son contenu.` : `J’ai lu le ${word} en entier et j’accepte ses conditions. Je le signe électroniquement sous le nom de ${esc(who)}.`}</label>
       <div class="cf-actions"><button class="btn" type="submit">Signer le ${word}</button><button class="btn btn-quiet" type="button" id="sf-no">Refuser le ${word}</button></div>
-    </form>` : '<a class="btn btn-ghost" href="/espace-client.html#contrats">Voir mes contrats</a>'}`;
+    </form>` : '<p class="muted">Vous pouvez fermer cette page. Si vous avez un compte sur le site, le document est aussi dans votre espace client.</p>'}`;
   const f = $('#sf');
   if (!f) return;
   const send = async action => {
-    try { await api(`/contracts/sign/${encodeURIComponent(token)}`, { method: 'POST', body: { action } }); toast(action === 'sign' ? 'Contrat signé.' : 'Contrat refusé.'); render(); }
+    try { await api(`/contracts/sign/${encodeURIComponent(token)}`, { method: 'POST', body: { action, name: $('#sf-name').value } }); toast(action === 'sign' ? 'Document signé.' : 'Document refusé.'); render(); }
     catch (e) { toast(e.message, 'error'); }
   };
-  f.onsubmit = e => { e.preventDefault(); if (!$('#sf-ok').checked) { toast('Cochez la case pour signer.', 'error'); return; } send('sign'); };
-  $('#sf-no').onclick = () => { if (confirm('Refuser ce contrat ? Votre employeur en sera informé.')) send('refuse'); };
+  const norm = v => String(v || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim().split(' ').filter(Boolean).sort().join(' ');
+  const nameOk = () => { if (norm($('#sf-name').value) === norm(who)) return true; toast(`Recopiez votre prénom et votre nom : ${who}.`, 'error'); $('#sf-name').focus(); return false; };
+  f.onsubmit = e => { e.preventDefault(); if (!nameOk()) return; if (!$('#sf-ok').checked) { toast('Cochez la case pour signer.', 'error'); return; } send('sign'); };
+  $('#sf-no').onclick = () => { if (nameOk() && confirm(`Refuser ce ${word} ? L’entreprise en sera informée.`)) send('refuse'); };
 }
 render();

@@ -214,32 +214,35 @@ async function byToken(token) {
   if (!c) fail(404, 'Lien de signature invalide ou expiré.');
   return c;
 }
+// Le lien suffit : pas besoin d'être connecté ni membre du Discord. Seul l'auteur du contrat ne peut pas signer à la place du salarié.
 function signerCheck(c, user) {
-  if (c.employer_user_id === user.id) fail(403, 'Vous avez rédigé ce contrat pour l’entreprise : seul le salarié peut le signer avec ce lien.');
-  if (c.employee_discord_id && c.employee_discord_id !== user.discord_id)
-    fail(403, `Ce document est destiné à un autre compte Discord (identifiant se terminant par …${c.employee_discord_id.slice(-4)}). Vous êtes connecté avec le compte ${user.username ? `@${user.username}` : 'actuel'} (identifiant …${String(user.discord_id || '').slice(-4)}). Si c’est bien vous, demandez à l’entreprise de corriger votre identifiant Discord avec le bouton « Renvoyer au salarié » : votre lien fonctionnera aussitôt.`);
-  if (c.employee_user_id && c.employee_user_id !== user.id) fail(403, 'Ce contrat a déjà été signé avec un autre compte.');
+  if (user && c.employer_user_id === user.id) fail(403, 'Vous avez rédigé ce contrat pour l’entreprise : seul le salarié peut le signer avec ce lien.');
 }
+// Nom recopié par le signataire : accents, majuscules, tirets et ordre prénom / nom ignorés
+const normName = s => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim().split(' ').filter(Boolean).sort().join(' ');
 route('GET', '/api/contracts/sign/:token', async ({ params, user }) => {
   const c = await byToken(params.token);
   signerCheck(c, user);
   return json({ contract: { ...contractSummary(c), party: c.party || null, start_date: c.start_date, salary: c.salary, salary_mode: c.salary_mode || 'fixe', commission_rate: c.commission_rate ?? null, commission_base: c.commission_base ?? null, salary_period: c.salary_period, hours: c.hours,
-    employer_name: c.employer_name, employee: c.employee, refused_by: c.refused_by || null, signed: !!c.signatures?.employee } });
-}, { auth: 'user' });
+    employer_name: c.employer_name, employee: c.employee, refused_by: c.refused_by || null, signed: !!c.signatures?.employee, signer_name: partyName(c) } });
+});
 route('GET', '/api/contracts/sign/:token/pdf', async ({ params, user }) => {
   const c = await byToken(params.token);
   signerCheck(c, user);
   return pdfResponse(c);
-}, { auth: 'user' });
+});
 route('POST', '/api/contracts/sign/:token', async ({ req, params, user }) => {
   const c = await byToken(params.token);
   signerCheck(c, user);
-  const { action } = await readJson(req, 2000);
-  if (c.status === 'refuse') fail(400, `Ce contrat a été refusé par ${c.refused_by}.`);
-  if (c.signatures?.employee) fail(400, `Vous avez déjà signé ce contrat le ${dateFr(c.signatures.employee.at)}.`);
+  const { action, name: typed } = await readJson(req, 2000);
+  if (c.status === 'refuse') fail(400, `Ce document a été refusé par ${c.refused_by}.`);
+  if (c.signatures?.employee) fail(400, `Ce document a déjà été signé le ${dateFr(c.signatures.employee.at)}.`);
   const name = partyName(c);
-  await update('contracts', c.id, { employee_user_id: user.id, employee_discord_id: c.employee_discord_id || user.discord_id || null });
-  const bound = { ...c, employee_user_id: user.id, employee_discord_id: c.employee_discord_id || user.discord_id || null };
+  // Signature : le signataire recopie son prénom et son nom, tels qu'ils figurent sur le document
+  if (normName(typed) !== normName(name)) fail(400, `Pour signer, recopiez exactement le nom indiqué sur le document : ${name}.`);
+  const who = { employee_user_id: user?.id ?? c.employee_user_id ?? null, employee_discord_id: c.employee_discord_id || user?.discord_id || null };
+  await update('contracts', c.id, who);
+  const bound = { ...c, ...who };
   const tell = text => bound.employer_discord_id && dmFile(bound.employer_discord_id, { embeds: [{ color: GOLD, title: `${c.doc ? 'Document' : 'Contrat'} ${c.ref}`, description: text }] });
   if (action === 'refuse') {
     await refuseContract(bound, { name });
@@ -248,12 +251,12 @@ route('POST', '/api/contracts/sign/:token', async ({ req, params, user }) => {
     return json({ ok: true, status: 'refuse' });
   }
   if (action !== 'sign') fail(400, 'Action inconnue.');
-  const s = await signContract(bound, 'employee', { name, discord_id: bound.employee_discord_id });
+  const s = await signContract(bound, 'employee', { name: String(typed).trim().slice(0, 80), discord_id: bound.employee_discord_id });
   await caseNote(s, `signé par ${name} (${c.doc ? 'autre partie' : 'salarié'}) sur le site`);
   if (s.status === 'validation') await askCabinet(s);
   await tell(`✍️ ${name} a signé ${c.doc ? 'le document' : 'le contrat'} **${c.ref}**. Un avocat du cabinet le valide maintenant.`);
   return json({ ok: true, status: s.status });
-}, { auth: 'user' });
+});
 
 // Renvoi au salarié (ou à l'autre partie) : identifiant Discord ajouté si besoin, cause d'échec expliquée
 route('POST', '/api/contracts/:id/send', async ({ req, params, user }) => {

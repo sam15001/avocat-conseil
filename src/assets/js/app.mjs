@@ -316,7 +316,7 @@ export async function sendToEmployee(c) {
   if (!r) return false;
   if (r.ok) { toast('Contrat envoyé au salarié en message privé.'); return true; }
   await modal({ title: 'Message privé impossible', confirm: 'Copier le lien', cancel: 'Fermer',
-    body: `<p>${esc(r.reason)}</p><p class="muted">En attendant, envoyez-lui ce lien : il se connecte avec Discord et signe sur le site.</p><input class="input" readonly value="${esc(r.sign_link)}">`,
+    body: `<p>${esc(r.reason)}</p><p class="muted">En attendant, envoyez-lui ce lien : il l’ouvre sans compte ni Discord et signe en recopiant son prénom et son nom.</p><input class="input" readonly value="${esc(r.sign_link)}">`,
     onSubmit: async () => { try { await navigator.clipboard.writeText(r.sign_link); toast('Lien copié.'); } catch { prompt('Lien de signature :', r.sign_link); } } });
   return true;
 }

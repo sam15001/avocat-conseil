@@ -226,7 +226,7 @@ function openForm(box, ctx, done) {
     try {
       const r = await api('/contracts', { method: 'POST', body: body() });
       box.innerHTML = `<div class="card cf-done"><h3 style="margin-top:0">Contrat ${esc(r.contract.ref)} signé pour l’entreprise</h3>
-        <p>Envoyez ce lien à <b>${esc(r.contract.employee_name)}</b> : il se connecte avec Discord, relit le contrat et le signe en ligne.${r.dm ? ' Il l’a aussi reçu en message privé Discord.' : r.dm === false ? ' <span class="muted">(Message privé Discord impossible : envoyez-lui le lien.)</span>' : ''}</p>
+        <p>Envoyez ce lien à <b>${esc(r.contract.employee_name)}</b> : il ouvre le lien (sans compte ni Discord), relit le contrat et le signe en recopiant son prénom et son nom.${r.dm ? ' Il l’a aussi reçu en message privé Discord.' : r.dm === false ? ' <span class="muted">(Message privé Discord impossible : envoyez-lui le lien.)</span>' : ''}</p>
         <div class="cf-link"><input class="input" readonly value="${esc(r.sign_link)}" aria-label="Lien de signature"><button class="btn" data-copy="${esc(r.sign_link)}">Copier le lien</button></div>
         ${r.case_number ? `<p class="muted">Joint au dossier ${esc(r.case_number)}.</p>` : ''}
         <p class="muted" style="margin-bottom:0">Après sa signature, un avocat du cabinet valide le contrat. Vous suivez son état dans « Mes contrats ».</p></div>`;
@@ -447,7 +447,7 @@ function openDocForm(box, ctx, done) {
       const r = await api('/documents', { method: 'POST', body: body() });
       const c = r.contract;
       box.innerHTML = `<div class="card cf-done"><h3 style="margin-top:0">${esc(c.type_label)} ${esc(c.ref)} signé pour l’entreprise</h3>
-        ${r.sign_link ? `<p>Envoyez ce lien à <b>${esc(c.employee_name)}</b> : il se connecte avec Discord, relit le document et le signe en ligne.${r.dm ? ' Il l’a aussi reçu en message privé Discord.' : r.dm === false ? ' <span class="muted">(Message privé Discord impossible : envoyez-lui le lien.)</span>' : ''}</p>
+        ${r.sign_link ? `<p>Envoyez ce lien à <b>${esc(c.employee_name)}</b> : il ouvre le lien (sans compte ni Discord), relit le document et le signe en recopiant son nom.${r.dm ? ' Il l’a aussi reçu en message privé Discord.' : r.dm === false ? ' <span class="muted">(Message privé Discord impossible : envoyez-lui le lien.)</span>' : ''}</p>
         <div class="cf-link"><input class="input" readonly value="${esc(r.sign_link)}" aria-label="Lien de signature"><button class="btn" data-copy="${esc(r.sign_link)}">Copier le lien</button></div>`
         : '<p>Le document part directement en validation auprès d’un avocat du cabinet.</p>'}
         ${r.case_number ? `<p class="muted">Joint au dossier ${esc(r.case_number)}.</p>` : ''}
