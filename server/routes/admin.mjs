@@ -12,6 +12,7 @@ import { clientKind } from './cases.mjs';
 import { listContracts, getContract, contractPdf, CONTRACT_TYPES, contractStatus, contractSummary } from '../contracts.mjs';
 import site from '../../site.config.mjs';
 import { sectorLabel } from '../../shared/sectors.mjs';
+import { draftRights } from '../payments.mjs';
 
 // ── Dossiers
 route('GET', '/api/admin/cases', async ({ query }) => {
@@ -172,7 +173,10 @@ route('GET', '/api/admin/clients/:id', async ({ params }) => {
     cases: cases.filter(c => c.client_id === id).sort((a, b) => String(b.created_at).localeCompare(String(a.created_at)))
       .map(c => ({ number: c.number, domain: c.domain, title: c.title, status: c.status, created_at: c.created_at, lawyer_name: L.get(c.lawyer_id)?.display_name ?? null })),
     appointments: appts.filter(a => a.client_id === id).sort((a, b) => (b.date + b.time).localeCompare(a.date + a.time))
-      .map(a => ({ id: a.id, date: a.date, time: a.time, status: a.status, reason: a.reason, lawyer_name: L.get(a.lawyer_id)?.display_name ?? null }))
+      .map(a => ({ id: a.id, date: a.date, time: a.time, status: a.status, reason: a.reason, lawyer_name: L.get(a.lawyer_id)?.display_name ?? null })),
+    rights: (() => { const R = draftRights(u); return { offered: !!u.documents_access, access_until: R.subs.acces.active ? R.subs.acces.until : null,
+      modules: Object.entries(R.subs).filter(([k, s]) => k !== 'acces' && s.active).map(([k, s]) => ({ key: k, premium: s.premium, until: s.until })) }; })(),
+    contracts: (await listContracts()).filter(c => c.client_ids.includes(id) || c.employer_user_id === id || c.employee_user_id === id).slice(0, 30).map(contractSummary)
   });
 }, { auth: 2 });
 
@@ -229,7 +233,7 @@ route('PATCH', '/api/admin/users/:id', async ({ req, params, user }) => {
 // ── Contrats générés depuis Discord
 route('GET', '/api/admin/contracts', async () => { const nums = new Map((await all('cases')).map(k => [k.id, k.number])); return json({ contracts: (await listContracts()).slice(0, 2000).map(c => ({ case_number: nums.get(c.case_id) || null,
   ...contractSummary(c), employer_name: c.employer_name, signatures: c.signatures || {}, refused_by: c.refused_by || null,
-  has_discord: !!c.employee_discord_id, can_send: c.status === 'signature' && !c.signatures?.employee && (!c.doc || !!c.party),
+  client_ids: c.client_ids, has_discord: !!c.employee_discord_id, can_send: c.status === 'signature' && !c.signatures?.employee && (!c.doc || !!c.party),
   sign_link: c.status === 'signature' && c.sign_token && !c.signatures?.employee ? `${(process.env.SITE_URL || '').replace(/\/$/, '')}/signer-contrat.html?t=${c.sign_token}` : null })) }); }, { auth: 1 });
 
 route('GET', '/api/admin/contracts/:id/pdf', async ({ params }) => {

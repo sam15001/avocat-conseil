@@ -1056,6 +1056,32 @@ with sync_playwright() as p:
     check('Fenêtre abonnement : total Premium recalculé (accès + CDI + CDD + CTT)', r.inner_text('#sub-total').replace(' ', ' ').replace('\xa0', ' ') == '105 300 $', r.inner_text('#sub-total'))
     r.screenshot(path=f'{SHOTS}/36-abonnement-entreprise.png')
     r.keyboard.press('Escape')
+    jid_ = api(j3, '/me')[1]['user']['id']
+    check('Paiement direct sur un client : interdit à un avocat', api(a1, f'/admin/users/{jid_}/subscription', 'POST', {'period': 'semaine', 'items': ['CTT']})[0] == 403)
+    mock('/mock/messages', 'DELETE')
+    st, us = api(r, f'/admin/users/{jid_}/subscription', 'POST', {'period': 'semaine', 'items': ['CTT', 'bail_commercial'], 'method': 'offert'})
+    Rj = api(j3, '/contracts/context')[1]['rights']
+    check('Paiement affecté directement au client (offert) : CTT et bail ouverts, client prévenu', st == 200 and us['amount'] == 0 and Rj['modules']['CTT']['active'] and Rj['modules']['bail_commercial']['active']
+          and any('Abonnement activé' in json.dumps(x, ensure_ascii=False) for x in messages('dm-500000000000000008')), (st, us))
+    check('Fiche client : abonnement et contrats affichés', 'CTT' in [m['key'] for m in api(r, f'/admin/clients/{jid_}')[1]['rights']['modules']])
+    st, _ = api(r, f"/admin/contracts/{k1['contract']['id']}/clients", 'PUT', {'user_ids': [jid_]})
+    mj = [x for x in api(j3, '/contracts/mine')[1]['contracts'] if x['id'] == k1['contract']['id']]
+    check('Contrat attribué au client : il le retrouve dans son espace et ouvre le PDF', st == 200 and len(mj) == 1 and not mj[0]['can_delete'] and j3.request.get(BASE + f"/api/contracts/{k1['contract']['id']}/pdf").status == 200, mj)
+    check('… attribution réservée à l’administration', api(a1, f"/admin/contracts/{k1['contract']['id']}/clients", 'PUT', {'user_ids': [jid_]})[0] == 403)
+    check('… client listé dans la fiche', any(x['id'] == k1['contract']['id'] for x in api(r, f'/admin/clients/{jid_}')[1]['contracts']))
+    api(r, f"/admin/contracts/{k1['contract']['id']}/clients", 'PUT', {'user_ids': []})
+    check('Attribution retirée : le contrat disparaît de son espace', all(x['id'] != k1['contract']['id'] for x in api(j3, '/contracts/mine')[1]['contracts']))
+    r.goto(BASE + '/administration.html#contrats'); r.reload(); r.wait_for_selector('[data-assign]')
+    r.click(f"[data-assign='{k1['contract']['id']}']"); r.wait_for_selector('#as-q'); r.fill('#as-q', 'jade'); r.wait_for_selector('[data-as]')
+    r.click('[data-as]'); r.screenshot(path=f'{SHOTS}/37-attribuer-contrat.png'); r.click('.modal-foot button[type=submit]'); r.wait_for_timeout(800)
+    check('Interface : contrat attribué depuis l’administration', any(x['id'] == k1['contract']['id'] for x in api(j3, '/contracts/mine')[1]['contracts']))
+    r.goto(BASE + '/administration.html#clients'); r.reload(); r.wait_for_selector('#client-q'); r.fill('#client-q', 'jade'); r.wait_for_selector('[data-client]')
+    r.click('[data-client]'); r.wait_for_selector('#cl-sub')
+    check('Fiche client : bouton « Enregistrer un paiement / abonnement » et contrats attribués', 'Contrats et documents' in r.inner_text('.modal') and 'Abonné jusqu’au' in r.inner_text('.modal'))
+    r.screenshot(path=f'{SHOTS}/38-fiche-client-abonnement.png')
+    r.click('#cl-sub'); r.wait_for_selector('#sub-total')
+    check('Fiche client : la fenêtre d’abonnement s’ouvre', r.locator('[data-sub-item]').count() == 50)
+    r.keyboard.press('Escape'); r.keyboard.press('Escape')
     st, ap = api(a1, '/lawyer/appointments')
     today_ = date.today().isoformat()
     up = [x for x in ap['appointments'] if x['status'] == 'confirme' and x['date'] >= today_]

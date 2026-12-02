@@ -5,7 +5,7 @@ import { all, get, insert, update, remove, now, putBlob, delBlob } from '../stor
 import { OFFERS, OFFER_BY_KEY, PERIODS, FAMILIES, TIER_FEATURES, offerPrice, extendSub } from '../../shared/offers.mjs';
 import { draftRights, decidePayment, paymentView, proofOf, itemsLabel, money, settlePaymentMessage } from '../payments.mjs';
 import { companiesOf } from '../companies.mjs';
-import { sendFile } from '../discord.mjs';
+import { sendFile, dm } from '../discord.mjs';
 import { getSettings } from '../config.mjs';
 import { displayName } from '../services.mjs';
 
@@ -82,34 +82,49 @@ route('GET', '/api/payments/:id/proof', async ({ params, user }) => {
   return new Response(Buffer.from(blob.data, 'base64'), { headers: { 'content-type': blob.mime, 'cache-control': 'private, no-store', 'x-content-type-options': 'nosniff' } });
 }, { auth: 'user' });
 
-// ── Administration : activer un abonnement pour une entreprise (payé au cabinet en main propre, ou offert)
-route('POST', '/api/admin/companies/:id/subscription', async ({ req, params, user }) => {
-  const b = await readJson(req, 10000);
-  const co = await get('companies', int(params.id, 'id'));
-  if (!co) fail(404, 'Entreprise introuvable.');
-  const reps = (Array.isArray(co.rep_ids) ? co.rep_ids : Object.values(co.rep_ids || {})).map(Number).filter(Boolean);
-  if (!reps.length) fail(400, 'Ajoutez d’abord un représentant à cette entreprise (bouton Modifier) : l’abonnement est attaché à son compte.');
+// ── Administration : abonnement enregistré directement (payé au cabinet en main propre, ou offert)
+async function grantSubscription(userIds, b, actor, company = null) {
   const period = PERIODS[b.period] ? b.period : fail(400, 'Choisissez la formule : Standard (1 semaine) ou Premium (3 semaines).');
   const items = [...new Set(['acces', ...(Array.isArray(b.items) ? b.items : []).filter(k => OFFER_BY_KEY[k])])];
   if (items.length < 2) fail(400, 'Choisissez au moins un module (CDI, CDD…).');
   const method = ['especes', 'virement', 'cheque', 'offert'].includes(b.method) ? b.method : 'especes';
   const services = await all('services');
   const amount = method === 'offert' ? 0 : items.reduce((t, k) => t + (offerPrice(services, k, period) || 0), 0);
-  const lawyer = (await all('lawyers')).find(l => l.user_id === user.id);
-  const by = lawyer?.display_name || user.rp_name || displayName(user);
-  for (const id of reps) {
+  const lawyer = (await all('lawyers')).find(l => l.user_id === actor.id);
+  const by = lawyer?.display_name || actor.rp_name || displayName(actor);
+  const users = [];
+  for (const id of userIds) {
     const u = await get('users', id);
     if (!u) continue;
     const subs = { ...(u.subs || {}) };
     for (const k of items) subs[k] = extendSub(subs[k], period);
     await update('users', id, { subs });
+    users.push(u);
   }
-  // Une seule ligne de paiement, au nom du premier représentant (trace comptable, sans preuve)
-  const first = await get('users', reps[0]);
-  await insert('payments', { user_id: reps[0], user_name: first?.rp_name || displayName(first || {}), company: co.name, period, items, amount, method,
-    reference: str(b.reference, 'Référence', { optional: true, max: 120 }) || null, status: 'valide', manual: true, reason: method === 'offert' ? 'Abonnement offert par le cabinet' : 'Payé au cabinet',
-    decided_by: by, decided_by_id: user.id, decided_at: now(), created_at: now() });
-  return json({ ok: true, amount, reps: reps.length });
+  if (!users.length) fail(404, 'Client introuvable.');
+  // Une ligne de paiement (trace comptable, sans preuve), au nom du premier client concerné
+  await insert('payments', { user_id: users[0].id, user_name: users[0].rp_name || displayName(users[0]), company, period, items, amount, method,
+    reference: str(b.reference, 'Référence', { optional: true, max: 120 }) || null, status: 'valide', manual: true,
+    reason: method === 'offert' ? 'Abonnement offert par le cabinet' : 'Payé au cabinet', decided_by: by, decided_by_id: actor.id, decided_at: now(), created_at: now() });
+  for (const u of users) if (u.discord_id) await dm(u.discord_id, { title: 'Abonnement activé', description: `Le cabinet a activé votre abonnement au service de rédaction${company ? ` pour **${company}**` : ''} : **${itemsLabel({ items })}**, formule ${PERIODS[period].tier} (${PERIODS[period].label}).${amount ? `\n\nMontant réglé : ${money(amount)}.` : ''}\n\nVous pouvez rédiger vos documents depuis votre espace client.` },
+    [['Mon espace client', '/espace-client.html#contrats']]).catch(() => null);
+  return { amount, users: users.length };
+}
+
+route('POST', '/api/admin/companies/:id/subscription', async ({ req, params, user }) => {
+  const b = await readJson(req, 10000);
+  const co = await get('companies', int(params.id, 'id'));
+  if (!co) fail(404, 'Entreprise introuvable.');
+  const reps = (Array.isArray(co.rep_ids) ? co.rep_ids : Object.values(co.rep_ids || {})).map(Number).filter(Boolean);
+  if (!reps.length) fail(400, 'Ajoutez d’abord un représentant à cette entreprise (bouton Modifier) : l’abonnement est attaché à son compte.');
+  const r = await grantSubscription(reps, b, user, co.name);
+  return json({ ok: true, amount: r.amount, reps: r.users });
+}, { auth: 2 });
+
+route('POST', '/api/admin/users/:id/subscription', async ({ req, params, user }) => {
+  const b = await readJson(req, 10000);
+  const r = await grantSubscription([int(params.id, 'id')], b, user, str(b.company, 'Entreprise', { optional: true, max: 80 }) || null);
+  return json({ ok: true, amount: r.amount });
 }, { auth: 2 });
 
 // ── Avocats : liste et décision

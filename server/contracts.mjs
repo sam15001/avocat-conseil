@@ -251,7 +251,7 @@ export async function createContract(data) {
 // Firebase supprime les listes et objets vides (missions, signatures) : on les remet à la lecture
 const asList = v => Array.isArray(v) ? v.filter(x => x != null) : v && typeof v === 'object' ? Object.values(v) : [];
 const fix = c => c && { ...c, missions: asList(c.missions), signatures: c.signatures || {}, employee: c.employee || {}, clauses: c.clauses || '',
-  required_clauses: asList(c.required_clauses), clause_list: asList(c.clause_list), fields: c.fields || {}, party: c.party || null };
+  required_clauses: asList(c.required_clauses), clause_list: asList(c.clause_list), fields: c.fields || {}, party: c.party || null, client_ids: asList(c.client_ids).map(Number) };
 export const getContract = async id => fix(await get('contracts', id));
 export const listContracts = async () => (await all('contracts')).map(fix).sort((a, b) => String(b.created_at).localeCompare(String(a.created_at)));
 export async function signContract(c, party, who) {

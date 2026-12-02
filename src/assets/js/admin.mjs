@@ -265,32 +265,7 @@ const loaders = {
     $$('[data-co-sub]', p).forEach(b => b.onclick = async () => {
       const c = companies.find(x => x.id === +b.dataset.coSub);
       if (!c.reps.length) { toast('Ajoutez d’abord un représentant à cette entreprise (bouton Modifier).', 'error'); return; }
-      const pay = await api('/payments');
-      const money = n => `${Number(n).toLocaleString('fr-FR')} $`;
-      const mods = pay.offers.filter(o => !o.required);
-      const fams = Object.entries(pay.families).map(([k, l]) => [k, l, mods.filter(o => o.family === k)]).filter(x => x[2].length);
-      const r = await modal({ title: `Abonnement — ${c.name}`, confirm: 'Activer l’abonnement', wide: true,
-        body: `<div class="form" style="gap:14px">
-          <p class="muted" style="margin:0">Pour ${c.reps.map(x => esc(x.name)).join(', ')}. L’accès au service est inclus d’office ; un abonnement en cours est prolongé.</p>
-          <div class="chips">${Object.entries(pay.periods).map(([k, v], i) => `<label class="chip"><input type="radio" name="period" value="${k}" ${i ? '' : 'checked'}><span>${esc(v.tier)} · ${esc(v.label)}</span></label>`).join('')}</div>
-          <div id="sub-items">${fams.map(([k, l, list]) => `<details class="pay-fam" ${k === 'travail' ? 'open' : ''}><summary>${esc(l)} <span class="muted">· ${list.length} modules</span></summary>
-            ${list.map(o => `<label class="check" style="padding:6px 14px;display:flex;gap:10px"><input type="checkbox" name="m_${o.key}" data-sub-item="${o.key}" ${['CDI', 'CDD', 'CTT'].includes(o.key) ? 'checked' : ''}> <span style="flex:1">${esc(o.label.replace(/^Module /, ''))}</span><span class="muted" data-sub-price="${o.key}"></span></label>`).join('')}</details>`).join('')}</div>
-          <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px">
-            <div class="field"><label for="sub-m">Règlement</label><select class="input" id="sub-m" name="method"><option value="especes">Payé en espèces au cabinet</option><option value="virement">Payé par virement</option><option value="cheque">Payé par chèque</option><option value="offert">Offert (0 $)</option></select></div>
-            <div class="field"><label for="sub-r">Référence (facultatif)</label><input class="input" id="sub-r" name="reference" maxlength="120"></div></div>
-          <p class="pay-total" style="margin:0">Total : <b id="sub-total">0 $</b></p></div>`,
-        onOpen: d => {
-          const calc = () => {
-            const per = $('input[name=period]:checked', d).value, offert = $('#sub-m', d).value === 'offert';
-            $$('[data-sub-price]', d).forEach(x => { x.textContent = money(pay.prices[x.dataset.subPrice][per] || 0); });
-            const items = ['acces', ...$$('[data-sub-item]:checked', d).map(x => x.dataset.subItem)];
-            $('#sub-total', d).textContent = offert ? '0 $ (offert)' : money(items.reduce((t, k) => t + (pay.prices[k][per] || 0), 0));
-          };
-          d.addEventListener('change', calc); calc();
-        },
-        onSubmit: (data, f) => api(`/admin/companies/${c.id}/subscription`, { method: 'POST', body: { period: data.period, method: data.method, reference: data.reference,
-          items: $$('[data-sub-item]:checked', f).map(x => x.dataset.subItem) } }) });
-      if (r) { toast(`Abonnement activé pour ${c.name}.`); loaders.entreprises(); }
+      if (await subscriptionModal({ title: `Abonnement — ${c.name}`, who: c.reps.map(x => x.name).join(', '), url: `/admin/companies/${c.id}/subscription` })) { toast(`Abonnement activé pour ${c.name}.`); loaders.entreprises(); }
     });
     $$('[data-co-del]', p).forEach(b => b.onclick = async () => {
       const c = companies.find(x => x.id === +b.dataset.coDel);
@@ -367,7 +342,7 @@ const loaders = {
         <td data-label="Entreprise">${esc(c.company)}<br><span class="muted" style="font-size:.82rem">${esc(c.employer_name)}${c.sector_label ? ` · ${esc(c.sector_label)}` : ''}${c.source === 'site' ? ' · site' : ''}</span></td><td data-label="Salarié">${esc(c.employee_name)}<br><span class="muted" style="font-size:.82rem">${esc(c.position)}</span></td>
         <td data-label="Signatures">${['employer', 'employee', 'cabinet'].map(k => `${c.signatures[k] ? '✔' : '○'} ${{ employer: 'Entreprise', employee: 'Salarié', cabinet: 'Cabinet' }[k]}`).join('<br>')}</td>
         <td data-label="État">${pill(c)}${c.refused_by ? `<br><span class="muted" style="font-size:.82rem">par ${esc(c.refused_by)}</span>` : ''}${c.status === 'signature' ? `<br><span class="muted" style="font-size:.82rem">${c.signatures.employer ? `Attend la signature ${c.doc ? 'de l’autre partie' : 'du salarié'}${c.sign_link ? ' (lien)' : ' (Discord)'}` : 'Attend la signature de l’entreprise'} : la validation s’ouvre ensuite.</span>` : ''}</td>
-        <td><div style="display:flex;gap:6px;flex-wrap:wrap">${c.status === 'validation' ? `<button class="btn btn-sm" data-validate="${c.id}">Valider</button>` : ''}${c.can_send ? `<button class="btn btn-sm" data-send="${c.id}">${c.has_discord ? 'Renvoyer au salarié' : 'Envoyer au salarié'}</button>` : ''}${c.sign_link ? `<button class="btn btn-ghost btn-sm" data-sign-link="${esc(c.sign_link)}">Lien de signature</button>` : ''}<a class="btn btn-ghost btn-sm" href="/api/admin/contracts/${c.id}/pdf" target="_blank" rel="noopener">PDF</a><button class="btn btn-quiet btn-sm" data-del-ct="${c.id}">Supprimer</button></div></td></tr>`;
+        <td><div style="display:flex;gap:6px;flex-wrap:wrap">${c.status === 'validation' ? `<button class="btn btn-sm" data-validate="${c.id}">Valider</button>` : ''}${me.role >= 2 ? `<button class="btn btn-ghost btn-sm" data-assign="${c.id}">${c.client_ids?.length ? `Attribué (${c.client_ids.length})` : 'Attribuer à un client'}</button>` : ''}${c.can_send ? `<button class="btn btn-sm" data-send="${c.id}">${c.has_discord ? 'Renvoyer au salarié' : 'Envoyer au salarié'}</button>` : ''}${c.sign_link ? `<button class="btn btn-ghost btn-sm" data-sign-link="${esc(c.sign_link)}">Lien de signature</button>` : ''}<a class="btn btn-ghost btn-sm" href="/api/admin/contracts/${c.id}/pdf" target="_blank" rel="noopener">PDF</a><button class="btn btn-quiet btn-sm" data-del-ct="${c.id}">Supprimer</button></div></td></tr>`;
     const hay = contracts.map(c => norm([c.ref, c.type, c.company, c.employer_name, c.employee_name, c.position, c.case_number, c.status_label, c.status, c.refused_by, c.sector_label].join(' ')));
     p.innerHTML = `<p class="muted" style="margin-top:0">Les représentants des entreprises abonnées rédigent leurs contrats dans leur espace client (onglet Contrats) ou avec <b>/contrat</b> sur Discord. Après les deux signatures, un avocat valide le contrat ici ou depuis le salon des nouvelles demandes.</p>
       ${contracts.length ? `<div class="toolbar">
@@ -395,6 +370,7 @@ const loaders = {
         try { await api(`/contracts/${k.id}`, { method: 'DELETE' }); toast('Contrat supprimé.'); loaders.contrats(); } catch (e) { toast(e.message, 'error'); }
       });
       $$('[data-send]', p).forEach(b => b.onclick = async () => { if (await sendToEmployee(contracts.find(x => x.id === +b.dataset.send))) loaders.contrats(); });
+      $$('[data-assign]', p).forEach(b => b.onclick = async () => { const { users } = await api('/admin/companies'); if (await assignModal(contracts.find(x => x.id === +b.dataset.assign), users)) { toast('Contrat attribué : le client le retrouve dans son espace.'); loaders.contrats(); } });
       $$('[data-sign-link]', p).forEach(b => b.onclick = async () => {
         try { await navigator.clipboard.writeText(b.dataset.signLink); toast('Lien copié : envoyez-le au salarié.'); } catch { prompt('Lien de signature à envoyer :', b.dataset.signLink); }
       });
@@ -560,11 +536,69 @@ async function loadClients() {
   $$('[data-client]', box).forEach(b => b.onclick = () => clientModal(+b.dataset.client));
 }
 
+// Abonnement enregistré directement par l'administration (entreprise ou client) : formule, modules, règlement
+async function subscriptionModal({ title, who, url, companies = [] }) {
+  const pay = await api('/payments');
+  const money = n => `${Number(n).toLocaleString('fr-FR')} $`;
+  const mods = pay.offers.filter(o => !o.required);
+  const fams = Object.entries(pay.families).map(([k, l]) => [k, l, mods.filter(o => o.family === k)]).filter(x => x[2].length);
+  return modal({ title, confirm: 'Activer l’abonnement', wide: true,
+    body: `<div class="form" style="gap:14px">
+      <p class="muted" style="margin:0">Pour ${esc(who)}. L’accès au service est inclus d’office ; un abonnement en cours est prolongé. Le client est prévenu sur Discord.</p>
+      <div class="chips">${Object.entries(pay.periods).map(([k, v], i) => `<label class="chip"><input type="radio" name="period" value="${k}" ${i ? '' : 'checked'}><span>${esc(v.tier)} · ${esc(v.label)}</span></label>`).join('')}</div>
+      <div>${fams.map(([k, l, list]) => `<details class="pay-fam" ${k === 'travail' ? 'open' : ''}><summary>${esc(l)} <span class="muted">· ${list.length} modules</span></summary>
+        ${list.map(o => `<label class="check" style="padding:6px 14px;display:flex;gap:10px"><input type="checkbox" data-sub-item="${o.key}" ${['CDI', 'CDD', 'CTT'].includes(o.key) ? 'checked' : ''}> <span style="flex:1">${esc(o.label.replace(/^Module /, ''))}</span><span class="muted" data-sub-price="${o.key}"></span></label>`).join('')}</details>`).join('')}</div>
+      <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:12px">
+        <div class="field"><label for="sub-m">Règlement</label><select class="input" id="sub-m" name="method"><option value="especes">Payé en espèces au cabinet</option><option value="virement">Payé par virement</option><option value="cheque">Payé par chèque</option><option value="offert">Offert (0 $)</option></select></div>
+        <div class="field"><label for="sub-r">Référence (facultatif)</label><input class="input" id="sub-r" name="reference" maxlength="120"></div>
+        ${companies.length ? `<div class="field"><label for="sub-c">Pour l’entreprise (facultatif)</label><select class="input" id="sub-c" name="company"><option value="">—</option>${companies.map(x => `<option>${esc(x)}</option>`).join('')}</select></div>` : ''}</div>
+      <p class="pay-total" style="margin:0">Total : <b id="sub-total">0 $</b></p></div>`,
+    onOpen: d => {
+      const calc = () => {
+        const per = $('input[name=period]:checked', d).value, offert = $('#sub-m', d).value === 'offert';
+        $$('[data-sub-price]', d).forEach(x => { x.textContent = money(pay.prices[x.dataset.subPrice][per] || 0); });
+        const items = ['acces', ...$$('[data-sub-item]:checked', d).map(x => x.dataset.subItem)];
+        $('#sub-total', d).textContent = offert ? '0 $ (offert)' : money(items.reduce((t, k) => t + (pay.prices[k][per] || 0), 0));
+      };
+      d.addEventListener('change', calc); calc();
+    },
+    onSubmit: (data, f) => api(url, { method: 'POST', body: { period: data.period, method: data.method, reference: data.reference, company: data.company || null,
+      items: $$('[data-sub-item]:checked', f).map(x => x.dataset.subItem) } }) });
+}
+
+// Attribuer un contrat à des clients : ils le retrouvent dans leur espace
+async function assignModal(k, users) {
+  let ids = [...(k.client_ids || [])];
+  const U = new Map(users.map(u => [u.id, u]));
+  return modal({ title: `Attribuer ${k.ref}`, confirm: 'Enregistrer', wide: true,
+    body: `<p class="muted" style="margin-top:0">${esc(k.type_label)} · ${esc(k.company || '')}${k.employee_name ? ` · ${esc(k.employee_name)}` : ''}. Les clients choisis le retrouvent dans leur espace (onglet Contrats) et sont prévenus sur Discord. Les représentants de l’entreprise le voient déjà.</p>
+      <input class="input" id="as-q" type="search" placeholder="Rechercher un client (pseudo Discord, nom RP)" aria-label="Rechercher un client">
+      <div id="as-sel" style="display:flex;flex-wrap:wrap;gap:6px;margin-top:10px"></div><div id="as-hits" style="display:grid;gap:4px;margin-top:6px"></div>`,
+    onOpen: d => {
+      const draw = () => { $('#as-sel', d).innerHTML = ids.map(id => `<span class="rep-tag">${esc(U.get(id)?.name || `#${id}`)}<button type="button" data-unas="${id}" aria-label="Retirer">×</button></span>`).join('') || '<span class="muted" style="font-size:.88rem">Aucun client choisi.</span>';
+        $$('[data-unas]', d).forEach(b => b.onclick = () => { ids = ids.filter(x => x !== +b.dataset.unas); draw(); }); };
+      draw();
+      $('#as-q', d).onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); $('[data-as]', d)?.click(); } };
+      $('#as-q', d).oninput = e => {
+        const q = e.target.value.trim().toLowerCase();
+        const hits = q.length < 2 ? [] : users.filter(u => !ids.includes(u.id) && `${u.name} ${u.username}`.toLowerCase().includes(q)).slice(0, 6);
+        $('#as-hits', d).innerHTML = hits.map(u => `<button type="button" class="btn btn-ghost btn-sm" style="justify-content:flex-start" data-as="${u.id}">+ ${esc(u.name)} <span class="muted">@${esc(u.username || '')}</span></button>`).join('');
+        $$('[data-as]', d).forEach(b => b.onclick = () => { ids.push(+b.dataset.as); e.target.value = ''; $('#as-hits', d).innerHTML = ''; draw(); });
+      };
+    },
+    onSubmit: () => api(`/admin/contracts/${k.id}/clients`, { method: 'PUT', body: { user_ids: ids } }) });
+}
+
 async function clientModal(id) {
-  const [{ client: c, cases, appointments }, lawyers] = await Promise.all([api(`/admin/clients/${id}`), getLawyers(true)]);
+  const [{ client: c, cases, appointments, rights: R, contracts }, lawyers] = await Promise.all([api(`/admin/clients/${id}`), getLawyers(true)]);
   const canManage = me.role >= 3 || c.site_role < 2;
   const openCases = cases.filter(k => !['cloture', 'refuse'].includes(k.status)).length;
   const r = await modal({ title: c.rp_name || c.global_name || c.username, confirm: 'Enregistrer', cancel: 'Fermer', wide: true,
+    onOpen: d => { const b = $('#cl-sub', d); if (b) b.onclick = async () => {
+      const name = c.rp_name || c.global_name || c.username;
+      const { companies } = await api('/admin/companies');
+      if (await subscriptionModal({ title: `Abonnement — ${name}`, who: name, url: `/admin/users/${c.id}/subscription`, companies: companies.filter(x => x.reps.some(r => r.id === c.id)).map(x => x.name) })) {
+        toast(`Abonnement enregistré pour ${name}.`); d.close(); d.remove(); clientModal(c.id); } }; },
     body: `<p class="muted" style="margin-top:0">@${esc(c.username)} · Discord ${esc(c.discord_id)}${c.phone ? ` · Tél. ${esc(c.phone)}` : ''}<br>Inscrit le ${fmtDate(c.created_at)}</p>
       <div class="form" style="gap:12px;padding:16px;border:1px solid var(--bronze-lo);margin-bottom:22px">
         <div class="field"><label for="cl-ref">Avocat référent (portefeuille)</label>
@@ -580,6 +614,11 @@ async function clientModal(id) {
         <div class="field"><label for="cl-role">Rôle attribué par le site</label><select class="input" id="cl-role" name="site_role">${ROLES.map((l, i) => `<option value="${i}" ${c.site_role === i ? 'selected' : ''} ${i >= 2 && me.role < 3 ? 'disabled' : ''}>${esc(l)}</option>`).join('')}</select>
           <p class="hint">Le rôle effectif est le plus élevé entre celui-ci et le rôle Discord (actuellement ${esc(roleName(c.discord_role))}).</p></div>
         <label class="check"><input type="checkbox" name="disabled" ${c.disabled ? 'checked' : ''}> Compte désactivé (connexion bloquée)</label></div>` : ''}
+      <h4 style="font-family:var(--sans);font-size:.9rem;color:var(--bronze);margin-top:20px">Service de rédaction</h4>
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap"><span>${R.offered ? 'Accès offert : tous les modules' : R.access_until ? `Abonné jusqu’au ${fmtDate(R.access_until)} · ${R.modules.map(m => `${esc(m.key)}${m.premium ? ' ★' : ''}`).join(', ') || 'aucun module'}` : '<span class="muted">Aucun abonnement</span>'}</span>
+        ${me.role >= 2 ? '<button type="button" class="btn btn-sm" id="cl-sub">Enregistrer un paiement / abonnement</button>' : ''}</div>
+      <h4 style="font-family:var(--sans);font-size:.9rem;color:var(--bronze);margin-top:20px">Contrats et documents (${contracts.length})</h4>
+      ${contracts.length ? `<ul class="list-plain">${contracts.map(k => `<li><a href="/api/admin/contracts/${k.id}/pdf" target="_blank" rel="noopener">${esc(k.ref)}</a><span style="flex:1;margin:0 10px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(k.type_label)} · ${esc(k.company || '')}${k.employee_name ? ` · ${esc(k.employee_name)}` : ''}</span><span class="muted" style="font-size:.82rem">${esc(k.status_label)}</span></li>`).join('')}</ul>` : '<p class="muted">Aucun. Attribuez un contrat depuis l’onglet Contrats (bouton « Attribuer à un client »).</p>'}
       <label class="check" style="margin-top:16px"><input type="checkbox" name="documents_access" ${c.documents_access ? 'checked' : ''}> Accès offert au service de rédaction (sans paiement) : tous les contrats, sur le site et avec /contrat. Sinon, le client paie son abonnement et un avocat valide le paiement.</label>`,
     onSubmit: async (d, form) => {
       const newRef = d.referent ? +d.referent : null;

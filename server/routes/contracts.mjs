@@ -9,7 +9,7 @@ import { listCompanies, getCompany, companiesOf, canDraftOnSite, cleanCompany } 
 import { SECTOR_BY_KEY, requiredClauses, sectorLabel, suggestedClauses } from '../../shared/sectors.mjs';
 import { STANDARD_MAX_CLAUSES } from '../../shared/offers.mjs';
 import { askCabinet, sendFinal, signButtons, filename } from '../contract-bot.mjs';
-import { dmFile, channelFile } from '../discord.mjs';
+import { dm, dmFile, channelFile } from '../discord.mjs';
 import { displayName } from '../services.mjs';
 import { draftRights } from '../payments.mjs';
 
@@ -51,6 +51,23 @@ route('DELETE', '/api/admin/companies/:id', async ({ params }) => {
   if (!await getCompany(id)) fail(404, 'Entreprise introuvable.');
   await remove('companies', id); // les contrats déjà rédigés gardent le nom et le secteur de l'entreprise
   return json({ ok: true });
+}, { auth: 2 });
+
+// ── Attribuer un contrat à des clients : il apparaît dans leur espace (onglet Contrats)
+route('PUT', '/api/admin/contracts/:id/clients', async ({ req, params }) => {
+  const c = await getContract(int(params.id, 'id'));
+  if (!c) fail(404, 'Contrat introuvable.');
+  const b = await readJson(req, 4000);
+  const users = new Map((await all('users')).map(u => [u.id, u]));
+  const ids = [...new Set((Array.isArray(b.user_ids) ? b.user_ids : []).map(Number))].filter(id => users.has(id)).slice(0, 20);
+  const added = ids.filter(id => !c.client_ids.includes(id));
+  await update('contracts', c.id, { client_ids: ids.length ? ids : null, updated_at: now() });
+  for (const id of added) {
+    const u = users.get(id);
+    if (u.discord_id) await dm(u.discord_id, { title: `${titleOf(c)} — ${c.ref}`, description: `Le cabinet a ajouté ce document à votre espace client${c.company ? ` (**${c.company}**)` : ''}. Vous le retrouvez dans l’onglet Contrats.` },
+      [['Mon espace client', '/espace-client.html#contrats']]).catch(() => null);
+  }
+  return json({ ok: true, client_ids: ids });
 }, { auth: 2 });
 
 // ── Validation par un avocat depuis le site (même effet que le bouton Discord)
@@ -156,10 +173,10 @@ route('POST', '/api/contracts', async ({ req, user }) => {
 // Mes contrats : comme représentant d'entreprise ou comme salarié
 route('GET', '/api/contracts/mine', async ({ user }) => {
   const mine = new Set((await companiesOf({ ...user, role: 0 })).map(c => c.id));
-  const list = (await listContracts()).filter(c => c.employer_user_id === user.id || mine.has(c.company_id) || c.employee_user_id === user.id
+  const list = (await listContracts()).filter(c => c.employer_user_id === user.id || mine.has(c.company_id) || c.employee_user_id === user.id || c.client_ids.includes(user.id)
     || (user.discord_id && (c.employee_discord_id === user.discord_id || c.employer_discord_id === user.discord_id)));
   return json({ contracts: list.map(c => {
-    const asEmployer = c.employer_user_id === user.id || mine.has(c.company_id) || (user.discord_id && c.employer_discord_id === user.discord_id);
+    const asEmployer = c.employer_user_id === user.id || mine.has(c.company_id) || (user.discord_id && c.employer_discord_id === user.discord_id) || c.client_ids.includes(user.id);
     return { ...contractSummary(c), role: asEmployer ? 'employeur' : 'salarie', start_date: c.start_date, can_delete: canDelete(c, user), has_discord: !!c.employee_discord_id,
       can_send: (user.role >= 1 || c.employer_user_id === user.id) && c.status === 'signature' && !c.signatures?.employee && needsCounter(c),
       sign_link: asEmployer && c.status === 'signature' && !c.signatures?.employee && c.sign_token ? signLink(c) : null };
@@ -179,7 +196,7 @@ route('DELETE', '/api/contracts/:id', async ({ params, user }) => {
 
 async function mayRead(c, user) {
   if (user.role >= 1) return true;
-  if (c.employer_user_id === user.id || c.employee_user_id === user.id) return true;
+  if (c.employer_user_id === user.id || c.employee_user_id === user.id || c.client_ids.includes(user.id)) return true;
   if (user.discord_id && (c.employee_discord_id === user.discord_id || c.employer_discord_id === user.discord_id)) return true;
   return (await companiesOf({ ...user, role: 0 })).some(k => k.id === c.company_id);
 }
