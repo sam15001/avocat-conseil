@@ -1215,7 +1215,20 @@ with sync_playwright() as p:
     st, ex = api(d, '/admin/compta/expenses', 'POST', {'label': 'Loyer', 'category': 'Loyer', 'amount': '20.000'})
     rp2 = api(d, '/admin/compta')[1]['report']
     check('Dépense déduite du bénéfice', st == 201 and rp2['expenses_total'] == rp['expenses_total'] + 20000 and rp2['before_tax'] == rp['before_tax'] - 20000)
-    check('Semaine en cours : commission pas encore versable', api(d, '/admin/compta/payouts', 'POST', {'week': cp['current'], 'lawyer_id': kn_['lawyer_id']})[0] == 400)
+    pw_ = (date.fromisoformat(cp['current']) - timedelta(days=7)).isoformat()
+    check('Clôture : semaine en cours refusée', api(d, '/admin/compta/close', 'POST', {'week': cp['current']})[0] == 400)
+    check('Clôture : un responsable ne peut pas clôturer', api(r, '/admin/compta/close', 'POST', {'week': pw_})[0] == 403)
+    st, _ = api(d, '/admin/compta/close', 'POST', {'week': pw_})
+    cw_ = api(d, f'/admin/compta?week={pw_}')[1]
+    check('Clôture par la direction : semaine figée, bouton réservé', st == 200 and cw_['report']['closed'] and cw_['can_close'], cw_.get('report', {}).get('closed'))
+    check('Semaine clôturée : prime et dépense refusées', api(d, '/admin/compta/primes', 'POST', {'week': pw_, 'lawyer_id': kn_['lawyer_id'], 'amount': '1000', 'motif': 'Test'})[0] == 409
+          and api(d, '/admin/compta/expenses', 'POST', {'label': 'x', 'amount': '1000', 'date': pw_})[0] == 409)
+    check('Bilan de clôture publié dans le salon d’administration', any('clôturée' in json.dumps(x, ensure_ascii=False) for x in messages(CH['admin'])))
+    st, _ = api(d, '/admin/compta/config', 'PUT', {'closer_ids': [999999]})
+    check('Réglage « qui peut clôturer » : la direction non désignée ne peut plus rouvrir', st == 200 and api(d, '/admin/compta/close', 'POST', {'week': pw_, 'action': 'reopen'})[0] == 403)
+    api(d, '/admin/compta/config', 'PUT', {'closer_ids': []})
+    check('Rouvrir la semaine', api(d, '/admin/compta/close', 'POST', {'week': pw_, 'action': 'reopen'})[0] == 200 and not api(d, f'/admin/compta?week={pw_}')[1]['report']['closed'])
+    check('Semaine non clôturée : paie pas encore versable', api(d, '/admin/compta/payouts', 'POST', {'week': cp['current'], 'lawyer_id': kn_['lawyer_id']})[0] == 400)
     check('Espace avocat : ma rémunération', api(d, '/lawyer/compta')[0] == 200)
     d.goto(BASE + '/administration.html#comptabilite'); d.reload(); d.wait_for_selector('.compta-nav'); d.wait_for_timeout(300)
     check('Administration › Comptabilité : bilan comme PDM (KPI, compte de résultat, reste pour les paies)', 'Reste pour les paies' in d.inner_text('[data-panel=comptabilite]') and d.locator('table.compta').count() == 1 and d.locator('.cp-kpi').count() == 5)

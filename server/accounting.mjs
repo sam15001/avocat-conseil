@@ -62,6 +62,19 @@ export async function ledger() {
 
 // Rapport d'une semaine
 export function weekReport(lg, cfg, week) {
+  // Semaine clôturée : chiffres figés au moment de la clôture (seul l'état des versements reste vivant)
+  const snap = cfg.weeks?.[week]?.closed;
+  if (snap?.report) {
+    const r = snap.report;
+    return { ...r, closed: { at: snap.at, by: snap.by }, lawyers: (r.lawyers || []).map(l => { const paid = lg.payouts.find(p => p.week === week && p.lawyer_id === l.id);
+      return { ...l, primes: l.primes || [], paid: paid ? { amount: paid.amount, by: paid.paid_by, at: paid.paid_at } : null }; }), partners: r.partners || [], alerts: r.alerts || [], entries: r.entries || { fees: [], subs: [], expenses: [] } };
+  }
+  return liveReport(lg, cfg, week);
+}
+export const isClosedWeek = (cfg, week) => !!cfg.weeks?.[week]?.closed;
+// Qui peut clôturer : les membres choisis dans les réglages, sinon toute la direction
+export const canClose = (cfg, user) => user.role >= 3 && (!(cfg.closer_ids || []).length || cfg.closer_ids.map(Number).includes(user.id));
+function liveReport(lg, cfg, week) {
   const inW = r => r.week === week;
   const fees = lg.fees.filter(inW), subs = lg.subs.filter(inW), expenses = lg.expenses.filter(inW), primes = lg.primes.filter(p => p.week === week);
   const sum = a => a.reduce((t, r) => t + Number(r.amount || 0), 0);
@@ -97,7 +110,7 @@ export function weekReport(lg, cfg, week) {
   if (payroll && payroll > Math.max(0, after_tax)) alerts.push({ kind: 'warn', text: `Les paies (${dot(payroll)}) dépassent ce qui reste après l'impôt (${dot(Math.max(0, after_tax))}). L'IRS peut majorer le taux jusqu'à +5 points (art. 220-4 et 220-6).` });
   if (before_tax < 0) alerts.push({ kind: 'info', text: 'Semaine déficitaire : aucun impôt n’est dû, et le déficit ne se reporte pas (art. 220-1).' });
   return {
-    week, number: weekNumber(week), label: weekLabel(week), revenue, expenses_total, before_tax, adj, brackets, tax, effective_rate: before_tax > 0 ? Math.round((tax / before_tax) * 1000) / 10 : null, after_tax,
+    week, closed: null, number: weekNumber(week), label: weekLabel(week), revenue, expenses_total, before_tax, adj, brackets, tax, effective_rate: before_tax > 0 ? Math.round((tax / before_tax) * 1000) / 10 : null, after_tax,
     commissions, fixes, primes: primes_total, payroll, net, bank: meta.bank ?? null, reserve_rate: Number(cfg.reserve) || 0, reserve, partners_total, partners: partnerIds.map(id => ({ id, name: lg.name(id), share: each })),
     lawyers, alerts, entries: {
       fees: fees.map(f => ({ id: f.id, at: f.at, amount: f.amount, label: f.label, case_number: f.case_number, lawyer: lg.name(f.lawyer_id), by: f.created_by_name })).sort((a, b) => b.at.localeCompare(a.at)),

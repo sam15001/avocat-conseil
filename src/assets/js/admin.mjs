@@ -353,7 +353,7 @@ const loaders = {
     const p = panel('comptabilite');
     p.innerHTML = '<span class="loader">Chargement</span>';
     const d = await api(`/admin/compta${week ? `?week=${week}` : ''}`);
-    const r = d.report, pv = d.prev, cfg = d.config, closed = !d.is_current, T = d.treasury;
+    const r = d.report, pv = d.prev, cfg = d.config, closed = !d.is_current, T = d.treasury, locked = !!r.closed;
     const sub = part || compSub || 'bilan'; compSub = sub;
     const pc = n => `${String(Math.round(n * 10) / 10).replace('.', ',')} %`;
     const vs = (a, b, invert) => { const df = a - b, cls = df === 0 ? 'flat' : ((invert ? df < 0 : df > 0) ? 'up' : 'down');
@@ -362,7 +362,7 @@ const loaders = {
     const varCells = (a, b, invert) => { const df = a - b; if (!a && !b) return '<td class="num muted">—</td><td class="num muted">—</td>'; const cls = df === 0 ? 'flat' : ((invert ? df < 0 : df > 0) ? 'up' : 'down');
       return `<td class="num evo ${cls}">${df > 0 ? '+' : ''}${dollars(df)}</td><td class="num evo ${cls}">${b ? `${df > 0 ? '+' : ''}${pc((df / Math.abs(b)) * 100)}` : '—'}</td>`; };
     const row = (lbl, a, b, cls = '', invert) => `<tr class="${cls}"><td>${lbl}</td><td class="num">${dollars(a)}</td><td class="num muted">${dollars(b)}</td>${varCells(a, b, invert)}</tr>`;
-    const alerts = [...r.alerts, ...(d.is_current ? [{ kind: 'info', text: 'Semaine en cours : clôture le dimanche à 12 h (ce qui est encaissé le dimanche après-midi compte pour la semaine suivante). Déclaration le dimanche entre 12 h et 23 h 59, impôt à payer le lundi avant 23 h 59 (art. 110-4).' }] : [])];
+    const alerts = [...(locked ? [{ kind: 'ok', text: `🔒 Semaine clôturée le ${fmtDateTime(r.closed.at)} par ${r.closed.by}. Les chiffres, paies et primes sont figés, même si les règles changent.` }] : closed ? [{ kind: 'warn', text: d.can_close ? 'Semaine terminée mais pas encore clôturée : vérifiez les recettes et les dépenses, puis clôturez-la pour figer les paies et pouvoir les verser.' : 'Semaine terminée, en attente de clôture par la direction.' }] : []), ...r.alerts, ...(d.is_current ? [{ kind: 'info', text: 'Semaine en cours : clôture le dimanche à 12 h (ce qui est encaissé le dimanche après-midi compte pour la semaine suivante). Déclaration le dimanche entre 12 h et 23 h 59, impôt à payer le lundi avant 23 h 59 (art. 110-4).' }] : [])];
     const TABS = [['bilan', 'Bilan'], ['paies', 'Paies'], ['recettes', 'Recettes'], ['depenses', 'Dépenses'], ...(me.role >= 3 ? [['reglages', 'Réglages']] : [])];
     const bilan = `
       <div class="cp-kpis">
@@ -396,26 +396,26 @@ const loaders = {
             <div><dt>Chiffre d’affaires</dt><dd>${dollars(r.revenue.total)}</dd></div><div><dt>Dépenses hors salaires</dt><dd>${dollars(r.expenses_total)}</dd></div>
             <div><dt>Bénéfice imposable</dt><dd>${dollars(r.before_tax)}</dd></div><div><dt>Impôt (barème IRS)</dt><dd><b>${dollars(r.tax)}</b></dd></div>
             <div><dt>Reste pour les paies</dt><dd>${dollars(r.after_tax)}</dd></div><div><dt>Paies versées</dt><dd>${dollars(r.payroll)}</dd></div></dl>
-          <form class="form" id="wk-form" style="gap:12px"><div class="cf-grid">
+          ${locked ? `<p class="muted" style="margin:0">Solde bancaire déclaré : ${r.bank != null ? dollars(r.bank) : '—'} · ajustement IRS : ${r.adj || 0} pt</p>` : `<form class="form" id="wk-form" style="gap:12px"><div class="cf-grid">
             <div class="field"><label for="wk-b">Solde bancaire en fin de semaine ($)</label><input class="input" id="wk-b" name="bank" data-money inputmode="numeric" value="${r.bank != null ? fmtDots(r.bank) : ''}" placeholder="Ex. : 24.500.000"></div>
             <div class="field"><label for="wk-a">Ajustement IRS de la semaine (points)</label><input class="input" id="wk-a" name="adj" type="number" min="-5" max="5" step="1" value="${r.adj || ''}" placeholder="0"></div></div>
-            <button class="btn btn-sm" type="submit" style="justify-self:start">Enregistrer</button></form></div>
+            <button class="btn btn-sm" type="submit" style="justify-self:start">Enregistrer</button></form>`}</div>
         <div class="card"><h2>Chiffre d’affaires — 8 semaines</h2>
           <div class="compta-bars">${d.history.map(h => `<div class="cb${h.week === r.week ? ' on' : ''}" title="S${h.number} : ${dollars(h.revenue)} de chiffre d’affaires, ${dollars(h.net)} de résultat net">
             <span class="v">${h.revenue ? dollars(h.revenue).replace(' $', '') : ''}</span><div class="bar" style="height:${Math.max(2, (Math.max(h.revenue, 0) / Math.max(1, ...d.history.map(x => x.revenue))) * 100)}%"></div><span class="w">S${h.number}</span></div>`).join('')}</div></div>
       </div>
       <p class="cp-note">À respecter : un registre des recettes et des dépenses avec justificatifs, conservé 8 semaines (art. 220-3). L’enveloppe des salaires ne doit pas dépasser le bénéfice brut moins l’impôt (art. 220-4). Sanctions : jusqu’à +5 points en cas de retard ou de dépassement, jusqu’à −5 points pour une entreprise exemplaire (art. 220-6), 500 000 $ d’amende si les papiers ne sont pas présentés (art. 610-4). Source : legifrat.fr.</p>`;
     const paies = `
-      <div class="card"><div class="card-head"><h2>Paies de la semaine</h2><span class="muted">${closed ? 'Semaine close : à verser' : 'Provisoire jusqu’à dimanche 12 h'}</span></div>
+      <div class="card"><div class="card-head"><h2>Paies de la semaine</h2><span class="muted">${locked ? 'Semaine clôturée : à verser' : closed ? 'À clôturer avant de verser' : 'Provisoire jusqu’à dimanche 12 h'}</span></div>
         <div class="table-wrap"><table class="data stack"><thead><tr><th>Avocat</th><th>Honoraires · abonnements</th><th>Commission</th><th>Fixe</th><th>Primes</th><th>Total</th><th>Versement</th></tr></thead><tbody>
           ${r.lawyers.map(l => `<tr><td data-label="Avocat"><b>${esc(l.name)}</b>${l.partner ? ' <span class="pill">Associé</span>' : ''}</td>
             <td data-label="Honoraires · abonnements">${dollars(l.fees)} · ${dollars(l.subs)}<br><span class="muted" style="font-size:.8rem">${l.rate_fees} % · ${l.rate_subs} %</span></td>
             <td data-label="Commission">${dollars(l.commission)}</td><td data-label="Fixe">${dollars(l.fixe)}</td>
-            <td data-label="Primes">${l.primes.map(x => `<span class="prime-chip" title="${esc(x.motif)} — ${esc(x.by || '')}">${dollars(x.amount)} · ${esc(x.motif)} <button class="btn-x" data-del-prime="${x.id}" aria-label="Retirer la prime">×</button></span>`).join('') || '<span class="muted">—</span>'}
-              <button class="btn btn-quiet btn-sm" data-prime="${l.id}">+ Prime</button></td>
+            <td data-label="Primes">${l.primes.map(x => `<span class="prime-chip" title="${esc(x.motif)} — ${esc(x.by || '')}">${dollars(x.amount)} · ${esc(x.motif)} ${locked ? '' : `<button class="btn-x" data-del-prime="${x.id}" aria-label="Retirer la prime">×</button>`}</span>`).join('') || '<span class="muted">—</span>'}
+              ${locked ? '' : `<button class="btn btn-quiet btn-sm" data-prime="${l.id}">+ Prime</button>`}</td>
             <td data-label="Total"><b>${dollars(l.total)}</b></td>
             <td data-label="Versement">${l.paid ? `<span class="pill s-cloture">Versée</span> <span class="muted" style="font-size:.8rem">${dollars(l.paid.amount)} · ${esc(l.paid.by)}</span> <button class="btn btn-quiet btn-sm" data-unpay="${l.id}">Annuler</button>`
-              : closed && l.total > 0 ? `<button class="btn btn-sm" data-pay="${l.id}">Marquer versée</button>` : '<span class="muted">—</span>'}</td></tr>`).join('') || '<tr><td colspan="7" class="muted">Aucun avocat.</td></tr>'}
+              : locked && l.total > 0 ? `<button class="btn btn-sm" data-pay="${l.id}">Marquer versée</button>` : '<span class="muted">—</span>'}</td></tr>`).join('') || '<tr><td colspan="7" class="muted">Aucun avocat.</td></tr>'}
           <tr class="total"><td><b>Total</b></td><td>${dollars(r.revenue.fees)} · ${dollars(r.revenue.subs)}</td><td>${dollars(r.commissions)}</td><td>${dollars(r.fixes)}</td><td>${dollars(r.primes)}</td><td><b>${dollars(r.payroll)}</b></td><td></td></tr>
         </tbody></table></div>
         <p class="hint" style="margin:12px 0 0">Commission = honoraires de ses dossiers × taux + abonnements de ses clients × taux. Les associés n’ont ni commission ni fixe par défaut : ils se partagent le bénéfice net. Une prime demande un motif (justificatif, art. 220-3).</p></div>`;
@@ -424,21 +424,22 @@ const loaders = {
         .sort((a, b) => b.at.localeCompare(a.at)).map(x => `<li><span>${x.href ? `<a href="${x.href}">${esc(x.label)}</a>` : esc(x.label)}<br><span class="muted" style="font-size:.8rem">${x.t} · ${esc(x.sub)} · ${fmtDate(x.at)}</span></span><b>${dollars(x.amount)}</b></li>`).join('')}</ul>`
         : '<p class="muted">Aucune recette cette semaine. Les honoraires se saisissent dans chaque dossier (« Honoraires encaissés »), les abonnements arrivent seuls quand un paiement est validé.</p>'}</div>`;
     const depenses = `<div class="grid-2">
-      <div class="card"><h2>Ajouter une dépense</h2><p class="hint" style="margin-top:0">Dépenses <b>hors salaires</b> (loyer, véhicules de service, licences, fournitures…). Elles réduisent le bénéfice imposable ; les salaires et les primes ne le réduisent pas (art. 220-1).</p>
+      ${locked ? '<div class="card"><h2>Semaine clôturée</h2><p class="muted">Les dépenses de cette semaine sont figées. Rouvrez-la pour en ajouter ou en supprimer.</p></div>' : `<div class="card"><h2>Ajouter une dépense</h2><p class="hint" style="margin-top:0">Dépenses <b>hors salaires</b> (loyer, véhicules de service, licences, fournitures…). Elles réduisent le bénéfice imposable ; les salaires et les primes ne le réduisent pas (art. 220-1).</p>
         <form class="form" id="exp-form" style="gap:12px"><div class="cf-grid">
           <div class="field"><label for="ex-l">Libellé</label><input class="input" id="ex-l" name="label" required maxlength="120" placeholder="Ex. : loyer des locaux"></div>
           <div class="field"><label for="ex-c">Catégorie</label><select class="input" id="ex-c" name="category">${['Loyer / locaux', 'Véhicules de service', 'Licences / taxes', 'Fournitures', 'Frais de procédure', 'Communication', 'Autre'].map(x => `<option>${x}</option>`).join('')}</select></div>
           <div class="field"><label for="ex-a">Montant ($)</label><input class="input" id="ex-a" name="amount" data-money inputmode="numeric" required placeholder="Ex. : 50.000"></div>
           <div class="field"><label for="ex-p">Justificatif (facultatif)</label><input class="input" id="ex-p" name="proof" maxlength="120" placeholder="N° de facture, lien…"></div></div>
-          <button class="btn btn-sm" type="submit" style="justify-self:start">Ajouter la dépense</button></form></div>
+          <button class="btn btn-sm" type="submit" style="justify-self:start">Ajouter la dépense</button></form></div>`}
       <div class="card"><h2>Dépenses de la semaine</h2>
-        ${r.entries.expenses.length ? `<ul class="list-plain fee-list">${r.entries.expenses.map(x => `<li><span>${esc(x.label)}<br><span class="muted" style="font-size:.8rem">${esc(x.category || '')}${x.proof ? ` · ${esc(x.proof)}` : ''} · ${esc(x.by || '')} · ${fmtDate(x.at)}</span></span><span><b>${dollars(x.amount)}</b> <button class="btn btn-quiet btn-sm" data-del-exp="${x.id}">Supprimer</button></span></li>`).join('')}</ul>` : '<p class="muted">Aucune dépense cette semaine.</p>'}</div></div>`;
+        ${r.entries.expenses.length ? `<ul class="list-plain fee-list">${r.entries.expenses.map(x => `<li><span>${esc(x.label)}<br><span class="muted" style="font-size:.8rem">${esc(x.category || '')}${x.proof ? ` · ${esc(x.proof)}` : ''} · ${esc(x.by || '')} · ${fmtDate(x.at)}</span></span><span><b>${dollars(x.amount)}</b>${locked ? '' : ` <button class="btn btn-quiet btn-sm" data-del-exp="${x.id}">Supprimer</button>`}</span></li>`).join('')}</ul>` : '<p class="muted">Aucune dépense cette semaine.</p>'}</div></div>`;
     const br = cfg.brackets?.length ? cfg.brackets : d.official;
     const reglages = me.role >= 3 ? `<form class="form" id="cfg-form" style="gap:22px">
       <div class="card"><h2>Rémunération des avocats</h2><div class="cf-grid">
         <div class="field"><label for="cg-f">Commission sur honoraires (%)</label><input class="input" id="cg-f" name="rate_fees" inputmode="decimal" value="${cfg.rate_fees}"></div>
         <div class="field"><label for="cg-s">Commission sur abonnements (%)</label><input class="input" id="cg-s" name="rate_subs" inputmode="decimal" value="${cfg.rate_subs}"></div>
         <div class="field"><label for="cg-r">Réserve sur le bénéfice net (%)</label><input class="input" id="cg-r" name="reserve" inputmode="decimal" value="${cfg.reserve}"></div>
+        <div class="field"><span class="label">Qui peut clôturer la semaine</span><div class="cf-checks">${d.lawyers.filter(l => l.partner).map(l => `<label class="check"><input type="checkbox" data-closer="${l.id}" ${(cfg.closer_ids || []).includes(l.id) ? 'checked' : ''}> ${esc(l.name)}</label>`).join('') || '<span class="muted">Aucun membre de la direction</span>'}</div><p class="hint" style="margin:4px 0 0">Aucune case cochée = toute la direction.</p></div>
         <div class="field"><label for="cg-c">Base financière du cabinet ($)</label><input class="input" id="cg-c" name="capital" data-money inputmode="numeric" value="${fmtDots(cfg.capital ?? 800000)}"></div></div>
         <span class="label" style="display:block;font-size:.85rem;margin:18px 0 8px">Par avocat <span class="muted">(vide = taux du cabinet ; associés : 0 % par défaut)</span></span>
         <div class="table-wrap"><table class="data stack"><thead><tr><th>Avocat</th><th>Honoraires (%)</th><th>Abonnements (%)</th><th>Salaire fixe / semaine ($)</th></tr></thead><tbody>
@@ -456,14 +457,20 @@ const loaders = {
     p.innerHTML = `
       <div class="compta-nav card">
         <button class="btn btn-ghost btn-sm" data-week="${d.previous}">◂ Semaine précédente</button>
-        <div><b>Semaine ${r.number} · ${esc(r.label)}</b><br><span class="muted" style="font-size:.85rem">${closed ? 'Semaine close' : 'Semaine fiscale en cours — clôture dimanche à 12 h'}</span></div>
-        <div style="display:flex;gap:8px;justify-content:flex-end;flex-wrap:wrap">${d.next ? `<button class="btn btn-ghost btn-sm" data-week="${d.next}">Semaine suivante ▸</button>` : ''}${closed ? `<button class="btn btn-ghost btn-sm" data-week="${d.current}">Cette semaine</button>` : ''}</div>
+        <div><b>Semaine ${r.number} · ${esc(r.label)}</b><br><span class="muted" style="font-size:.85rem">${locked ? `🔒 Clôturée par ${esc(r.closed.by)}` : closed ? 'Semaine terminée, non clôturée' : 'Semaine fiscale en cours — clôture dimanche à 12 h'}</span></div>
+        <div style="display:flex;gap:8px;justify-content:flex-end;flex-wrap:wrap">${d.next ? `<button class="btn btn-ghost btn-sm" data-week="${d.next}">Semaine suivante ▸</button>` : ''}${closed ? `<button class="btn btn-ghost btn-sm" data-week="${d.current}">Cette semaine</button>` : ''}${d.can_close && closed ? `<button class="btn btn-sm" id="cp-close">${locked ? '🔓 Rouvrir la semaine' : '🔒 Clôturer la semaine'}</button>` : ''}</div>
       </div>
       <div class="cp-tabs" role="tablist">${TABS.map(([k, l]) => `<button type="button" role="tab" class="${k === sub ? 'on' : ''}" data-cp="${k}" aria-selected="${k === sub}">${l}</button>`).join('')}</div>
       <div class="cp-part">${{ bilan, paies, recettes, depenses, reglages }[sub] || bilan}</div>`;
     const reload = (s2 = sub) => loaders.comptabilite(r.week, s2);
     $$('[data-week]', p).forEach(b => b.onclick = () => loaders.comptabilite(b.dataset.week, sub));
     $$('[data-cp]', p).forEach(b => b.onclick = () => reload(b.dataset.cp));
+    $('#cp-close', p)?.addEventListener('click', async e => {
+      const ok = locked ? await confirmModal('Rouvrir la semaine ?', 'Les paies seront recalculées avec les règles actuelles.', { confirm: 'Rouvrir', cancel: 'Annuler' })
+        : await confirmModal(`Clôturer la semaine ${r.number} ?`, 'Les recettes, dépenses, l’impôt, les paies et les primes seront figés. Le bilan est publié dans le salon d’administration.', { confirm: 'Clôturer', cancel: 'Annuler' });
+      if (!ok) return;
+      try { await api('/admin/compta/close', { method: 'POST', body: { week: r.week, action: locked ? 'reopen' : 'close' } }); toast(locked ? 'Semaine rouverte.' : 'Semaine clôturée.'); reload(); } catch (err) { toast(err.message, 'error'); }
+    });
     bindMoney(p);
     $('#wk-form', p)?.addEventListener('submit', e => { e.preventDefault(); const f = e.currentTarget; withLoading(f.querySelector('[type=submit]'), async () => {
       try { await api('/admin/compta/week', { method: 'PUT', body: { week: r.week, bank: f.bank.value, adj: f.adj.value || 0 } }); toast('Déclaration enregistrée.'); reload(); } catch (err) { toast(err.message, 'error'); } }); });
@@ -505,7 +512,7 @@ const loaders = {
       cf.onsubmit = e => { e.preventDefault(); withLoading(cf.querySelector('[type=submit]'), async () => {
         const lawyers = Object.fromEntries(d.lawyers.map(l => [l.id, { rate_fees: $(`[data-lf="${l.id}"]`, cf).value.trim(), rate_subs: $(`[data-ls="${l.id}"]`, cf).value.trim(), fixe: $(`[data-lx="${l.id}"]`, cf).value.trim() }]));
         const brackets = $$('#cg-br .cp-br', cf).map(x => { const [a, b, c] = $$('input', x).map(i => i.value.trim()); return { from: a, to: b === '' ? null : b, rate: c }; });
-        try { await api('/admin/compta/config', { method: 'PUT', body: { rate_fees: cf.rate_fees.value, rate_subs: cf.rate_subs.value, reserve: cf.reserve.value, capital: cf.capital.value, lawyers, brackets } }); toast('Réglages enregistrés.'); reload(); } catch (err) { toast(err.message, 'error'); }
+        try { await api('/admin/compta/config', { method: 'PUT', body: { rate_fees: cf.rate_fees.value, rate_subs: cf.rate_subs.value, reserve: cf.reserve.value, capital: cf.capital.value, closer_ids: $$('[data-closer]:checked', cf).map(x => +x.dataset.closer), lawyers, brackets } }); toast('Réglages enregistrés.'); reload(); } catch (err) { toast(err.message, 'error'); }
       }); };
     }
   },
@@ -710,8 +717,8 @@ async function loadClients() {
   box.innerHTML = '<span class="loader">Recherche</span>';
   const q = $('#client-q').value.trim();
   const { clients } = await api(`/admin/clients${q ? '?q=' + encodeURIComponent(q) : ''}`);
-  box.innerHTML = clients.length ? `<div class="table-wrap"><table class="data stack"><thead><tr><th>Citoyen</th><th>Identifiant Discord</th><th>Avocat référent</th><th>Dossiers</th><th>Dernière connexion</th><th></th></tr></thead><tbody>
-    ${clients.map(c => `<tr><td data-label="Citoyen"><b>${esc(c.rp_name || c.global_name || c.username)}</b><br><span class="muted" style="font-size:.82rem">@${esc(c.username)}</span>${c.disabled ? ' <span class="pill s-refuse">Désactivé</span>' : ''}${c.in_guild ? '' : ' <span class="pill s-recue">A quitté le serveur</span>'}</td>
+  box.innerHTML = clients.length ? `<div class="table-wrap"><table class="data stack"><thead><tr><th>Compte</th><th>Identifiant Discord</th><th>Avocat référent</th><th>Dossiers</th><th>Dernière connexion</th><th></th></tr></thead><tbody>
+    ${clients.map(c => `<tr><td data-label="Compte"><b>${esc(c.rp_name || c.global_name || c.username)}</b> <span class="pill ${c.role >= 1 ? 's-cloture' : ''}">${esc(c.role >= 1 ? roleName(c.role) : 'Client')}</span><br><span class="muted" style="font-size:.82rem">@${esc(c.username)}</span>${c.disabled ? ' <span class="pill s-refuse">Désactivé</span>' : ''}${c.in_guild ? '' : ' <span class="pill s-recue">A quitté le serveur</span>'}</td>
       <td data-label="Discord" class="muted">${esc(c.discord_id)}</td><td data-label="Référent">${c.referent_name ? esc(c.referent_name) : '<span class="muted">—</span>'}</td>
       <td data-label="Dossiers">${c.cases_count} (${c.open_cases} en cours)</td><td data-label="Connexion">${c.last_login ? fmtDateTime(c.last_login) : '<span class="muted">Jamais (membre Discord)</span>'}</td>
       <td><button class="btn btn-ghost btn-sm" data-client="${c.id}">Fiche</button></td></tr>`).join('')}</tbody></table></div>` : '<div class="empty"><h3>Aucun compte trouvé</h3></div>';

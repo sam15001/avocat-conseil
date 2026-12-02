@@ -3,7 +3,8 @@ import { route } from '../router.mjs';
 import { json, readJson, str, int, fail } from '../http.mjs';
 import { all, get, insert, remove, rtdb, addEvent, now } from '../store.mjs';
 import { getCase, canManageCase, displayName } from '../services.mjs';
-import { ledger, weekReport, weekOf, shiftWeek, weekLabel, comptaConfig, brief, OFFICIAL_BRACKETS, treasury } from '../accounting.mjs';
+import { ledger, weekReport, weekOf, shiftWeek, weekLabel, comptaConfig, brief, OFFICIAL_BRACKETS, treasury, isClosedWeek, canClose } from '../accounting.mjs';
+import { notify } from '../discord.mjs';
 
 // Montant saisi « 2.500.000 », « 2 500 000 $ » ou « 2500000 »
 const money = (v, label = 'Montant') => {
@@ -15,7 +16,7 @@ const okWeek = w => (/^\d{4}-\d{2}-\d{2}$/.test(w || '') ? weekOf(`${w}T13:00:00
 const who = u => u.rp_name || displayName(u);
 
 // ── Direction et responsables : rapport d'une semaine, avec la semaine précédente et l'historique
-route('GET', '/api/admin/compta', async ({ query }) => {
+route('GET', '/api/admin/compta', async ({ query, user }) => {
   const [lg, cfg] = await Promise.all([ledger(), comptaConfig()]);
   const week = okWeek(query.get('week')), current = weekOf();
   const report = weekReport(lg, cfg, week);
@@ -24,7 +25,7 @@ route('GET', '/api/admin/compta', async ({ query }) => {
     const u = lg.U.get(l.user_id) || {}, own = cfg.lawyers[l.user_id] || {};
     return { id: l.user_id, name: l.display_name, partner: Math.max(u.site_role || 0, u.discord_role || 0) >= 3, rate_fees: own.rate_fees ?? null, rate_subs: own.rate_subs ?? null, fixe: own.fixe ?? null };
   });
-  return json({ report, treasury: treasury(lg, cfg, week), prev: brief(weekReport(lg, cfg, shiftWeek(week, -1))), history, current, is_current: week === current,
+  return json({ report, can_close: canClose(cfg, user), treasury: treasury(lg, cfg, week), prev: brief(weekReport(lg, cfg, shiftWeek(week, -1))), history, current, is_current: week === current,
     next: week < current ? shiftWeek(week, 1) : null, previous: shiftWeek(week, -1), config: cfg, official: OFFICIAL_BRACKETS, lawyers });
 }, { auth: 2 });
 
@@ -54,6 +55,7 @@ route('PUT', '/api/admin/compta/config', async ({ req }) => {
   }
   const cfg = { ...old, rate_fees: b.rate_fees !== undefined ? rate(b.rate_fees, 'Commission sur honoraires') : old.rate_fees, rate_subs: b.rate_subs !== undefined ? rate(b.rate_subs, 'Commission sur abonnements') : old.rate_subs,
     reserve: b.reserve !== undefined ? rate(b.reserve, 'Réserve du cabinet') : old.reserve, brackets,
+    closer_ids: Array.isArray(b.closer_ids) ? [...new Set(b.closer_ids.map(Number).filter(Number.isInteger))] : (old.closer_ids || []),
     capital: b.capital !== undefined ? (amt(b.capital, 'Base financière') ?? 0) : (old.capital ?? 800000), lawyers: b.lawyers ? {} : old.lawyers };
   delete cfg.is_rate;
   for (const [id, r] of Object.entries(b.lawyers || {})) {
@@ -68,23 +70,53 @@ route('PUT', '/api/admin/compta/config', async ({ req }) => {
 // Déclaration de la semaine : ajustement IRS (±5 points, art. 220-6) et solde bancaire de fin de semaine
 route('PUT', '/api/admin/compta/week', async ({ req }) => {
   const b = await readJson(req), week = okWeek(b.week), cfg = await comptaConfig();
+  if (isClosedWeek(cfg, week)) fail(409, 'Semaine clôturée : rouvrez-la pour modifier la déclaration.');
   const adj = Number(b.adj || 0);
   if (!Number.isInteger(adj) || adj < -5 || adj > 5) fail(400, 'L’ajustement IRS va de −5 à +5 points (art. 220-6).');
   const bank = b.bank === '' || b.bank == null ? null : Math.round(Number(String(b.bank).replace(/[\s.$]/g, '')));
   if (bank != null && !Number.isFinite(bank)) fail(400, 'Solde bancaire invalide.');
-  await rtdb.put(`meta/compta/weeks/${week}`, { adj, bank, updated_at: now() });
+  await rtdb.put(`meta/compta/weeks/${week}`, { ...(cfg.weeks?.[week] || {}), adj, bank, updated_at: now() });
   return json({ ok: true });
 }, { auth: 2 });
+
+// Clôture de la semaine (comme PDM Management) : chiffres, paies et primes figés ; réservée à la direction (ou aux membres choisis)
+route('POST', '/api/admin/compta/close', async ({ req, user }) => {
+  const b = await readJson(req), week = okWeek(b.week);
+  const [lg, cfg] = await Promise.all([ledger(), comptaConfig()]);
+  if (!canClose(cfg, user)) fail(403, 'Seul le membre de la direction désigné dans les réglages peut clôturer ou rouvrir la semaine.');
+  const meta = cfg.weeks?.[week] || {};
+  if (b.action === 'reopen') {
+    if (!meta.closed) fail(400, 'Cette semaine n’est pas clôturée.');
+    if (lg.payouts.some(p => p.week === week)) fail(409, 'Des paies ont déjà été versées sur cette semaine : annulez d’abord les versements.');
+    const { closed, ...rest } = meta;
+    await rtdb.put(`meta/compta/weeks/${week}`, { ...rest, reopened_at: now(), reopened_by: who(user) });
+    return json({ ok: true, closed: false });
+  }
+  if (meta.closed) fail(409, `Semaine déjà clôturée par ${meta.closed.by}.`);
+  if (week >= weekOf()) fail(400, 'La semaine est encore en cours : elle se clôture après le dimanche 12 h.');
+  const report = weekReport(lg, cfg, week);
+  const frozen = JSON.parse(JSON.stringify({ ...report, lawyers: report.lawyers.map(({ paid, ...l }) => l) }));
+  await rtdb.put(`meta/compta/weeks/${week}`, { ...meta, closed: { at: now(), by: who(user), by_id: user.id, report: frozen } });
+  const D = n => `${String(Math.round(Number(n) || 0)).replace(/\B(?=(\d{3})+(?!\d))/g, '.')} $`;
+  await notify('admin', { title: `🔒 Semaine ${report.number} clôturée`, description: [`Par ${who(user)} — ${report.label}`, '',
+    `**Chiffre d’affaires :** ${D(report.revenue.total)}`, `**Dépenses :** ${D(report.expenses_total)}`, `**Impôt (barème) :** ${D(report.tax)}`,
+    `**Paies :** ${D(report.payroll)}`, `**${report.net >= 0 ? 'Bénéfice net' : 'Perte nette'} :** ${D(report.net)}`, '',
+    ...report.lawyers.filter(l => l.total).map(l => `${l.name} : **${D(l.total)}**`)].join('\n').slice(0, 3900) }).catch(() => null);
+  return json({ ok: true, closed: true });
+}, { auth: 3 });
 
 // Primes : montant + motif obligatoire (justificatif, art. 220-3)
 route('POST', '/api/admin/compta/primes', async ({ req, user }) => {
   const b = await readJson(req), week = okWeek(b.week), id = int(b.lawyer_id, 'Avocat');
+  if (isClosedWeek(await comptaConfig(), week)) fail(409, 'Semaine clôturée : les primes sont figées.');
   if (!(await get('lawyers', id))) fail(404, 'Avocat introuvable.');
   const row = await insert('primes', { week, lawyer_id: id, amount: money(b.amount, 'Prime'), motif: str(b.motif, 'Motif de la prime (justificatif, art. 220-3)', { min: 3, max: 120 }), created_by: user.id, created_by_name: who(user), created_at: now() });
   return json({ ok: true, id: row.id }, 201);
 }, { auth: 2 });
 route('DELETE', '/api/admin/compta/primes/:id', async ({ params }) => {
-  if (!(await get('primes', int(params.id, 'id')))) fail(404, 'Prime introuvable.');
+  const pr = await get('primes', int(params.id, 'id'));
+  if (!pr) fail(404, 'Prime introuvable.');
+  if (isClosedWeek(await comptaConfig(), pr.week)) fail(409, 'Semaine clôturée : les primes sont figées.');
   await remove('primes', int(params.id, 'id'));
   return json({ ok: true });
 }, { auth: 2 });
@@ -92,12 +124,15 @@ route('DELETE', '/api/admin/compta/primes/:id', async ({ params }) => {
 // Dépenses du cabinet (loyer, achats, frais de procédure…)
 route('POST', '/api/admin/compta/expenses', async ({ req, user }) => {
   const b = await readJson(req);
+  if (b.date && isClosedWeek(await comptaConfig(), weekOf(`${b.date}T14:00:00Z`))) fail(409, 'Semaine clôturée : rouvrez-la pour ajouter une dépense.');
   const row = await insert('expenses', { label: str(b.label, 'Libellé', { max: 120 }), category: str(b.category, 'Catégorie', { optional: true, max: 40 }) || 'Autre',
     proof: str(b.proof, 'Justificatif', { optional: true, max: 120 }) || null, amount: money(b.amount), at: b.date && /^\d{4}-\d{2}-\d{2}$/.test(b.date) ? new Date(`${b.date}T14:00:00Z`).toISOString() : now(), created_by: user.id, created_by_name: who(user), created_at: now() });
   return json({ ok: true, id: row.id }, 201);
 }, { auth: 2 });
 route('DELETE', '/api/admin/compta/expenses/:id', async ({ params }) => {
-  if (!(await get('expenses', int(params.id, 'id')))) fail(404, 'Dépense introuvable.');
+  const ex = await get('expenses', int(params.id, 'id'));
+  if (!ex) fail(404, 'Dépense introuvable.');
+  if (isClosedWeek(await comptaConfig(), weekOf(ex.at))) fail(409, 'Semaine clôturée : rouvrez-la pour supprimer cette dépense.');
   await remove('expenses', int(params.id, 'id'));
   return json({ ok: true });
 }, { auth: 2 });
@@ -105,8 +140,8 @@ route('DELETE', '/api/admin/compta/expenses/:id', async ({ params }) => {
 // Commission versée à un avocat pour une semaine close (montant figé au moment du versement)
 route('POST', '/api/admin/compta/payouts', async ({ req, user }) => {
   const b = await readJson(req), week = okWeek(b.week), id = int(b.lawyer_id, 'Avocat');
-  if (week === weekOf()) fail(400, 'La semaine n’est pas close : les paies se versent après le dimanche 12 h.');
   const [lg, cfg] = await Promise.all([ledger(), comptaConfig()]);
+  if (!isClosedWeek(cfg, week)) fail(400, 'Clôturez d’abord la semaine : les paies se versent sur les chiffres figés.');
   const line = weekReport(lg, cfg, week).lawyers.find(l => l.id === id);
   if (!line || line.total <= 0) fail(400, 'Rien à verser à cet avocat cette semaine.');
   if (line.paid) fail(409, `Paie déjà versée par ${line.paid.by}.`);
@@ -145,6 +180,7 @@ route('POST', '/api/cases/:number/fees', async ({ req, params, user }) => {
 route('DELETE', '/api/cases/:number/fees/:id', async ({ params, user }) => {
   const c = await staffCase(params.number, user), f = await get('fees', int(params.id, 'id'));
   if (!f || f.case_id !== c.id) fail(404, 'Encaissement introuvable.');
+  if (isClosedWeek(await comptaConfig(), weekOf(f.at))) fail(409, 'Semaine clôturée : cet encaissement est figé dans la comptabilité.');
   if (user.role < 2 && (f.created_by !== user.id || weekOf(f.at) !== weekOf())) fail(403, 'Semaine close : demandez à un responsable de corriger cet encaissement.');
   await remove('fees', f.id);
   await addEvent(c.id, { actor_id: user.id, type: 'note', internal: true, message: `Encaissement annulé : ${Number(f.amount).toLocaleString('de-DE')} $ (${f.label})` });
