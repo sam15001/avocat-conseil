@@ -201,7 +201,7 @@ route('GET', '/api/contracts/mine', async ({ user }) => {
     || (user.discord_id && (c.employee_discord_id === user.discord_id || c.employer_discord_id === user.discord_id)));
   return json({ contracts: list.map(c => {
     const asEmployer = c.employer_user_id === user.id || mine.has(c.company_id) || (user.discord_id && c.employer_discord_id === user.discord_id) || c.client_ids.includes(user.id);
-    return { ...contractSummary(c), role: asEmployer ? 'employeur' : 'salarie', start_date: c.start_date, can_delete: canDelete(c, user), has_discord: !!c.employee_discord_id,
+    return { ...contractSummary(c), role: asEmployer ? 'employeur' : 'salarie', start_date: c.start_date, can_delete: canDelete(c, user), can_edit: canEdit(c, user), has_discord: !!c.employee_discord_id,
       can_send: (user.role >= 1 || c.employer_user_id === user.id) && c.status === 'signature' && !c.signatures?.employee && needsCounter(c),
       sign_link: asEmployer && c.status === 'signature' && !c.signatures?.employee && c.sign_token ? signLink(c) : null };
   }) });
@@ -333,3 +333,33 @@ route('GET', '/api/lawyer/contracts', async ({ user }) => {
     sign_link: c.status === 'signature' && c.sign_token && !c.signatures?.employee ? signLink(c) : null }));
   return json({ contracts: list });
 }, { auth: 1 });
+
+// ── Modifier un contrat de travail : tant qu'il n'est pas validé (auteur, responsables, direction) ; validé : responsables et direction.
+// Le contrat garde sa référence ; les signatures repartent de zéro (l'entreprise re-signe, le salarié signe la nouvelle version).
+const canEdit = (c, user) => !c.doc && c.status !== 'refuse' && (user.role >= 2 || (c.employer_user_id === user.id && c.status !== 'valide'));
+
+route('GET', '/api/contracts/:id/edit', async ({ params, user }) => {
+  const c = await getContract(int(params.id, 'id'));
+  if (!c || !canEdit(c, user)) fail(404, 'Contrat introuvable ou non modifiable.');
+  const k = c.case_id ? await get('cases', c.case_id) : null;
+  return json({ contract: { id: c.id, ref: c.ref, status: c.status, type: c.type, company_id: c.company_id, duration: c.duration, employer_title: c.employer_title,
+    employee: { ...c.employee, discord_id: c.employee_discord_id || '' }, position: c.position, missions: c.missions, salary: c.salary, salary_mode: c.salary_mode || 'fixe',
+    commission_rate: c.commission_rate, commission_base: c.commission_base, salary_period: c.salary_period, hours: c.hours, trial_days: c.trial_days, start_date: c.start_date,
+    workplace: c.workplace, clause_list: c.clause_list, clauses: c.clauses, case_number: k?.number || '' } });
+}, { auth: 'user' });
+
+route('PUT', '/api/contracts/:id', async ({ req, params, user }) => {
+  const c = await getContract(int(params.id, 'id'));
+  if (!c || !canEdit(c, user)) fail(404, 'Contrat introuvable ou non modifiable.');
+  const { data } = await readForm(req, user);
+  const sign_token = c.sign_token || crypto.randomBytes(18).toString('base64url');
+  const patch = { ...data, source: c.source || 'site', sign_token, signatures: {}, status: 'signature', refused_by: null, employee_user_id: null, edited_at: now(), edited_by: data.employer_name, updated_at: now() };
+  await update('contracts', c.id, patch);
+  let s = await signContract({ ...c, ...patch }, 'employer', { name: data.employer_name, discord_id: user.discord_id || null });
+  await caseNote(s, `modifié par ${data.employer_name} : nouvelle version à signer par le salarié`);
+  let dm = null;
+  if (s.employee_discord_id) dm = await dmFile(s.employee_discord_id, { embeds: [{ color: GOLD, title: `Contrat modifié — ${s.ref}`,
+    description: `**${s.company}** a modifié votre contrat (${titleOf(s)}, ${s.position}). Lisez la nouvelle version jointe, puis signez-la avec le bouton ci-dessous ou sur le site : ${signLink(s)}`,
+    footer: { text: 'Dominion Law Firm - Avocat & Conseil · Signature électronique' } }], components: signButtons(s.id) }, filename(s), await contractPdf(s));
+  return json({ contract: contractSummary(s), sign_link: signLink(s), dm: dm ? !!dm.ok : null });
+}, { auth: 'user' });

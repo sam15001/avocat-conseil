@@ -24,7 +24,7 @@ export async function contractsPanel(p) {
         <td data-label="Entreprise">${esc(c.company)}${c.sector_label ? `<br><span class="muted" style="font-size:.82rem">${esc(c.sector_label)}</span>` : ''}</td>
         <td data-label="Destinataire">${c.employee_name ? esc(c.employee_name) : '<span class="muted">—</span>'}${c.position || c.role === 'salarie' ? `<br><span class="muted" style="font-size:.82rem">${esc(c.position || '')}${c.role === 'salarie' ? ' · vous' : ''}</span>` : ''}</td>
         <td data-label="État">${pill(c)}</td>
-        <td><div style="display:flex;gap:6px;flex-wrap:wrap">${c.can_send ? `<button class="btn btn-sm" data-send="${c.id}">${c.has_discord ? 'Renvoyer au salarié' : 'Envoyer au salarié'}</button>` : ''}${c.sign_link ? `<button class="btn btn-ghost btn-sm" data-copy="${esc(c.sign_link)}">Copier le lien de signature</button>` : ''}<a class="btn btn-ghost btn-sm" href="/api/contracts/${c.id}/pdf" target="_blank" rel="noopener">PDF</a>${c.can_delete ? `<button class="btn btn-quiet btn-sm" data-del-ct="${c.id}" data-ref="${esc(c.ref)}">Supprimer</button>` : ''}</div></td></tr>`).join('')}
+        <td><div style="display:flex;gap:6px;flex-wrap:wrap">${c.can_send ? `<button class="btn btn-sm" data-send="${c.id}">${c.has_discord ? 'Renvoyer au salarié' : 'Envoyer au salarié'}</button>` : ''}${c.sign_link ? `<button class="btn btn-ghost btn-sm" data-copy="${esc(c.sign_link)}">Copier le lien de signature</button>` : ''}<a class="btn btn-ghost btn-sm" href="/api/contracts/${c.id}/pdf" target="_blank" rel="noopener">PDF</a>${c.can_edit ? `<button class="btn btn-ghost btn-sm" data-edit-ct="${c.id}">Modifier</button>` : ''}${c.can_delete ? `<button class="btn btn-quiet btn-sm" data-del-ct="${c.id}" data-ref="${esc(c.ref)}">Supprimer</button>` : ''}</div></td></tr>`).join('')}
       </tbody></table></div>` : `<p class="muted" style="margin:0">Aucun contrat pour le moment.</p>`}
     </div>
     ${!ctx.access ? ''
@@ -35,6 +35,12 @@ export async function contractsPanel(p) {
   $('#pay-new', p)?.addEventListener('click', () => { openPayment($('#ct-form', p), pay, () => contractsPanel(p)); $('#ct-form', p).scrollIntoView({ behavior: 'smooth' }); });
   $$('[data-pay-cancel]', p).forEach(b => b.onclick = async () => { try { await api(`/payments/${b.dataset.payCancel}`, { method: 'DELETE' }); toast('Déclaration annulée.'); contractsPanel(p); } catch (e) { toast(e.message, 'error'); } });
   $$('[data-copy]', p).forEach(b => b.onclick = () => copy(b.dataset.copy));
+  const openEdit = async id => {
+    try { const { contract } = await api(`/contracts/${id}/edit`); openForm($('#ct-form', p), ctx, () => contractsPanel(p), contract); $('#ct-form', p).scrollIntoView({ behavior: 'smooth' }); }
+    catch (e) { toast(e.message, 'error'); }
+  };
+  $$('[data-edit-ct]', p).forEach(b => b.onclick = () => openEdit(+b.dataset.editCt));
+  { const m = new URLSearchParams(location.search).get('modifier'); if (m && ctx.access) openEdit(+m); }
   $$('[data-send]', p).forEach(b => b.onclick = async () => { if (await sendToEmployee(contracts.find(x => x.id === +b.dataset.send))) contractsPanel(p); });
   $$('[data-del-ct]', p).forEach(b => b.onclick = async () => {
     if (!await confirmModal(`Supprimer le contrat ${b.dataset.ref} ?`, 'Il disparaît définitivement du site, pour vous comme pour le salarié. Le lien de signature ne fonctionnera plus.', { confirm: 'Supprimer', danger: true })) return;
@@ -50,11 +56,11 @@ async function copy(text) {
   catch { prompt('Copiez ce lien et envoyez-le à votre salarié :', text); }
 }
 
-function openForm(box, ctx, done) {
+function openForm(box, ctx, done, edit = null) {
   const st = { company: ctx.companies.length === 1 ? ctx.companies[0] : null, missions: [], positionIdx: '' };
   const firstType = Object.keys(TYPES).find(k => ctx.rights?.types?.[k] !== false) || 'CDI';
   box.innerHTML = `<form class="card form contract-form" id="cf" novalidate>
-    <div class="card-head" style="margin-bottom:0"><h3>Nouveau contrat de travail</h3><button type="button" class="btn btn-quiet btn-sm" id="cf-close">Fermer</button></div>
+    <div class="card-head" style="margin-bottom:0"><h3>${edit ? `Modifier le contrat ${esc(edit.ref)}` : 'Nouveau contrat de travail'}</h3><button type="button" class="btn btn-quiet btn-sm" id="cf-close">Fermer</button></div>
 
     <fieldset class="cf-step"><legend><span class="n">1</span>Entreprise et contrat</legend>
       <div class="field"><label for="cf-co">Entreprise</label><select class="input" id="cf-co" name="company_id" required>
@@ -114,8 +120,9 @@ function openForm(box, ctx, done) {
       <div class="field"><label for="cf-case">Joindre le contrat à un dossier</label><select class="input" id="cf-case" name="case_number"><option value="">Aucun dossier</option>${ctx.cases.map(k => `<option value="${esc(k.number)}" data-company="${esc(k.company)}">${esc(k.number)} — ${esc(k.company)} · ${esc(k.title)}</option>`).join('')}</select></div>
     </fieldset>` : ''}
 
+    ${edit ? `<p class="cf-warn">Le contrat garde sa référence ${esc(edit.ref)}, mais les signatures sont annulées : vous re-signez pour l’entreprise, puis le salarié signe la nouvelle version${edit.status === 'valide' ? ' et un avocat la valide à nouveau' : ''}.</p>` : ''}
     <label class="check"><input type="checkbox" id="cf-ok" required> J’ai relu le contrat et je le signe électroniquement pour l’entreprise.</label>
-    <div class="cf-actions"><button type="button" class="btn btn-ghost" id="cf-prev">Aperçu du contrat (PDF)</button><button type="submit" class="btn">Signer et envoyer au salarié</button></div>
+    <div class="cf-actions"><button type="button" class="btn btn-ghost" id="cf-prev">Aperçu du contrat (PDF)</button><button type="submit" class="btn">${edit ? 'Enregistrer et renvoyer au salarié' : 'Signer et envoyer au salarié'}</button></div>
     <p class="hint" style="margin:0">Après votre signature, le salarié signe en ligne, puis un avocat du cabinet valide le contrat. Chacun reçoit ensuite la version définitive.</p>
   </form>`;
   const f = $('#cf', box);
@@ -189,6 +196,26 @@ function openForm(box, ctx, done) {
   $('#cf-addm-b', f).onclick = addMission;
   $('#cf-addm', f).onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); addMission(); } };
   renderCompany();
+  // Modification : formulaire prérempli avec le contrat existant
+  if (edit) {
+    const set = (sel, v) => { const el = $(sel, f); if (el && v != null) el.value = v; };
+    if (ctx.companies.some(c => c.id === edit.company_id)) { $('#cf-co', f).value = String(edit.company_id); st.company = ctx.companies.find(c => c.id === edit.company_id); renderCompany(); }
+    const r = $(`input[name=type][value="${edit.type}"]`, f); if (r) { r.disabled = false; r.checked = true; $('#cf-dur', f).hidden = edit.type === 'CDI'; }
+    set('#cf-d', edit.duration); set('#cf-et', edit.employer_title);
+    set('#cf-ln', edit.employee?.last_name); set('#cf-fn', edit.employee?.first_name); set('#cf-bd', edit.employee?.birth_date); set('#cf-bp', edit.employee?.birth_place); set('#cf-dc', edit.employee?.discord_id);
+    const idx = (sector()?.positions || []).findIndex(p => p.title === edit.position);
+    st.positionIdx = idx >= 0 ? idx : 'autre'; $('#cf-pp', f).value = String(st.positionIdx);
+    set('#cf-p', edit.position); st.missions = (edit.missions || []).map(text => ({ text, on: true })); renderMissions();
+    set('#cf-sm', edit.salary_mode || 'fixe'); set('#cf-sa', edit.salary); set('#cf-cr', edit.commission_rate); set('#cf-cb', edit.commission_base); salaryMode();
+    set('#cf-sp', edit.salary_period); set('#cf-h', edit.hours); set('#cf-tr', edit.trial_days); set('#cf-sd', edit.start_date);
+    set('#cf-wp', edit.workplace); delete $('#cf-wp', f).dataset.auto;
+    for (const k of edit.clause_list || []) {
+      const t = $$('[data-clt]', f).find(x => x.dataset.title === k.title); if (!t) continue;
+      const box_ = $(`[data-cl="${t.dataset.clt}"]`, f); box_.checked = true; t.hidden = false; t.value = k.text;
+    }
+    set('#cf-x', edit.clauses || ''); set('#cf-case', edit.case_number);
+    applyTier(); renderRequired();
+  }
 
   const body = () => {
     const v = n => f.elements[n]?.value ?? '';
@@ -224,8 +251,8 @@ function openForm(box, ctx, done) {
     if (!$('#cf-ok', f).checked) { toast('Cochez la case de signature pour envoyer le contrat.', 'error'); $('#cf-ok', f).focus(); return; }
     const btn = f.querySelector('[type=submit]'); btn.disabled = true;
     try {
-      const r = await api('/contracts', { method: 'POST', body: body() });
-      box.innerHTML = `<div class="card cf-done"><h3 style="margin-top:0">Contrat ${esc(r.contract.ref)} signé pour l’entreprise</h3>
+      const r = await api(edit ? `/contracts/${edit.id}` : '/contracts', { method: edit ? 'PUT' : 'POST', body: body() });
+      box.innerHTML = `<div class="card cf-done"><h3 style="margin-top:0">Contrat ${esc(r.contract.ref)} ${edit ? 'modifié et re-signé' : 'signé'} pour l’entreprise</h3>
         <p>Envoyez ce lien à <b>${esc(r.contract.employee_name)}</b> : il ouvre le lien (sans compte ni Discord), relit le contrat et le signe en recopiant son prénom et son nom.${r.dm ? ' Il l’a aussi reçu en message privé Discord.' : r.dm === false ? ' <span class="muted">(Message privé Discord impossible : envoyez-lui le lien.)</span>' : ''}</p>
         <div class="cf-link"><input class="input" readonly value="${esc(r.sign_link)}" aria-label="Lien de signature"><button class="btn" data-copy="${esc(r.sign_link)}">Copier le lien</button></div>
         ${r.case_number ? `<p class="muted">Joint au dossier ${esc(r.case_number)}.</p>` : ''}
