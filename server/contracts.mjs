@@ -6,6 +6,15 @@ import { sectorLabel, SECTOR_BY_KEY } from '../shared/sectors.mjs';
 import { DOC_BY_KEY, FAMILIES } from '../shared/documents.mjs';
 import { contractToCompany } from './company-channel.mjs';
 
+// Plusieurs postes : « A », « A et B », « A, B et C »
+export const joinTitles = t => t.length < 2 ? (t[0] || '') : `${t.slice(0, -1).join(', ')} et ${t[t.length - 1]}`;
+export const postsOf = c => c.positions?.length ? c.positions : [{ title: c.position, missions: c.missions || [] }];
+const missionLines = c => {
+  const P = postsOf(c);
+  if (P.length < 2) return P[0].missions.length ? ['Ses missions principales sont les suivantes :', ...P[0].missions.map(m => `• ${m}`)] : [];
+  return P.flatMap(p => p.missions.length ? [`Au poste de ${p.title}, ses missions principales sont les suivantes :`, ...p.missions.map(m => `• ${m}`)] : []);
+};
+
 export const CONTRACT_TYPES = {
   CDI: 'Contrat à Durée Indéterminée (CDI)',
   CDD: 'Contrat à Durée Déterminée (CDD)',
@@ -68,8 +77,10 @@ function articles(c) {
       'Le présent contrat est la convention par laquelle l’Employeur engage le Salarié à accomplir un travail sous sa subordination, contre une rémunération.'
     ]],
     ['Fonctions et missions', [
-      `Le Salarié est engagé en qualité de ${c.position} et exercera ses fonctions sous l’autorité hiérarchique de l’Employeur.`,
-      ...(c.missions.length ? ['Ses missions principales sont les suivantes :', ...c.missions.map(m => `• ${m}`)] : []),
+      postsOf(c).length > 1
+        ? `Le Salarié est engagé pour occuper ${postsOf(c).length} postes au sein de l’Entreprise : ${joinTitles(postsOf(c).map(p => p.title))}. Il exerce l’ensemble de ces fonctions sous l’autorité hiérarchique de l’Employeur, dans le cadre d’un seul contrat et d’une seule rémunération.`
+        : `Le Salarié est engagé en qualité de ${c.position} et exercera ses fonctions sous l’autorité hiérarchique de l’Employeur.`,
+      ...missionLines(c),
       'Le Salarié s’engage à exécuter ses missions avec diligence, loyauté et probité. Toute modification substantielle de la qualification, de la rémunération ou du lieu de travail nécessite un avenant écrit signé des deux parties.'
     ]],
     ['Prise de fonction et période d’essai', [
@@ -118,10 +129,12 @@ function articles(c) {
     'Le présent contrat prend effet à la date de signature par les deux parties et constitue l’intégralité de leur accord.'
   ]]);
   if (c.tier === 'premium') out.push(['Annexe — Fiche de poste', [
-    `Poste : ${c.position}. Rattachement : ${c.employer_name}${c.employer_title ? `, ${c.employer_title}` : ''}.`,
+    `Poste${postsOf(c).length > 1 ? 's' : ''} : ${c.position}. Rattachement : ${c.employer_name}${c.employer_title ? `, ${c.employer_title}` : ''}.`,
     `Rémunération : ${(c.salary_mode || 'fixe') === 'fixe' ? `${money(c.salary)} ${PER(c.salary_period)}` : `${c.salary_mode === 'mixte' ? `${money(c.salary)} ${PER(c.salary_period)} + ` : ''}${rate(c.commission_rate)} de commission`}.`,
     `Lieu de travail : ${c.workplace || c.company_address || 'le siège de l’Entreprise'}. ${c.hours_mode === 'variable' ? 'Horaires : variables (cadre).' : `Durée hebdomadaire : ${c.hours} heures.`} Prise de fonction : ${dateFr(c.start_date)}.`,
-    ...(c.missions.length ? ['Missions et résultats attendus :', ...c.missions.map(m => `• ${m}`)] : []),
+    ...(c.missions.length ? ['Missions et résultats attendus :', ...(postsOf(c).length > 1
+      ? postsOf(c).filter(p => p.missions.length).map(p => `• ${p.title} : ${p.missions.join(' ; ')}.`)
+      : c.missions.map(m => `• ${m}`))] : []),
     `Un entretien de suivi a lieu dans les 14 jours suivant la prise de fonction${c.trial_days > 0 ? ', avant la fin de la période d’essai' : ''}. Il fait l’objet d’un compte rendu écrit remis au Salarié.`
   ]]);
   return out;
@@ -234,7 +247,7 @@ export async function contractPdf(c) {
   sig(0, "POUR L'ENTREPRISE", c.employer_name, c.employer_title || (d ? 'Représentant' : 'Employeur'), S.employer, via);
   if (cols === 3) {
     const pt = d?.party, label = pt ? (pt.ack ? `${pt.label} — REÇU EN MAIN PROPRE` : pt.label) : 'LE SALARIÉ';
-    sig(1, clean(label).slice(0, 40), partyName(c), d ? (c.party?.title || (pt.kind === 'salarie' ? 'Salarié' : '')) : c.position, S.employee, via);
+    sig(1, clean(label).slice(0, 40), partyName(c), d ? (c.party?.title || (pt.kind === 'salarie' ? 'Salarié' : '')) : (postsOf(c).length > 1 ? postsOf(c).map(p => p.title).join(' / ') : c.position).slice(0, 60), S.employee, via);
   }
   sig(cols - 1, 'POUR LE CABINET', S.cabinet ? S.cabinet.name : site.name, S.cabinet ? 'Avocat — validation' : 'Validation du cabinet', S.cabinet && { ...S.cabinet, name: S.cabinet.name }, 'En attente de validation par un avocat du cabinet');
   y -= 128;

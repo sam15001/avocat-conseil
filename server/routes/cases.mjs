@@ -1,4 +1,5 @@
 import { route } from '../router.mjs';
+import { feesOfCase } from './accounting.mjs';
 import { json, readJson, str, int, fail } from '../http.mjs';
 import { all, get, insert, update, now, children, addChild, addEvent, nextId, putBlob, getBlob } from '../store.mjs';
 import { notify, dm, embeds } from '../discord.mjs';
@@ -82,7 +83,7 @@ route('GET', '/api/cases/:number', async ({ params, user }) => {
   };
   if (staff) Object.assign(out, { archived: c.archived, client_id: c.client_id, client_discord_id: c.client_discord_id, notes,
     client_referent_id: c.client_referent_id, client_referent_name: c.client_referent_name });
-  return json({ case: out, events, documents, appointments, contracts });
+  return json({ case: out, events, documents, appointments, contracts, fees: staff ? await feesOfCase(c.id) : undefined });
 }, { auth: 'user' });
 
 // ── Documents (citoyen propriétaire ou équipe)

@@ -333,3 +333,14 @@ export async function sendToEmployee(c) {
     onSubmit: async () => { try { await navigator.clipboard.writeText(r.sign_link); toast('Lien copié.'); } catch { prompt('Lien de signature :', r.sign_link); } } });
   return true;
 }
+
+// Montants : points de milliers (2.500.000 $)
+export const fmtDots = n => (n == null || n === '' ? '' : String(Math.round(Number(String(n).replace(/\./g, '')) || 0)).replace(/\B(?=(\d{3})+(?!\d))/g, '.'));
+export const dollars = n => `${(Number(n) || 0) < 0 ? '−' : ''}${fmtDots(Math.abs(Number(n) || 0))} $`;
+export function bindMoney(root) {
+  root.addEventListener('input', e => {
+    const el = e.target; if (!el.matches?.('[data-money]')) return;
+    const digits = el.value.replace(/\D/g, '');
+    el.value = digits ? fmtDots(digits) : '';
+  });
+}

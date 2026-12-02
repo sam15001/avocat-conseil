@@ -1159,6 +1159,45 @@ with sync_playwright() as p:
     tc3 = flat(pdf_text(c, f"/contracts/{kc3['contract']['id']}/pdf")) if st == 201 else ''
     check('Cadre : horaires variables et salaire saisi avec des points (2.500.000 $)', st == 201 and 'horaires sont variables' in tc3 and '2.500.000 $' in tc3 and 'heures par semaine' not in tc3, (st, tc3[tc3.find('DURÉE'):][:300]))
     api(c, f"/contracts/{kc3['contract']['id']}", 'DELETE')
+    st, kc4 = api(c, '/contracts', 'POST', {**base, 'positions': [{'title': 'Vendeur', 'missions': ['Accueillir les clients']}, {'title': 'Mécanicien', 'missions': ['Réparer les véhicules']}], 'employee': {**base['employee'], 'discord_id': ''}})
+    tc4 = flat(pdf_text(c, f"/contracts/{kc4['contract']['id']}/pdf")) if st == 201 else ''
+    check('Plusieurs postes dans un contrat : intitulés joints, missions par poste dans le PDF', st == 201 and kc4['contract']['position'] == 'Vendeur et Mécanicien' and 'occuper 2 postes' in tc4 and 'Au poste de Mécanicien' in tc4, (st, kc4 if st != 201 else tc4[:600]))
+    st4e, e4 = api(c, f"/contracts/{kc4['contract']['id']}/edit") if st == 201 else (0, {})
+    check('… et la modification retrouve chaque poste', st4e == 200 and [x['title'] for x in (e4.get('contract') or e4).get('positions') or []] == ['Vendeur', 'Mécanicien'], e4)
+    check('Le même poste deux fois : refusé', api(c, '/contracts', 'POST', {**base, 'positions': [{'title': 'Vendeur'}, {'title': 'vendeur'}]})[0] == 400)
+    api(c, f"/contracts/{kc4['contract']['id']}", 'DELETE')
+    c.goto(BASE + '/espace-client.html?contrat=nouveau#contrats'); c.wait_for_selector('#cf-posts .cf-post')
+    if not c.input_value('#cf-co'): c.select_option('#cf-co', index=1); c.wait_for_timeout(200)
+    c.click('#cf-addp'); c.wait_for_timeout(200)
+    check('Formulaire : « Ajouter un autre poste » ajoute un bloc poste + missions', c.locator('#cf-posts .cf-post').count() == 2 and c.input_value('#cf-p-1') != '' and c.input_value('#cf-p-1') != c.input_value('#cf-p'))
+    c.locator('fieldset.cf-step').nth(2).screenshot(path=f'{SHOTS}/45-plusieurs-postes.png')
+
+    print('\n[10m] Comptabilité du cabinet')
+    kn_ = api(d, f'/cases/{num}')[1]['case']
+    st, fe = api(d, f'/cases/{num}/fees', 'POST', {'amount': '150.000', 'label': 'Consultation'})
+    check('Dossier : honoraires encaissés (montant saisi avec des points)', st == 201 and fe['fee']['amount'] == 150000, fe)
+    check('Le client ne peut pas saisir d’honoraires', api(c, f'/cases/{num}/fees', 'POST', {'amount': '10'})[0] in (403, 404))
+    check('Le client ne voit pas les honoraires de son dossier', 'fees' not in api(c, f'/cases/{num}')[1] or api(c, f'/cases/{num}')[1].get('fees') is None)
+    st, cp = api(d, '/admin/compta')
+    ln = next((x for x in cp['report']['lawyers'] if x['id'] == kn_['lawyer_id']), None) if st == 200 else None
+    check('Comptabilité : honoraires dans le chiffre d’affaires et commission de l’avocat du dossier (40 %)', st == 200 and cp['report']['revenue']['fees'] >= 150000 and ln and ln['fees'] >= 150000
+          and ln['commission'] == round(ln['fees'] * ln['rate_fees'] / 100) + round(ln['subs'] * ln['rate_subs'] / 100), (st, ln))
+    check('Abonnements validés comptés dans le chiffre d’affaires', st == 200 and sum(h['subs'] for h in cp['history']) > 0, cp.get('history'))
+    check('Responsable : ne peut pas changer les taux', api(r, '/admin/compta/config', 'PUT', {'rate_fees': 50, 'rate_subs': 15, 'reserve': 20})[0] == 403)
+    st, _ = api(d, '/admin/compta/config', 'PUT', {'rate_fees': 40, 'rate_subs': 15, 'reserve': 20, 'is_rate': '10'})
+    rp = api(d, '/admin/compta')[1]['report']
+    check('Direction : taux d’impôt → impôt calculé sur le bénéfice', st == 200 and rp['tax'] == round(max(0, rp['before_tax']) * 10 / 100) and rp['after_tax'] == rp['before_tax'] - rp['tax'], rp)
+    st, ex = api(d, '/admin/compta/expenses', 'POST', {'label': 'Loyer', 'category': 'Loyer', 'amount': '20.000'})
+    rp2 = api(d, '/admin/compta')[1]['report']
+    check('Dépense déduite du bénéfice', st == 201 and rp2['expenses_total'] == rp['expenses_total'] + 20000 and rp2['before_tax'] == rp['before_tax'] - 20000)
+    check('Semaine en cours : commission pas encore versable', api(d, '/admin/compta/payouts', 'POST', {'week': cp['current'], 'lawyer_id': kn_['lawyer_id']})[0] == 400)
+    check('Espace avocat : ma rémunération', api(d, '/lawyer/compta')[0] == 200)
+    d.goto(BASE + '/administration.html#comptabilite'); d.reload(); d.wait_for_selector('.compta-nav'); d.wait_for_timeout(300)
+    check('Administration › Comptabilité : compte de résultat et commissions', 'Bénéfice après impôt' in d.inner_text('[data-panel=comptabilite]') and d.locator('table.compta').count() == 1)
+    d.screenshot(path=f'{SHOTS}/46-comptabilite.png', full_page=True)
+    d.goto(BASE + f'/dossier.html?n={num}'); d.wait_for_selector('#fees')
+    check('Dossier : carte « Honoraires encaissés »', '150.000 $' in d.inner_text('#fees'))
+    d.locator('#fees').screenshot(path=f'{SHOTS}/47-honoraires-dossier.png')
     st, kt = api(c, '/contracts', 'POST', {**base, 'employee': {**base['employee'], 'first_name': 'Tony', 'last_name': 'Castellano', 'discord_id': CIT}})
     check('Même joueur, deux personnages : salarié avec le même compte Discord que l’employeur accepté', st == 201, (st, kt))
     check('… et il signe en recopiant le nom du personnage', st == 201 and api(c, f"/contracts/sign/{kt['sign_link'].split('t=')[1]}", 'POST', {'action': 'sign', 'name': 'Tony Castellano'})[0] == 200)

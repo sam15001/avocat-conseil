@@ -1118,3 +1118,26 @@ details > .recap-list { margin-top: 8px; }
 .pill.cat-contrat { color: var(--bronze); border-color: var(--bronze); }
 .pill.cat-consultation { color: #7FA0C4; border-color: #7FA0C4; }
 td[data-label="Objet"] .pill[class*="cat-"] { margin-top: 5px; font-size: .72rem; padding: 2px 8px; }
+
+/* Contrat : plusieurs postes */
+.cf-post + .cf-post { margin-top: 16px; }
+.cf-post.many { border: 1px solid var(--line); padding: 14px 16px; }
+.cf-post-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; }
+.cf-addp { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; margin-top: 14px; }
+.fee-list li { display: flex; justify-content: space-between; align-items: center; gap: 10px; }
+
+/* Comptabilité */
+.compta-nav { display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: 14px; text-align: center; margin-bottom: 22px; }
+@media (max-width: 640px) { .compta-nav { grid-template-columns: 1fr; } }
+table.compta td.num, table.compta th.num { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+table.compta tr.sub td { border-top: 1px solid var(--line); color: var(--paper); }
+table.compta tr.total td { border-top: 2px solid var(--bronze); color: var(--bronze-hi); font-size: 1.02rem; }
+.evo { font-weight: 600; font-size: .85rem; }
+.evo.up { color: #8FA67A; } .evo.down { color: #C8705F; }
+.compta-bars { display: grid; grid-template-columns: repeat(8, 1fr); gap: 8px; align-items: end; height: 220px; margin-top: 10px; }
+.compta-bars .cb { display: flex; flex-direction: column; align-items: center; justify-content: flex-end; height: 100%; gap: 6px; min-width: 0; }
+.compta-bars .bar { width: 100%; max-width: 46px; background: var(--bronze-lo, #7a6342); border-radius: 3px 3px 0 0; }
+.compta-bars .cb.on .bar { background: var(--bronze); }
+.compta-bars .v { font-size: .68rem; color: var(--paper-dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
+.compta-bars .w { font-size: .72rem; color: var(--paper-dim); white-space: nowrap; }
+.pay-card .big { font-size: 1.6rem; color: var(--bronze-hi); font-weight: 600; }

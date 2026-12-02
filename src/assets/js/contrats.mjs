@@ -1,18 +1,10 @@
 // Espace client › Contrats : générateur de contrats de travail pour les entreprises clientes, et suivi des contrats
-import { api, $, $$, esc, toast, fmtDate, fmtDateTime, resizeImage, confirmModal, sendToEmployee } from './app.mjs';
+import { fmtDots, bindMoney, api, $, $$, esc, toast, fmtDate, fmtDateTime, resizeImage, confirmModal, sendToEmployee } from './app.mjs';
 import { SECTOR_BY_KEY, suggestedClauses, requiredClauses, ageAt } from './sectors.mjs';
 import { DOCS, DOC_BY_KEY, FAMILIES, PREMIUM_CLAUSES } from './documents.mjs';
 
 const STD_MAX = 3;
 // Montants saisis avec un point entre les milliers : 2.500.000
-const fmtDots = n => (n == null || n === '' ? '' : String(Math.round(Number(String(n).replace(/\./g, '')) || 0)).replace(/\B(?=(\d{3})+(?!\d))/g, '.'));
-function bindMoney(root) {
-  root.addEventListener('input', e => {
-    const el = e.target; if (!el.matches?.('[data-money]')) return;
-    const digits = el.value.replace(/\D/g, '');
-    el.value = digits ? fmtDots(digits) : '';
-  });
-}
 const tierPill = premium => premium ? '<span class="pill tier-premium">Premium</span>' : '<span class="pill tier-std">Standard</span>';
 
 const TYPES = { CDI: 'CDI — durée indéterminée', CDD: 'CDD — durée déterminée', CTT: 'CTT — travail temporaire' };
@@ -89,7 +81,7 @@ async function copy(text) {
 }
 
 function openForm(box, ctx, done, edit = null) {
-  const st = { company: ctx.companies.length === 1 ? ctx.companies[0] : null, missions: [], positionIdx: '' };
+  const st = { company: ctx.companies.length === 1 ? ctx.companies[0] : null, posts: [] };
   const firstType = Object.keys(TYPES).find(k => ctx.rights?.types?.[k] !== false) || 'CDI';
   box.innerHTML = `<form class="card form contract-form" id="cf" novalidate>
     <div class="card-head" style="margin-bottom:0"><h3>${edit ? `Modifier le contrat ${esc(edit.ref)}` : 'Nouveau contrat de travail'}</h3><button type="button" class="btn btn-quiet btn-sm" id="cf-close">Fermer</button></div>
@@ -118,14 +110,10 @@ function openForm(box, ctx, done, edit = null) {
       <p class="cf-warn" id="cf-age" hidden></p>
     </fieldset>
 
-    <fieldset class="cf-step"><legend><span class="n">3</span>Poste et missions</legend>
-      <div class="cf-grid">
-        <div class="field"><label for="cf-pp">Poste proposé pour ce secteur</label><select class="input" id="cf-pp"></select></div>
-        <div class="field"><label for="cf-p">Intitulé du poste</label><input class="input" id="cf-p" name="position" required maxlength="80"></div>
-      </div>
-      <div class="field"><span class="label">Missions <span class="muted" style="font-weight:400">(décochez celles qui ne s’appliquent pas)</span></span>
-        <div id="cf-missions" class="cf-checks"></div>
-        <div style="display:flex;gap:8px;margin-top:10px"><input class="input" id="cf-addm" maxlength="160" placeholder="Ajouter une mission"><button type="button" class="btn btn-ghost btn-sm" id="cf-addm-b">Ajouter</button></div></div>
+    <fieldset class="cf-step"><legend><span class="n">3</span>Poste(s) et missions</legend>
+      <div id="cf-posts"></div>
+      <div class="cf-addp"><button type="button" class="btn btn-ghost btn-sm" id="cf-addp">+ Ajouter un autre poste</button>
+        <span class="hint" style="margin:0">Le salarié peut occuper plusieurs postes dans l’entreprise (4 au maximum), chacun avec ses missions.</span></div>
     </fieldset>
 
     <fieldset class="cf-step"><legend><span class="n">4</span>Conditions de travail</legend>
@@ -163,16 +151,33 @@ function openForm(box, ctx, done, edit = null) {
   $('#cf-close', f).onclick = () => { box.innerHTML = ''; };
 
   const sector = () => SECTOR_BY_KEY[st.company?.sector];
-  const renderMissions = () => {
-    $('#cf-missions', f).innerHTML = st.missions.map((m, i) => `<label class="check"><input type="checkbox" data-m="${i}" ${m.on ? 'checked' : ''}> ${esc(m.text)}</label>`).join('') || '<p class="muted" style="margin:0;font-size:.9rem">Aucune mission : ajoutez-en ci-dessous.</p>';
-    $$('[data-m]', f).forEach(c => c.onchange = () => { st.missions[+c.dataset.m].on = c.checked; });
+  // Postes : un ou plusieurs, chacun avec ses missions (le premier garde les identifiants historiques du formulaire)
+  const MAX_POSTS = 4;
+  const newPost = idx => { const pos = sector()?.positions?.[idx]; return pos ? { idx, title: pos.title, missions: pos.missions.map(text => ({ text, on: true })) } : { idx: 'autre', title: '', missions: [] }; };
+  const pid = (base, i) => i ? `${base}-${i}` : base;
+  const autoHours = () => { $('#cf-hm', f).value = st.posts.some(p => /g[ée]rant|directeur|directrice|responsable|manager|associ[ée]|cadre|chef/i.test(p.title)) ? 'variable' : 'fixe'; hoursMode(); };
+  const renderPosts = () => {
+    const opts = sector()?.positions || [], many = st.posts.length > 1;
+    $('#cf-posts', f).innerHTML = st.posts.map((p, i) => `<div class="cf-post${many ? ' many' : ''}" data-post="${i}">
+      ${many ? `<div class="cf-post-head"><b>Poste ${i + 1}</b><button type="button" class="btn btn-quiet btn-sm" data-rmp="${i}">Retirer ce poste</button></div>` : ''}
+      <div class="cf-grid">
+        <div class="field"><label for="${pid('cf-pp', i)}">Poste proposé pour ce secteur</label><select class="input" id="${pid('cf-pp', i)}" data-pp="${i}">${opts.map((o, k) => `<option value="${k}" ${p.idx === k ? 'selected' : ''}>${esc(o.title)}</option>`).join('')}<option value="autre" ${p.idx === 'autre' ? 'selected' : ''}>Autre poste…</option></select></div>
+        <div class="field"><label for="${pid('cf-p', i)}">Intitulé du poste</label><input class="input" id="${pid('cf-p', i)}" data-pt="${i}" ${i ? '' : 'name="position"'} required maxlength="80" value="${esc(p.title)}"></div>
+      </div>
+      <div class="field"><span class="label">Missions${many ? ` — ${esc(p.title || `poste ${i + 1}`)}` : ''} <span class="muted" style="font-weight:400">(décochez celles qui ne s’appliquent pas)</span></span>
+        <div class="cf-checks" id="${pid('cf-missions', i)}">${p.missions.map((m, k) => `<label class="check"><input type="checkbox" data-m="${i}:${k}" ${m.on ? 'checked' : ''}> ${esc(m.text)}</label>`).join('') || '<p class="muted" style="margin:0;font-size:.9rem">Aucune mission : ajoutez-en ci-dessous.</p>'}</div>
+        <div style="display:flex;gap:8px;margin-top:10px"><input class="input" id="${pid('cf-addm', i)}" data-am="${i}" maxlength="160" placeholder="Ajouter une mission"><button type="button" class="btn btn-ghost btn-sm" id="${pid('cf-addm-b', i)}" data-amb="${i}">Ajouter</button></div></div>
+    </div>`).join('');
+    $('#cf-addp', f).hidden = st.posts.length >= MAX_POSTS;
+    $$('[data-pp]', f).forEach(el => el.onchange = () => { const i = +el.dataset.pp; st.posts[i] = newPost(el.value === 'autre' ? 'autre' : +el.value); renderPosts(); autoHours(); if (el.value === 'autre') $(`#${pid('cf-p', i)}`, f).focus(); });
+    $$('[data-pt]', f).forEach(el => { el.oninput = () => { st.posts[+el.dataset.pt].title = el.value; }; el.onchange = autoHours; });
+    $$('[data-m]', f).forEach(c => c.onchange = () => { const [i, k] = c.dataset.m.split(':').map(Number); st.posts[i].missions[k].on = c.checked; });
+    const add = i => { const el = $(`[data-am="${i}"]`, f), v = el.value.trim(); if (!v) return; st.posts[i].missions.push({ text: v, on: true }); renderPosts(); $(`[data-am="${i}"]`, f).focus(); };
+    $$('[data-amb]', f).forEach(b => b.onclick = () => add(+b.dataset.amb));
+    $$('[data-am]', f).forEach(el => el.onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); add(+el.dataset.am); } });
+    $$('[data-rmp]', f).forEach(b => b.onclick = () => { st.posts.splice(+b.dataset.rmp, 1); renderPosts(); autoHours(); });
   };
-  const pickPosition = () => {
-    const pos = sector()?.positions?.[st.positionIdx];
-    if (pos) { $('#cf-p', f).value = pos.title; st.missions = pos.missions.map(text => ({ text, on: true })); $('#cf-p', f).dispatchEvent(new Event('change')); }
-    else if (st.positionIdx === 'autre') { $('#cf-p', f).value = ''; st.missions = []; $('#cf-p', f).focus(); }
-    renderMissions();
-  };
+  const pickPosition = () => { const opts = sector()?.positions || []; st.posts = [newPost(opts.length ? 0 : 'autre')]; renderPosts(); autoHours(); };
   const renderRequired = () => {
     const emp = { birth_date: $('#cf-bd', f).value };
     const req = st.company ? requiredClauses(st.company.sector, emp, $('#cf-sd', f).value) : [];
@@ -187,9 +192,6 @@ function openForm(box, ctx, done, edit = null) {
   const renderCompany = () => {
     const s = sector();
     $('#cf-sector', f).innerHTML = st.company ? `<span class="pill">${esc(s?.label || 'Autre activité')}</span> <span class="muted">${esc(st.company.activity || s?.example || '')}</span>${s?.note ? `<p class="cf-note">${esc(s.note)}</p>` : ''}` : '';
-    const opts = s?.positions || [];
-    $('#cf-pp', f).innerHTML = `${opts.map((o, i) => `<option value="${i}">${esc(o.title)}</option>`).join('')}<option value="autre">Autre poste…</option>`;
-    st.positionIdx = opts.length ? 0 : 'autre'; $('#cf-pp', f).value = String(st.positionIdx);
     if (!$('#cf-wp', f).value || $('#cf-wp', f).dataset.auto) { $('#cf-wp', f).value = st.company?.address || ''; $('#cf-wp', f).dataset.auto = '1'; }
     $('#cf-clauses', f).innerHTML = st.company ? suggestedClauses(st.company.sector).map(c => `<div class="cf-clause"><label class="check"><input type="checkbox" data-cl="${esc(c.id)}"> <span><b>${esc(c.title)}</b></span></label>
       <textarea class="input" data-clt="${esc(c.id)}" data-title="${esc(c.title)}" rows="3" maxlength="900" hidden>${esc(c.text)}</textarea></div>`).join('') : '';
@@ -199,7 +201,12 @@ function openForm(box, ctx, done, edit = null) {
     pickPosition(); renderRequired();
   };
   $('#cf-co', f).onchange = e => { st.company = ctx.companies.find(c => c.id === +e.target.value) || null; renderCompany(); };
-  $('#cf-pp', f).onchange = e => { st.positionIdx = e.target.value === 'autre' ? 'autre' : +e.target.value; pickPosition(); };
+  $('#cf-addp', f).onclick = () => {
+    const opts = sector()?.positions || [], used = new Set(st.posts.map(p => p.idx));
+    const next = opts.findIndex((_, k) => !used.has(k));
+    st.posts.push(newPost(next >= 0 ? next : 'autre')); renderPosts(); autoHours();
+    $(`#${pid('cf-pp', st.posts.length - 1)}`, f).focus();
+  };
   $('#cf-wp', f).oninput = e => { delete e.target.dataset.auto; };
   // Rémunération variable : commission en %, base proposée selon le secteur
   const COM_BASE = { automobile: 'le prix de vente de chaque véhicule vendu par le Salarié', garage: 'le montant de chaque intervention facturée par le Salarié', immobilier: 'les honoraires de chaque transaction conclue par le Salarié', nautique: 'le prix de vente de chaque bateau ou aéronef vendu par le Salarié' };
@@ -214,7 +221,6 @@ function openForm(box, ctx, done, edit = null) {
   // Cadres : horaires variables (proposé d'office pour un poste de direction)
   const hoursMode = () => { $('#cf-h-f', f).hidden = $('#cf-hm', f).value === 'variable'; };
   $('#cf-hm', f).onchange = hoursMode;
-  $('#cf-p', f).addEventListener('change', () => { $('#cf-hm', f).value = /g[ée]rant|directeur|directrice|responsable|manager|associ[ée]|cadre|chef/i.test($('#cf-p', f).value) ? 'variable' : 'fixe'; hoursMode(); });
   bindMoney(f);
   // Formule du module choisi : Standard (3 clauses au texte du cabinet) ou Premium (tout, modifiable, clause libre, fiche de poste)
   const premium = () => !!ctx.rights?.modules?.[$('input[name=type]:checked', f)?.value]?.premium;
@@ -231,9 +237,6 @@ function openForm(box, ctx, done, edit = null) {
   }
   $$('input[name=type]', f).forEach(r => r.onchange = () => { $('#cf-dur', f).hidden = $('input[name=type]:checked', f).value === 'CDI'; applyTier(); });
   ['#cf-bd', '#cf-sd'].forEach(s => $(s, f).addEventListener('change', renderRequired));
-  const addMission = () => { const v = $('#cf-addm', f).value.trim(); if (!v) return; st.missions.push({ text: v, on: true }); $('#cf-addm', f).value = ''; renderMissions(); };
-  $('#cf-addm-b', f).onclick = addMission;
-  $('#cf-addm', f).onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); addMission(); } };
   renderCompany();
   // Modification : formulaire prérempli avec le contrat existant
   if (edit) {
@@ -242,9 +245,9 @@ function openForm(box, ctx, done, edit = null) {
     const r = $(`input[name=type][value="${edit.type}"]`, f); if (r) { r.disabled = false; r.checked = true; $('#cf-dur', f).hidden = edit.type === 'CDI'; }
     set('#cf-d', edit.duration); set('#cf-et', edit.employer_title); set('#cf-en', edit.employer_name);
     set('#cf-ln', edit.employee?.last_name); set('#cf-fn', edit.employee?.first_name); set('#cf-bd', edit.employee?.birth_date); set('#cf-bp', edit.employee?.birth_place); set('#cf-dc', edit.employee?.discord_id);
-    const idx = (sector()?.positions || []).findIndex(p => p.title === edit.position);
-    st.positionIdx = idx >= 0 ? idx : 'autre'; $('#cf-pp', f).value = String(st.positionIdx);
-    set('#cf-p', edit.position); st.missions = (edit.missions || []).map(text => ({ text, on: true })); renderMissions();
+    const posts = edit.positions?.length ? edit.positions : [{ title: edit.position, missions: edit.missions || [] }];
+    st.posts = posts.map(p => { const idx = (sector()?.positions || []).findIndex(o => o.title === p.title); return { idx: idx >= 0 ? idx : 'autre', title: p.title, missions: (p.missions || []).map(text => ({ text, on: true })) }; });
+    renderPosts();
     set('#cf-sm', edit.salary_mode || 'fixe'); set('#cf-sa', edit.salary); set('#cf-cr', edit.commission_rate); set('#cf-cb', edit.commission_base); salaryMode();
     set('#cf-sp', edit.salary_period); set('#cf-h', edit.hours ?? 40); set('#cf-hm', edit.hours_mode || 'fixe'); hoursMode(); set('#cf-sa', fmtDots(edit.salary)); set('#cf-tr', edit.trial_days); set('#cf-sd', edit.start_date);
     set('#cf-wp', edit.workplace); delete $('#cf-wp', f).dataset.auto;
@@ -261,7 +264,7 @@ function openForm(box, ctx, done, edit = null) {
     return {
       company_id: +v('company_id'), type: $('input[name=type]:checked', f).value, duration: v('duration'), employer_title: v('employer_title'), employer_name: v('employer_name'),
       employee: { last_name: v('last_name'), first_name: v('first_name'), birth_date: v('birth_date'), birth_place: v('birth_place'), discord_id: v('discord_id').trim() },
-      position: v('position'), missions: st.missions.filter(m => m.on).map(m => m.text),
+      positions: st.posts.map(p => ({ title: p.title.trim(), missions: p.missions.filter(m => m.on).map(m => m.text) })),
       salary: Number(String(v('salary') || 0).replace(/\./g, '')), hours_mode: v('hours_mode'), salary_mode: v('salary_mode'), commission_rate: v('commission_rate'), commission_base: v('commission_base'), salary_period: v('salary_period'), hours: Number(v('hours')), trial_days: Number(v('trial_days')), start_date: v('start_date'), workplace: v('workplace'),
       clauses: $$('[data-cl]:checked', f).map(c => { const t = $(`[data-clt="${c.dataset.cl}"]`, f); return { id: c.dataset.cl, title: t.dataset.title, text: t.value }; }),
       extra_clauses: premium() ? v('extra_clauses') : '', case_number: v('case_number')

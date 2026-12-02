@@ -1,5 +1,5 @@
 // Page dossier : vue citoyen et vue équipe (avocat, responsable, direction)
-import { api, $, $$, esc, toast, requireRole, statusPill, domainName, fmtDate, fmtDateTime, fmtDay, fmtSize, withLoading, modal, confirmModal, dropzone, uploadFiles, ICON_DOC, ymd } from './app.mjs';
+import { api, $, $$, esc, toast, requireRole, statusPill, domainName, fmtDate, fmtDateTime, fmtDay, fmtSize, withLoading, modal, confirmModal, dropzone, uploadFiles, ICON_DOC, ymd, dollars, bindMoney } from './app.mjs';
 import { STATUSES, STATUS_BY_KEY, DOMAINS, CASE_CATEGORIES, CATEGORY_BY_KEY, categoryPill } from './domains.mjs';
 
 const app = $('#app');
@@ -44,7 +44,7 @@ function contractsCard(c, contracts, staff) {
       : `<p class="muted">Aucun contrat. Le client peut indiquer <b>${esc(c.number)}</b> à la ligne « Dossier du cabinet » de /contrat sur Discord${c.client_kind === 'entreprise' ? ', ou utiliser le nom d’entreprise du dossier' : ''}.</p>`}</div>`;
 }
 
-function render({ case: c, events, documents, appointments, contracts = [] }) {
+function render({ case: c, events, documents, appointments, contracts = [], fees }) {
   document.title = `${c.number} — Dominion Law Firm - Avocat & Conseil`;
   const closed = ['cloture', 'refuse'].includes(c.status);
   const staff = c.can_manage;
@@ -94,11 +94,27 @@ function render({ case: c, events, documents, appointments, contracts = [] }) {
         <div class="card"><div class="card-head" style="margin-bottom:8px"><h3>Rendez-vous</h3>${!closed ? (staff ? '<button class="btn btn-ghost btn-sm" id="schedule">Programmer</button>' : `<a class="btn btn-ghost btn-sm" href="/rendez-vous.html?dossier=${encodeURIComponent(c.number)}&domaine=${c.domain}${c.lawyer_id ? '&avocat=' + c.lawyer_id : ''}">Prendre rendez-vous</a>`) : ''}</div>
           ${appointments.length ? appointments.map(a => `<div class="appt" style="grid-template-columns:1fr auto"><div class="w"><b>${esc(fmtDay(a.date))} · ${esc(a.time)}</b><small>${esc(a.lawyer_name)} — ${esc(a.reason)}</small></div><span class="pill s-${a.status}">${{ confirme: 'Confirmé', annule: 'Annulé', termine: 'Terminé' }[a.status]}</span></div>`).join('') : '<p class="muted">Aucun rendez-vous lié à ce dossier.</p>'}
         </div>
+        ${staff && fees ? feesCard(fees) : ''}
         ${staff ? staffPanel(c) : ''}
       </div>
     </div>
   </div>`;
   bind(c);
+}
+
+// Honoraires encaissés : alimentent la comptabilité du cabinet et la commission de l'avocat du dossier (invisible pour le client)
+function feesCard(fees) {
+  const total = fees.reduce((t, f) => t + f.amount, 0);
+  return `<div class="card" id="fees"><div class="card-head" style="margin-bottom:10px"><h3>Honoraires encaissés</h3><span class="badge-internal">Interne</span></div>
+    <p style="margin:0 0 12px"><b style="font-size:1.35rem;color:var(--bronze-hi)">${dollars(total)}</b> <span class="muted">· ${fees.length} encaissement${fees.length > 1 ? 's' : ''}</span></p>
+    ${fees.length ? `<ul class="list-plain fee-list">${fees.map(f => `<li><span><b>${dollars(f.amount)}</b> · ${esc(f.label)}<br><span class="muted" style="font-size:.8rem">${fmtDate(f.at)} · crédité à ${esc(f.lawyer_name || '—')}</span></span>
+      <button class="btn btn-quiet btn-sm" data-del-fee="${f.id}" aria-label="Annuler cet encaissement">Annuler</button></li>`).join('')}</ul>` : ''}
+    <form class="form" id="fee-form" style="gap:10px;margin-top:14px">
+      <div class="field"><label for="fee-a">Montant reçu ($)</label><input class="input" id="fee-a" name="amount" data-money inputmode="numeric" required placeholder="Ex. : 150.000"></div>
+      <div class="field"><label for="fee-l">Objet</label><input class="input" id="fee-l" name="label" maxlength="120" placeholder="Ex. : défense audience du 12/12"></div>
+      <button class="btn btn-sm" type="submit">Encaisser</button>
+      <p class="hint" style="margin:0">Compté dans la semaine comptable en cours (clôture le dimanche à 12 h) et dans la commission de l’avocat du dossier.</p>
+    </form></div>`;
 }
 
 function staffPanel(c) {
@@ -141,6 +157,17 @@ async function convokeModal(c, done) {
 
 function bind(c) {
   const reload = () => load();
+  const ff = $('#fee-form');
+  if (ff) {
+    bindMoney(ff);
+    ff.onsubmit = e => { e.preventDefault(); withLoading(ff.querySelector('button[type=submit]'), async () => {
+      try { await api(`/cases/${c.number}/fees`, { method: 'POST', body: { amount: ff.amount.value, label: ff.label.value } }); toast('Honoraires encaissés.'); reload(); } catch (err) { toast(err.message, 'error'); }
+    }); };
+  }
+  $$('[data-del-fee]').forEach(b => b.onclick = async () => {
+    if (!(await confirmModal('Annuler cet encaissement ?', 'Il sera retiré de la comptabilité et de la commission de l’avocat.', { confirm: 'Annuler l’encaissement', cancel: 'Garder', danger: true }))) return;
+    try { await api(`/cases/${c.number}/fees/${b.dataset.delFee}`, { method: 'DELETE' }); toast('Encaissement annulé.'); reload(); } catch (err) { toast(err.message, 'error'); }
+  });
   $('#convoke')?.addEventListener('click', () => convokeModal(c, reload));
   const dz = $('#upload') ? dropzone($('#upload')) : null;
   $('#up-send')?.addEventListener('click', e => withLoading(e.currentTarget, async () => {

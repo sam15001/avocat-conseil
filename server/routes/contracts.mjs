@@ -4,7 +4,7 @@ import { route } from '../router.mjs';
 import { json, readJson, str, int, fail } from '../http.mjs';
 import { all, get, insert, update, remove, now } from '../store.mjs';
 import { CONTRACT_TYPES, contractStatus, contractPdf, createContract, getContract, listContracts, signContract, refuseContract, parseBirth, dateFr,
-  findCaseForContract, attachToCase, autoFile, caseNote, contractSummary, partyName, titleOf, needsCounter } from '../contracts.mjs';
+  findCaseForContract, attachToCase, autoFile, caseNote, contractSummary, partyName, titleOf, needsCounter, joinTitles } from '../contracts.mjs';
 import { listCompanies, getCompany, companiesOf, canDraftOnSite, cleanCompany } from '../companies.mjs';
 import { SECTOR_BY_KEY, requiredClauses, sectorLabel, suggestedClauses } from '../../shared/sectors.mjs';
 import { STANDARD_MAX_CLAUSES } from '../../shared/offers.mjs';
@@ -116,6 +116,17 @@ route('GET', '/api/contracts/context', async ({ user }) => {
 }, { auth: 'user' });
 
 // Lit et contrôle le formulaire → données du contrat (le secteur vient du registre, jamais du formulaire)
+// Poste(s) : un ou plusieurs (cumul de fonctions dans la même entreprise), chacun avec ses missions.
+// « position » et « missions » restent remplis (intitulés joints, missions à plat) pour les anciens écrans et le bot.
+function readPositions(b) {
+  const clean = m => (Array.isArray(m) ? m : []).map(x => String(x).trim().slice(0, 160)).filter(Boolean).slice(0, 12);
+  const raw = Array.isArray(b.positions) && b.positions.length ? b.positions : [{ title: b.position, missions: b.missions }];
+  if (raw.length > 4) fail(400, 'Quatre postes au maximum dans un même contrat.');
+  const positions = raw.map((p, i) => ({ title: str(p?.title, raw.length > 1 ? `Intitulé du poste ${i + 1}` : 'Poste', { max: 80 }), missions: clean(p?.missions) }));
+  if (new Set(positions.map(p => p.title.toLowerCase())).size < positions.length) fail(400, 'Le même poste est indiqué deux fois.');
+  return { positions, position: joinTitles(positions.map(p => p.title)), missions: positions.flatMap(p => p.missions) };
+}
+
 async function readForm(req, user) {
   if (!canDraftOnSite(user)) fail(403, 'La rédaction de contrats est réservée aux entreprises abonnées au service documentaire du cabinet : déclarez votre paiement dans l’onglet Contrats.');
   const b = await readJson(req, 60000);
@@ -162,7 +173,7 @@ async function readForm(req, user) {
     // Signataire pour l'entreprise : le gérant indiqué (ex. Tony Castellano), sinon le rédacteur connecté
     employer_name: str(b.employer_name, 'Signataire pour l’entreprise', { optional: true, max: 80 }) || user.rp_name || displayName(user), drafted_by: user.rp_name || displayName(user),
     employer_user_id: user.id, employer_discord_id: user.discord_id || null,
-    position: str(b.position, 'Poste', { max: 80 }), missions: (Array.isArray(b.missions) ? b.missions : []).map(m => String(m).trim().slice(0, 160)).filter(Boolean).slice(0, 12),
+    ...readPositions(b),
     salary: Math.round(salary), salary_mode, commission_rate, commission_base, salary_period: b.salary_period === 'semaine' ? 'semaine' : 'mois', workplace: str(b.workplace, 'Lieu de travail', { optional: true, max: 120 }),
     start_date, duration, trial_days: num(b.trial_days, 30, 0, 365), hours_mode: b.hours_mode === 'variable' ? 'variable' : 'fixe', hours: b.hours_mode === 'variable' ? null : num(b.hours, 40, 1, 80), employee, employee_discord_id: discord || null,
     required_clauses: requiredClauses(co.sector, employee, start_date), clause_list, clauses: extra, tier: mod.premium ? 'premium' : 'standard',
@@ -346,7 +357,7 @@ route('GET', '/api/contracts/:id/edit', async ({ params, user }) => {
   if (!c || !canEdit(c, user)) fail(404, 'Contrat introuvable ou non modifiable.');
   const k = c.case_id ? await get('cases', c.case_id) : null;
   return json({ contract: { id: c.id, ref: c.ref, status: c.status, type: c.type, company_id: c.company_id, duration: c.duration, employer_title: c.employer_title, employer_name: c.employer_name,
-    employee: { ...c.employee, discord_id: c.employee_discord_id || '' }, position: c.position, missions: c.missions, salary: c.salary, salary_mode: c.salary_mode || 'fixe',
+    employee: { ...c.employee, discord_id: c.employee_discord_id || '' }, position: c.position, missions: c.missions, positions: c.positions || null, salary: c.salary, salary_mode: c.salary_mode || 'fixe',
     commission_rate: c.commission_rate, commission_base: c.commission_base, salary_period: c.salary_period, hours_mode: c.hours_mode || 'fixe', hours: c.hours, trial_days: c.trial_days, start_date: c.start_date,
     workplace: c.workplace, clause_list: c.clause_list, clauses: c.clauses, case_number: k?.number || '' } });
 }, { auth: 'user' });

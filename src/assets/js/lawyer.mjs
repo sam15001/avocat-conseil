@@ -1,5 +1,5 @@
 // Espace avocat
-import { api, $, $$, esc, toast, tabs, requireRole, statusPill, domainName, fmtDate, fmtDateTime, fmtDay, withLoading, confirmModal, modal, dashShell, discordBadge, kpiCard, sendToEmployee } from './app.mjs';
+import { api, $, $$, esc, toast, tabs, requireRole, statusPill, domainName, fmtDate, fmtDateTime, fmtDay, withLoading, confirmModal, modal, dashShell, discordBadge, kpiCard, sendToEmployee, dollars } from './app.mjs';
 import { lawyerFields, bindPhoto, readLawyerForm } from './lawyer-form.mjs';
 import { WEEKDAYS, categoryPill } from './domains.mjs';
 
@@ -21,6 +21,7 @@ function render() {
       { key: 'disponibilites', icon: 'clock', label: 'Disponibilités' },
       { key: 'contrats', icon: 'pen', label: 'Contrats' },
       { key: 'paiements', icon: 'check', label: 'Paiements' },
+      { key: 'remuneration', icon: 'coins', label: 'Ma rémunération' },
       { key: 'fiche', icon: 'user', label: 'Ma fiche' },
       { sep: true },
       { href: '/espace-client.html', icon: 'home', label: 'Espace client' },
@@ -33,7 +34,7 @@ function render() {
 }
 const setCount = (k, n) => { const el = $(`[data-count="${k}"]`); if (el) { el.textContent = n; el.hidden = !n; } };
 const setPayCount = n => { const el = $('[data-count="paiements"]'); if (el) { el.textContent = n; el.hidden = !n; } };
-const money = n => `${Number(n).toLocaleString('fr-FR')} $`;
+const money = dollars;
 const PAY_PILL = { attente: 's-attente_docs', valide: 's-cloture', refuse: 's-refuse' };
 function zoom(src) {
   const d = document.createElement('dialog'); d.className = 'modal wide proof-zoom';
@@ -51,6 +52,25 @@ const table = list => `<div class="table-wrap"><table class="data stack"><thead>
 document.addEventListener('click', e => { const tr = e.target.closest('tr[data-href]'); if (tr && !e.target.closest('a,button')) location.href = tr.dataset.href; });
 
 const loaders = {
+  async remuneration() {
+    const p = $('[data-panel="remuneration"]');
+    p.innerHTML = '<span class="loader">Chargement</span>';
+    const { current, previous } = await api('/lawyer/compta');
+    const block = (w, title) => {
+      const l = w.line || { fees: 0, subs: 0, commission: 0, rate_fees: 0, rate_subs: 0 };
+      return `<div class="card pay-card"><div class="card-head"><div><h2 style="margin:0">${title}</h2><span class="muted" style="font-size:.85rem">${esc(w.label)}</span></div>
+        ${w === previous ? (l.paid ? `<span class="pill s-cloture">Versée le ${fmtDate(l.paid.at)}</span>` : l.commission ? '<span class="pill s-attente_docs">À verser</span>' : '') : '<span class="pill">En cours</span>'}</div>
+        <div class="big">${dollars(l.commission)}</div><p class="muted" style="margin:4px 0 16px">Commission${w.partner_share != null ? ` · part d’associé : <b>${dollars(w.partner_share)}</b>` : ''}</p>
+        <dl class="recap" style="border:0;margin:0">
+          <div><dt>Honoraires de vos dossiers</dt><dd>${dollars(l.fees)} × ${l.rate_fees} %</dd></div>
+          <div><dt>Abonnements de vos clients</dt><dd>${dollars(l.subs)} × ${l.rate_subs} %</dd></div></dl>
+        ${w.fees.length + w.subs.length ? `<ul class="list-plain fee-list" style="margin-top:14px">${[...w.fees.map(f => ({ at: f.at, amount: f.amount, t: `${f.case_number} · ${f.label}` })), ...w.subs.map(s => ({ at: s.at, amount: s.amount, t: s.label }))]
+          .sort((a, b) => b.at.localeCompare(a.at)).map(x => `<li><span>${esc(x.t)}<br><span class="muted" style="font-size:.8rem">${fmtDate(x.at)}</span></span><b>${dollars(x.amount)}</b></li>`).join('')}</ul>` : '<p class="muted" style="margin-top:14px">Aucune recette.</p>'}
+      </div>`;
+    };
+    p.innerHTML = `<div class="grid-2">${block(current, 'Cette semaine')}${block(previous, 'Semaine précédente')}</div>
+      <p class="hint" style="margin-top:16px">Vos honoraires se saisissent dans chaque dossier (« Honoraires encaissés »). La semaine se clôt le dimanche à 12 h ; la direction verse ensuite les commissions.</p>`;
+  },
   // Contrats et documents : valider ceux de mes clients (et des autres), relancer les salariés
   async contrats() {
     const p = panel('contrats');
