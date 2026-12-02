@@ -788,10 +788,10 @@ with sync_playwright() as p:
     check('Fixe + commissions : salaire fixe obligatoire', api(c, '/contracts/preview', 'POST', {**base, 'salary': 0, 'salary_mode': 'mixte', 'commission_rate': 10, 'commission_base': 'les ventes'})[0] == 400)
     st, kc = api(c, '/contracts', 'POST', {**base, 'salary_mode': 'mixte', 'commission_rate': '7,5', 'commission_base': 'le prix de vente de chaque véhicule vendu par le Salarié', 'employee': {**base['employee'], 'discord_id': ''}})
     tc = flat(pdf_text(c, f"/contracts/{kc['contract']['id']}/pdf")) if st == 201 else ''
-    check('PDF : salaire fixe + commission de 7,5 % sur les ventes, calcul au registre (CGI 220-3)', 'partie fixe de 2 500 $ par semaine' in tc and 'commission de 7,5 % calculée sur le prix de vente de chaque véhicule' in tc and '220-3' in tc, tc[:200] if not tc else tc[tc.find('RÉMUNÉRATION'):][:700])
+    check('PDF : salaire fixe + commission de 7,5 % sur les ventes, calcul au registre (CGI 220-3)', 'partie fixe de 2.500 $ par semaine' in tc and 'commission de 7,5 % calculée sur le prix de vente de chaque véhicule' in tc and '220-3' in tc, tc[:200] if not tc else tc[tc.find('RÉMUNÉRATION'):][:700])
     st, kc2 = api(c, '/contracts', 'POST', {**base, 'salary': 1000, 'salary_mode': 'commission', 'commission_rate': 12, 'commission_base': 'le chiffre d’affaires réalisé par le Salarié', 'employee': {**base['employee'], 'discord_id': ''}})
     tc2 = flat(pdf_text(c, f"/contracts/{kc2['contract']['id']}/pdf")) if st == 201 else ''
-    check('PDF : 100 % commission avec minimum garanti de 1 000 $', 'exclusivement à la commission' in tc2 and 'minimum garanti' in tc2 and '1 000 $' in tc2, (st, tc2[tc2.find('RÉMUNÉRATION'):][:600]))
+    check('PDF : 100 % commission avec minimum garanti de 1 000 $', 'exclusivement à la commission' in tc2 and 'minimum garanti' in tc2 and '1.000 $' in tc2, (st, tc2[tc2.find('RÉMUNÉRATION'):][:600]))
     for k in (kc, kc2): api(c, f"/contracts/{k['contract']['id']}", 'DELETE')
     tok1 = k1['sign_link'].split('t=')[1]
     check('Employeur connecté : il doit recopier le nom du salarié pour signer', api(c, f'/contracts/sign/{tok1}', 'POST', {'action': 'sign', 'name': 'Tony Moretti'})[0] == 400)
@@ -1155,6 +1155,10 @@ with sync_playwright() as p:
     check('Catégorie modifiable par l’administration', st == 200 and api(d, f"/cases/{ka['case_number']}")[1]['case']['category'] == 'consultation')
     api(d, f"/admin/cases/{ka['case_number']}", 'PATCH', {**KB_, 'category': 'contrat'})
     print('\n[10l] Modifier un contrat')
+    st, kc3 = api(c, '/contracts', 'POST', {**base, 'position': 'Gérant de concession', 'salary': '2.500.000', 'hours_mode': 'variable', 'employee': {**base['employee'], 'discord_id': ''}})
+    tc3 = flat(pdf_text(c, f"/contracts/{kc3['contract']['id']}/pdf")) if st == 201 else ''
+    check('Cadre : horaires variables et salaire saisi avec des points (2.500.000 $)', st == 201 and 'horaires sont variables' in tc3 and '2.500.000 $' in tc3 and 'heures par semaine' not in tc3, (st, tc3[tc3.find('DURÉE'):][:300]))
+    api(c, f"/contracts/{kc3['contract']['id']}", 'DELETE')
     st, kt = api(c, '/contracts', 'POST', {**base, 'employee': {**base['employee'], 'first_name': 'Tony', 'last_name': 'Castellano', 'discord_id': CIT}})
     check('Même joueur, deux personnages : salarié avec le même compte Discord que l’employeur accepté', st == 201, (st, kt))
     check('… et il signe en recopiant le nom du personnage', st == 201 and api(c, f"/contracts/sign/{kt['sign_link'].split('t=')[1]}", 'POST', {'action': 'sign', 'name': 'Tony Castellano'})[0] == 200)
@@ -1168,7 +1172,7 @@ with sync_playwright() as p:
     st, ke2 = api(c, f"/contracts/{ke['contract']['id']}", 'PUT', {**base, 'employee': {**base['employee'], 'first_name': 'Tony', 'last_name': 'Castellano', 'discord_id': CIT2}, 'salary': 3100})
     tke = flat(pdf_text(c, f"/contracts/{ke['contract']['id']}/pdf"))
     check('Modification : même référence, nouveau salarié et salaire, signature entreprise refaite, salarié à re-signer', st == 200 and ke2['contract']['ref'] == ke['contract']['ref']
-          and ke2['contract']['employee_name'] == 'Tony Castellano' and ke2['contract']['status'] == 'signature' and 'Tony Castellano' in tke and '3 100 $' in tke, (st, ke2))
+          and ke2['contract']['employee_name'] == 'Tony Castellano' and ke2['contract']['status'] == 'signature' and 'Tony Castellano' in tke and '3.100 $' in tke, (st, ke2))
     check('… le salarié reçoit la nouvelle version à signer', any('Contrat modifié' in json.dumps(x, ensure_ascii=False) for x in messages(f'dm-{CIT2}')))
     check('… et signe avec le nouveau nom', browser.new_context().new_page().request.post(BASE + f"/api/contracts/sign/{ke2['sign_link'].split('t=')[1]}", headers={**H, 'content-type': 'application/json'}, data=json.dumps({'action': 'sign', 'name': 'Tony Castellano'})).status == 200)
     api(a1, f"/admin/contracts/{ke['contract']['id']}/validate", 'POST')

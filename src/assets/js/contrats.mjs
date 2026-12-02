@@ -4,6 +4,15 @@ import { SECTOR_BY_KEY, suggestedClauses, requiredClauses, ageAt } from './secto
 import { DOCS, DOC_BY_KEY, FAMILIES, PREMIUM_CLAUSES } from './documents.mjs';
 
 const STD_MAX = 3;
+// Montants saisis avec un point entre les milliers : 2.500.000
+const fmtDots = n => (n == null || n === '' ? '' : String(Math.round(Number(String(n).replace(/\./g, '')) || 0)).replace(/\B(?=(\d{3})+(?!\d))/g, '.'));
+function bindMoney(root) {
+  root.addEventListener('input', e => {
+    const el = e.target; if (!el.matches?.('[data-money]')) return;
+    const digits = el.value.replace(/\D/g, '');
+    el.value = digits ? fmtDots(digits) : '';
+  });
+}
 const tierPill = premium => premium ? '<span class="pill tier-premium">Premium</span>' : '<span class="pill tier-std">Standard</span>';
 
 const TYPES = { CDI: 'CDI — durée indéterminée', CDD: 'CDD — durée déterminée', CTT: 'CTT — travail temporaire' };
@@ -122,11 +131,12 @@ function openForm(box, ctx, done, edit = null) {
     <fieldset class="cf-step"><legend><span class="n">4</span>Conditions de travail</legend>
       <div class="cf-grid">
         <div class="field"><label for="cf-sm">Rémunération</label><select class="input" id="cf-sm" name="salary_mode"><option value="fixe">Salaire fixe</option><option value="mixte">Fixe + commissions</option><option value="commission">Commissions uniquement</option></select></div>
-        <div class="field"><label for="cf-sa" id="cf-sa-l">Salaire ($)</label><input class="input" type="number" min="0" step="1" id="cf-sa" name="salary" required></div>
+        <div class="field"><label for="cf-sa" id="cf-sa-l">Salaire ($)</label><input class="input" type="text" inputmode="numeric" data-money id="cf-sa" name="salary" required placeholder="Ex. : 2.500"></div>
         <div class="field" data-com hidden><label for="cf-cr">Commission (%)</label><input class="input" type="number" min="0.01" max="100" step="0.01" id="cf-cr" name="commission_rate" placeholder="Ex. : 10"></div>
         <div class="field wide" data-com hidden><label for="cf-cb">Calculée sur</label><input class="input" id="cf-cb" name="commission_base" maxlength="160"></div>
         <div class="field"><label for="cf-sp">Versé par</label><select class="input" id="cf-sp" name="salary_period"><option value="semaine">semaine</option><option value="mois">mois</option></select></div>
-        <div class="field"><label for="cf-h">Heures par semaine</label><input class="input" type="number" min="1" max="80" id="cf-h" name="hours" value="40"></div>
+        <div class="field"><label for="cf-hm">Temps de travail</label><select class="input" id="cf-hm" name="hours_mode"><option value="fixe">Heures fixes</option><option value="variable">Horaires variables (cadre)</option></select></div>
+        <div class="field" id="cf-h-f"><label for="cf-h">Heures par semaine</label><input class="input" type="number" min="1" max="80" id="cf-h" name="hours" value="40"></div>
         <div class="field"><label for="cf-tr">Période d’essai (jours)</label><input class="input" type="number" min="0" max="365" id="cf-tr" name="trial_days" value="14"></div>
         <div class="field"><label for="cf-sd">Prise de fonction</label><input class="input" type="date" id="cf-sd" name="start_date" required value="${today()}"></div>
         <div class="field"><label for="cf-wp">Lieu de travail</label><input class="input" id="cf-wp" name="workplace" maxlength="120"></div>
@@ -159,7 +169,7 @@ function openForm(box, ctx, done, edit = null) {
   };
   const pickPosition = () => {
     const pos = sector()?.positions?.[st.positionIdx];
-    if (pos) { $('#cf-p', f).value = pos.title; st.missions = pos.missions.map(text => ({ text, on: true })); }
+    if (pos) { $('#cf-p', f).value = pos.title; st.missions = pos.missions.map(text => ({ text, on: true })); $('#cf-p', f).dispatchEvent(new Event('change')); }
     else if (st.positionIdx === 'autre') { $('#cf-p', f).value = ''; st.missions = []; $('#cf-p', f).focus(); }
     renderMissions();
   };
@@ -201,6 +211,11 @@ function openForm(box, ctx, done, edit = null) {
     if (m !== 'fixe' && !$('#cf-cb', f).value) $('#cf-cb', f).value = COM_BASE[st.company?.sector] || 'le chiffre d’affaires réalisé par le Salarié';
   };
   $('#cf-sm', f).onchange = salaryMode;
+  // Cadres : horaires variables (proposé d'office pour un poste de direction)
+  const hoursMode = () => { $('#cf-h-f', f).hidden = $('#cf-hm', f).value === 'variable'; };
+  $('#cf-hm', f).onchange = hoursMode;
+  $('#cf-p', f).addEventListener('change', () => { $('#cf-hm', f).value = /g[ée]rant|directeur|directrice|responsable|manager|associ[ée]|cadre|chef/i.test($('#cf-p', f).value) ? 'variable' : 'fixe'; hoursMode(); });
+  bindMoney(f);
   // Formule du module choisi : Standard (3 clauses au texte du cabinet) ou Premium (tout, modifiable, clause libre, fiche de poste)
   const premium = () => !!ctx.rights?.modules?.[$('input[name=type]:checked', f)?.value]?.premium;
   function applyTier() {
@@ -231,7 +246,7 @@ function openForm(box, ctx, done, edit = null) {
     st.positionIdx = idx >= 0 ? idx : 'autre'; $('#cf-pp', f).value = String(st.positionIdx);
     set('#cf-p', edit.position); st.missions = (edit.missions || []).map(text => ({ text, on: true })); renderMissions();
     set('#cf-sm', edit.salary_mode || 'fixe'); set('#cf-sa', edit.salary); set('#cf-cr', edit.commission_rate); set('#cf-cb', edit.commission_base); salaryMode();
-    set('#cf-sp', edit.salary_period); set('#cf-h', edit.hours); set('#cf-tr', edit.trial_days); set('#cf-sd', edit.start_date);
+    set('#cf-sp', edit.salary_period); set('#cf-h', edit.hours ?? 40); set('#cf-hm', edit.hours_mode || 'fixe'); hoursMode(); set('#cf-sa', fmtDots(edit.salary)); set('#cf-tr', edit.trial_days); set('#cf-sd', edit.start_date);
     set('#cf-wp', edit.workplace); delete $('#cf-wp', f).dataset.auto;
     for (const k of edit.clause_list || []) {
       const t = $$('[data-clt]', f).find(x => x.dataset.title === k.title); if (!t) continue;
@@ -247,7 +262,7 @@ function openForm(box, ctx, done, edit = null) {
       company_id: +v('company_id'), type: $('input[name=type]:checked', f).value, duration: v('duration'), employer_title: v('employer_title'), employer_name: v('employer_name'),
       employee: { last_name: v('last_name'), first_name: v('first_name'), birth_date: v('birth_date'), birth_place: v('birth_place'), discord_id: v('discord_id').trim() },
       position: v('position'), missions: st.missions.filter(m => m.on).map(m => m.text),
-      salary: Number(v('salary') || 0), salary_mode: v('salary_mode'), commission_rate: v('commission_rate'), commission_base: v('commission_base'), salary_period: v('salary_period'), hours: Number(v('hours')), trial_days: Number(v('trial_days')), start_date: v('start_date'), workplace: v('workplace'),
+      salary: Number(String(v('salary') || 0).replace(/\./g, '')), hours_mode: v('hours_mode'), salary_mode: v('salary_mode'), commission_rate: v('commission_rate'), commission_base: v('commission_base'), salary_period: v('salary_period'), hours: Number(v('hours')), trial_days: Number(v('trial_days')), start_date: v('start_date'), workplace: v('workplace'),
       clauses: $$('[data-cl]:checked', f).map(c => { const t = $(`[data-clt="${c.dataset.cl}"]`, f); return { id: c.dataset.cl, title: t.dataset.title, text: t.value }; }),
       extra_clauses: premium() ? v('extra_clauses') : '', case_number: v('case_number')
     };
@@ -430,7 +445,8 @@ function openDocForm(box, ctx, done, preselect = null) {
     const ctl = fl.type === 'textarea' ? `<textarea ${attrs} rows="3" maxlength="2000"></textarea>`
       : fl.type === 'select' ? `<select ${attrs}>${fl.options.map(o => `<option>${esc(o)}</option>`).join('')}</select>`
       : fl.type === 'date' ? `<input ${attrs} type="date" value="${today()}">`
-      : fl.type === 'money' || fl.type === 'number' ? `<input ${attrs} type="number" step="1" ${fl.min != null ? `min="${fl.min}"` : 'min="0"'} ${fl.max != null ? `max="${fl.max}"` : ''}>`
+      : fl.type === 'money' ? `<input ${attrs} type="text" inputmode="numeric" data-money>`
+      : fl.type === 'number' ? `<input ${attrs} type="number" step="1" ${fl.min != null ? `min="${fl.min}"` : 'min="0"'} ${fl.max != null ? `max="${fl.max}"` : ''}>`
       : `<input ${attrs} maxlength="200">`;
     return `<div class="field${fl.type === 'textarea' ? ' wide' : ''}"><label for="${id}">${esc(fl.label)}${req}</label>${ctl}</div>`;
   };
@@ -463,12 +479,13 @@ function openDocForm(box, ctx, done, preselect = null) {
     $('#df-after', f).textContent = pt?.countersign ? 'Après votre signature, l’autre partie signe en ligne, puis un avocat du cabinet valide le document.' : 'Après votre signature, un avocat du cabinet valide le document. Vous recevez ensuite la version définitive.';
   };
   $('#df-doc', f).onchange = render; $('#df-co', f).onchange = render;
+  bindMoney(f);
   render();
 
   const body = () => {
     const d = doc(), val = id => $(id, f)?.value?.trim() || '';
     return { doc: d.key, company_id: +$('#df-co', f).value, employer_title: val('#df-et'), employer_name: val('#df-en'), case_number: val('#df-case'),
-      fields: Object.fromEntries($$('[data-f]', f).map(el => [el.dataset.f, el.value])),
+      fields: Object.fromEntries($$('[data-f]', f).map(el => [el.dataset.f, el.matches('[data-money]') ? el.value.replace(/\./g, '') : el.value])),
       party: d.party ? { name: val('#df-pn'), title: val('#df-pt'), address: val('#df-pa'), discord_id: val('#df-pd') } : null,
       clauses: $$('[data-dcl]:checked', f).map(c => ({ id: c.dataset.dcl, text: $(`[data-dclt="${c.dataset.dcl}"]`, f).value })),
       extra_clauses: M[d.key]?.premium ? val('#df-x') : '' };

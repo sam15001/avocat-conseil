@@ -3,7 +3,7 @@ import { api, $, esc, toast } from './app.mjs';
 
 const app = $('#app');
 const token = new URLSearchParams(location.search).get('t') || '';
-const money = n => `${Number(n).toLocaleString('fr-FR')} $`;
+const money = n => `${String(Math.round(Number(n) || 0)).replace(/\B(?=(\d{3})+(?!\d))/g, '.')} $`;
 const dateFr = iso => new Date(`${iso}T12:00:00`).toLocaleDateString('fr-FR', { day: 'numeric', month: 'long', year: 'numeric' });
 
 async function render() {
@@ -25,7 +25,7 @@ async function render() {
       <dt>Employeur</dt><dd>${esc(c.employer_name)} <span class="muted">(a signé)</span></dd>
       <dt>Salarié</dt><dd>${esc(c.employee.first_name)} ${esc(c.employee.last_name)}</dd>
       <dt>Poste</dt><dd>${esc(c.position)}</dd>
-      <dt>Rémunération</dt><dd>${c.salary_mode === 'commission' ? `${esc(String(c.commission_rate).replace('.', ','))} % de commission${c.salary > 0 ? ` (minimum ${money(c.salary)} par ${esc(c.salary_period)})` : ''}` : `${money(c.salary)} par ${esc(c.salary_period)}${c.salary_mode === 'mixte' ? ` + ${esc(String(c.commission_rate).replace('.', ','))} % de commission` : ''}`} · ${esc(c.hours)} h par semaine</dd>
+      <dt>Rémunération</dt><dd>${c.salary_mode === 'commission' ? `${esc(String(c.commission_rate).replace('.', ','))} % de commission${c.salary > 0 ? ` (minimum ${money(c.salary)} par ${esc(c.salary_period)})` : ''}` : `${money(c.salary)} par ${esc(c.salary_period)}${c.salary_mode === 'mixte' ? ` + ${esc(String(c.commission_rate).replace('.', ','))} % de commission` : ''}`} · ${c.hours_mode === 'variable' ? 'horaires variables (cadre)' : `${esc(c.hours)} h par semaine`}</dd>
       <dt>Prise de fonction</dt><dd>${dateFr(c.start_date)}</dd>
     </dl>`}
     ${state}

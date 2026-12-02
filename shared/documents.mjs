@@ -10,7 +10,7 @@ export const FAMILIES = {
 
 const MONTHS = ['janvier', 'février', 'mars', 'avril', 'mai', 'juin', 'juillet', 'août', 'septembre', 'octobre', 'novembre', 'décembre'];
 export const dFr = iso => { if (!iso) return '[date]'; const [y, m, d] = String(iso).slice(0, 10).split('-'); return `${Number(d) === 1 ? '1er' : Number(d)} ${MONTHS[Number(m) - 1]} ${y}`; };
-const $$ = n => `${Number(n || 0).toLocaleString('fr-FR').replace(/ | /g, ' ')} $`;
+const $$ = n => `${String(Math.round(Number(n) || 0)).replace(/\B(?=(\d{3})+(?!\d))/g, '.')} $`;
 const lines = s => String(s || '').split(/\n+/).map(x => x.trim()).filter(Boolean);
 const bullets = s => lines(s).map(x => `• ${x}`);
 

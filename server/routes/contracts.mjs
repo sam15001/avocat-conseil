@@ -132,7 +132,8 @@ async function readForm(req, user) {
   const duration = str(b.duration, 'Durée', { optional: type === 'CDI', max: 60 });
   // Rémunération : fixe, fixe + commissions, ou commissions seules (avec un minimum garanti facultatif)
   const salary_mode = ['fixe', 'mixte', 'commission'].includes(b.salary_mode) ? b.salary_mode : 'fixe';
-  const salary = salary_mode === 'commission' ? Number(b.salary || 0) : Number(b.salary);
+  const amount = v => Number(String(v ?? '').replace(/[\s.$]/g, '').replace(',', '.'));
+  const salary = salary_mode === 'commission' ? amount(b.salary || 0) : amount(b.salary);
   if (!Number.isFinite(salary) || salary < 0 || salary > 10_000_000 || (salary_mode !== 'commission' && salary <= 0))
     fail(400, salary_mode === 'commission' ? 'Minimum garanti : un montant en $ (0 si aucun).' : 'Salaire fixe : un montant en $ supérieur à 0.');
   let commission_rate = null, commission_base = null;
@@ -163,7 +164,7 @@ async function readForm(req, user) {
     employer_user_id: user.id, employer_discord_id: user.discord_id || null,
     position: str(b.position, 'Poste', { max: 80 }), missions: (Array.isArray(b.missions) ? b.missions : []).map(m => String(m).trim().slice(0, 160)).filter(Boolean).slice(0, 12),
     salary: Math.round(salary), salary_mode, commission_rate, commission_base, salary_period: b.salary_period === 'semaine' ? 'semaine' : 'mois', workplace: str(b.workplace, 'Lieu de travail', { optional: true, max: 120 }),
-    start_date, duration, trial_days: num(b.trial_days, 30, 0, 365), hours: num(b.hours, 40, 1, 80), employee, employee_discord_id: discord || null,
+    start_date, duration, trial_days: num(b.trial_days, 30, 0, 365), hours_mode: b.hours_mode === 'variable' ? 'variable' : 'fixe', hours: b.hours_mode === 'variable' ? null : num(b.hours, 40, 1, 80), employee, employee_discord_id: discord || null,
     required_clauses: requiredClauses(co.sector, employee, start_date), clause_list, clauses: extra, tier: mod.premium ? 'premium' : 'standard',
     source: 'site'
   } };
@@ -249,7 +250,7 @@ const normName = s => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/
 route('GET', '/api/contracts/sign/:token', async ({ params, user }) => {
   const c = await byToken(params.token);
   signerCheck(c, user);
-  return json({ contract: { ...contractSummary(c), party: c.party || null, start_date: c.start_date, salary: c.salary, salary_mode: c.salary_mode || 'fixe', commission_rate: c.commission_rate ?? null, commission_base: c.commission_base ?? null, salary_period: c.salary_period, hours: c.hours,
+  return json({ contract: { ...contractSummary(c), party: c.party || null, start_date: c.start_date, salary: c.salary, salary_mode: c.salary_mode || 'fixe', commission_rate: c.commission_rate ?? null, commission_base: c.commission_base ?? null, salary_period: c.salary_period, hours_mode: c.hours_mode || 'fixe', hours: c.hours,
     employer_name: c.employer_name, employee: c.employee, refused_by: c.refused_by || null, signed: !!c.signatures?.employee, signer_name: partyName(c) } });
 });
 route('GET', '/api/contracts/sign/:token/pdf', async ({ params, user }) => {
@@ -346,7 +347,7 @@ route('GET', '/api/contracts/:id/edit', async ({ params, user }) => {
   const k = c.case_id ? await get('cases', c.case_id) : null;
   return json({ contract: { id: c.id, ref: c.ref, status: c.status, type: c.type, company_id: c.company_id, duration: c.duration, employer_title: c.employer_title, employer_name: c.employer_name,
     employee: { ...c.employee, discord_id: c.employee_discord_id || '' }, position: c.position, missions: c.missions, salary: c.salary, salary_mode: c.salary_mode || 'fixe',
-    commission_rate: c.commission_rate, commission_base: c.commission_base, salary_period: c.salary_period, hours: c.hours, trial_days: c.trial_days, start_date: c.start_date,
+    commission_rate: c.commission_rate, commission_base: c.commission_base, salary_period: c.salary_period, hours_mode: c.hours_mode || 'fixe', hours: c.hours, trial_days: c.trial_days, start_date: c.start_date,
     workplace: c.workplace, clause_list: c.clause_list, clauses: c.clauses, case_number: k?.number || '' } });
 }, { auth: 'user' });
 

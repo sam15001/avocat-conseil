@@ -21,7 +21,8 @@ export const contractStatus = { signature: 'En attente des signatures', validati
 
 const MONTHS = ['janvier', 'février', 'mars', 'avril', 'mai', 'juin', 'juillet', 'août', 'septembre', 'octobre', 'novembre', 'décembre'];
 export const dateFr = iso => { const [y, m, d] = String(iso).slice(0, 10).split('-'); return `${Number(d) === 1 ? '1er' : Number(d)} ${MONTHS[Number(m) - 1]} ${y}`; };
-const money = n => `${Number(n).toLocaleString('fr-FR').replace(/ | /g, ' ')} $`;
+// Montants avec un point entre les milliers : 2.500.000 $
+const money = n => `${String(Math.round(Number(n) || 0)).replace(/\B(?=(\d{3})+(?!\d))/g, '.')} $`;
 // Les polices standard du PDF ne couvrent que le jeu WinAnsi : on remplace le reste
 const clean = s => String(s ?? '').replace(/[  ]/g, ' ').replace(/[^\x20-\x7E¡-ÿ€‘’“”«»–—…•œŒŠšŽžŸ]/g, '').trim();
 
@@ -81,7 +82,9 @@ function articles(c) {
       `Le lieu d’exécution habituel du contrat est situé à : ${c.workplace || c.company_address || 'le siège de l’Entreprise'}. Les déplacements nécessaires aux missions sont pris en charge par l’Employeur.`
     ]],
     ['Durée du travail', [
-      `La durée de travail du Salarié est fixée à ${c.hours} heures par semaine, selon les horaires en vigueur dans l’Entreprise. L’Employeur tient un registre des heures effectuées.`
+      c.hours_mode === 'variable'
+        ? 'Le Salarié occupe un poste de cadre : ses horaires sont variables. Il organise librement son temps de travail en fonction de ses missions, des heures d’ouverture et des besoins de l’Entreprise, sans nombre d’heures fixe par semaine.'
+        : `La durée de travail du Salarié est fixée à ${c.hours} heures par semaine, selon les horaires en vigueur dans l’Entreprise. L’Employeur tient un registre des heures effectuées.`
     ]],
     ['Rémunération', [
       ...payText(c),
@@ -117,7 +120,7 @@ function articles(c) {
   if (c.tier === 'premium') out.push(['Annexe — Fiche de poste', [
     `Poste : ${c.position}. Rattachement : ${c.employer_name}${c.employer_title ? `, ${c.employer_title}` : ''}.`,
     `Rémunération : ${(c.salary_mode || 'fixe') === 'fixe' ? `${money(c.salary)} ${PER(c.salary_period)}` : `${c.salary_mode === 'mixte' ? `${money(c.salary)} ${PER(c.salary_period)} + ` : ''}${rate(c.commission_rate)} de commission`}.`,
-    `Lieu de travail : ${c.workplace || c.company_address || 'le siège de l’Entreprise'}. Durée hebdomadaire : ${c.hours} heures. Prise de fonction : ${dateFr(c.start_date)}.`,
+    `Lieu de travail : ${c.workplace || c.company_address || 'le siège de l’Entreprise'}. ${c.hours_mode === 'variable' ? 'Horaires : variables (cadre).' : `Durée hebdomadaire : ${c.hours} heures.`} Prise de fonction : ${dateFr(c.start_date)}.`,
     ...(c.missions.length ? ['Missions et résultats attendus :', ...c.missions.map(m => `• ${m}`)] : []),
     `Un entretien de suivi a lieu dans les 14 jours suivant la prise de fonction${c.trial_days > 0 ? ', avant la fin de la période d’essai' : ''}. Il fait l’objet d’un compte rendu écrit remis au Salarié.`
   ]]);

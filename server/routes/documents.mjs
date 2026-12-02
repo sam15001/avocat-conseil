@@ -24,7 +24,7 @@ function fieldValue(f, raw) {
   switch (f.type) {
     case 'date': return parseBirth(v) || fail(400, `${f.label} : date invalide.`);
     case 'money': case 'number': {
-      const n = Number(v.replace(/[\s$]/g, '').replace(',', '.'));
+      const n = Number((f.type === 'money' ? v.replace(/[\s$.]/g, '') : v.replace(/[\s$]/g, '')).replace(',', '.'));
       if (!Number.isFinite(n) || n < (f.min ?? 0) || n > (f.max ?? 100_000_000)) fail(400, `${f.label} : nombre invalide${f.min != null ? ` (minimum ${f.min})` : ''}${f.max != null ? ` (maximum ${f.max})` : ''}.`);
       return Math.round(n);
     }
