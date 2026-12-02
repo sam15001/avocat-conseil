@@ -63,7 +63,7 @@ async function seedCompanies() {
     { name: 'Premium Deluxe Motorsport', sector: 'automobile', activity: 'Vente de véhicules neufs et d’occasion', address: null },
     { name: 'Vanilla Unicorn', sector: 'nuit', activity: 'Club, bar et spectacles', address: null },
     // v2 : le cabinet lui-même, pour les contrats de ses avocats et de son personnel (gratuits)
-    { name: 'Dominion Law Firm', sector: 'juridique', activity: 'Avocats et conseil juridique', address: 'Portola Drive, Rockford Hills', internal: true }
+    { name: 'Dominion Law Firm', sector: 'juridique', activity: 'Avocats et conseil juridique', address: 'Eclipse Boulevard, angle Spanish Avenue', internal: true }
   ].slice(from >= 1 ? 2 : 0)) if (!await findCompanyByName(c.name)) await insert('companies', { ...c, rep_ids: [], created_at: t, updated_at: t });
 }
 

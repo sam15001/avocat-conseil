@@ -242,7 +242,7 @@ const loaders = {
         <div class="field"><label for="co-s">Secteur d’activité</label><select class="input" id="co-s" name="sector" required><option value="">Choisir…</option>${SECTORS.map(x => `<option value="${x.key}" ${c.sector === x.key ? 'selected' : ''}>${esc(x.label)}</option>`).join('')}</select></div>
         <div class="field"><label for="co-a">Activité précise</label><input class="input" id="co-a" name="activity" maxlength="140" value="${esc(c.activity || '')}" placeholder="${esc(SECTOR_BY_KEY[c.sector]?.example || 'Ex. : vente de véhicules')}"></div></div>
       <p class="hint" id="co-note" style="margin:-6px 0 0;font-size:.82rem;color:var(--muted)">${esc(SECTOR_BY_KEY[c.sector]?.note || '')}</p>
-      <div class="field"><label for="co-ad">Adresse (facultatif)</label><input class="input" id="co-ad" name="address" maxlength="160" value="${esc(c.address || '')}" placeholder="Ex. : Portola Drive, Rockford Hills"></div>
+      <div class="field"><label for="co-ad">Adresse (facultatif)</label><input class="input" id="co-ad" name="address" maxlength="160" value="${esc(c.address || '')}" placeholder="Ex. : Eclipse Boulevard, angle Spanish Avenue"></div>
       ${c.internal ? '' : `<div class="field"><label for="co-ch">Salon Discord de l’entreprise (facultatif)</label><input class="input" id="co-ch" name="channel_id" inputmode="numeric" maxlength="22" value="${esc(c.channel_id || '')}" placeholder="Identifiant d’un salon existant, ou laissez vide et utilisez « Créer le salon »">
         <p class="hint">Ses contrats, documents et abonnements y sont envoyés automatiquement.</p></div>`}
       <div class="field"><label for="co-rq">Représentants autorisés à rédiger les contrats</label>

@@ -132,7 +132,7 @@ async function convokeModal(c, done) {
       <div class="field-row" style="display:grid;grid-template-columns:1fr 1fr;gap:12px">
         <div class="field"><label for="cv-d">Date</label><input class="input" type="date" id="cv-d" name="date" required min="${today}" value="${today}"></div>
         <div class="field"><label for="cv-t">Heure</label><input class="input" type="time" id="cv-t" name="time" required value="18:00"></div></div>
-      <div class="field"><label for="cv-p">Lieu</label><input class="input" id="cv-p" name="place" required maxlength="200" value="Cabinet Dominion Law Firm, Portola Drive, Rockford Hills"></div>
+      <div class="field"><label for="cv-p">Lieu</label><input class="input" id="cv-p" name="place" required maxlength="200" value="Cabinet Dominion Law Firm, Eclipse Boulevard (angle Spanish Avenue)"></div>
       <div class="field"><label for="cv-r">Motif</label><textarea class="input" id="cv-r" name="reason" required maxlength="800" style="min-height:90px" placeholder="Ex. : signature de documents, point sur la procédure…"></textarea></div>
       <p class="hint" style="margin:0">Le client reçoit la convocation en message privé Discord. Elle est aussi publiée dans le salon des convocations et ajoutée à l’historique du dossier.</p></div>`,
     onSubmit: d => api(`/cases/${c.number}/convocation`, { method: 'POST', body: d }) });
