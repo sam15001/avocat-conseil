@@ -218,10 +218,23 @@ const MARK_HTML = crest('mark');
 // ── En-tête : menu mobile + compte
 function initHeader() {
   const toggle = $('.nav-toggle'), nav = $('#main-nav');
-  toggle?.addEventListener('click', () => {
-    const open = nav.classList.toggle('open');
-    toggle.setAttribute('aria-expanded', String(open));
+  const mobile = () => matchMedia('(max-width: 1180px)').matches;
+  const setOpen = open => {
+    nav.classList.toggle('open', open); toggle.classList.toggle('open', open);
+    toggle.setAttribute('aria-expanded', String(open)); toggle.setAttribute('aria-label', open ? 'Fermer le menu' : 'Ouvrir le menu');
+    document.documentElement.classList.toggle('nav-locked', open && mobile());
+  };
+  toggle?.addEventListener('click', () => setOpen(!nav.classList.contains('open')));
+  // Mobile : « Expertises » déplie la liste au lieu d'ouvrir la page
+  $('.nav-drop > a', nav)?.addEventListener('click', e => {
+    if (!mobile()) return;
+    e.preventDefault();
+    const d = e.currentTarget.parentElement, open = !d.classList.contains('open');
+    d.classList.toggle('open', open); e.currentTarget.setAttribute('aria-expanded', String(open));
   });
+  nav?.addEventListener('click', e => { if (e.target.closest('a') && !e.target.closest('.nav-drop > a')) setOpen(false); });
+  document.addEventListener('keydown', e => { if (e.key === 'Escape' && nav?.classList.contains('open')) { setOpen(false); toggle.focus(); } });
+  addEventListener('resize', () => { if (!mobile() && nav?.classList.contains('open')) setOpen(false); });
   getMe().then(me => {
     const box = $('#account');
     if (!box || !me) return;

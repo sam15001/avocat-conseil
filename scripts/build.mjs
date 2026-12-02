@@ -52,7 +52,7 @@ const NAV = [
 
 const navItem = ([k, h, l], active) => k === 'expertises'
   ? `<div class="nav-drop"><a href="${h}"${k === active ? ' aria-current="page"' : ''}>${l}<svg class="caret" viewBox="0 0 10 6" aria-hidden="true"><path d="M1 1l4 4 4-4" fill="none" stroke="currentColor" stroke-width="1.3"/></svg></a>
-      <div class="drop-menu">${DOMAINS.map(d => `<a href="/expertises/${d.slug}.html">${ICONS[DOMAIN_ICON[d.slug]]}<span>${esc(d.name)}</span></a>`).join('')}</div></div>`
+      <div class="drop-menu"><a class="drop-all" href="${h}"><span>Toutes les expertises</span></a>${DOMAINS.map(d => `<a href="/expertises/${d.slug}.html">${ICONS[DOMAIN_ICON[d.slug]]}<span>${esc(d.name)}</span></a>`).join('')}</div></div>`
   : `<a href="${h}"${k === active ? ' aria-current="page"' : ''}>${l}</a>`;
 
 const header = active => `
@@ -63,6 +63,7 @@ ${site.notice ? `<div class="notice-band"><div class="wrap"><span>${esc(site.not
     <a class="brand" href="/" aria-label="${esc(site.name)}, accueil">${MARK}${WORDMARK}</a>
     <nav class="main-nav" id="main-nav" aria-label="Navigation principale">
       ${NAV.map(n => navItem(n, active)).join('\n      ')}
+      <div class="nav-mobile-cta"><a class="btn" href="/rendez-vous.html">${ICONS.calendar}Prendre rendez-vous</a><a class="btn btn-ghost" href="/recherche.html">${ICONS.search}Rechercher</a></div>
     </nav>
     <div class="header-actions">
       <button class="search-btn theme-btn" type="button" aria-label="Passer en mode clair" title="Mode clair / sombre"><svg class="i-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg><svg class="i-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M20 14.5A8 8 0 1 1 9.5 4a6.5 6.5 0 0 0 10.5 10.5z"/></svg></button>
