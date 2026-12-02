@@ -1,6 +1,7 @@
 // Recherche sur tout le site : prestations, domaines, avocats, actualités.
 import { api, $, $$, esc, fmtDate } from './app.mjs';
 import { DOMAINS, DOMAIN_BY_SLUG, fmtPrice } from './domains.mjs';
+import { matchActions, quickCard, attachQuick } from './quick.mjs';
 
 const norm = s => String(s ?? '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/[’']/g, ' ');
 const KINDS = [['all', 'Tout'], ['service', 'Prestations'], ['domain', 'Domaines'], ['lawyer', 'Avocats'], ['news', 'Actualités']];
@@ -56,19 +57,21 @@ async function render() {
   const q = params.get('q') || '', kind = KINDS.some(([k]) => k === params.get('type')) ? params.get('type') : 'all';
   $('#q').value = q;
   const out = $('#results');
-  if (!q.trim()) { $('#filters').innerHTML = ''; out.innerHTML = '<p class="muted">Exemples : <a href="?q=garde%20%C3%A0%20vue">garde à vue</a> · <a href="?q=caution">caution</a> · <a href="?q=contrat">contrat</a> · <a href="?q=entreprise">entreprise</a></p>'; return; }
+  if (!q.trim()) { $('#filters').innerHTML = ''; out.innerHTML = '<p class="muted">Exemples : <a href="?q=%C3%A9tablir%20un%20contrat">établir un contrat</a> · <a href="?q=rendez-vous">prendre rendez-vous</a> · <a href="?q=licencier">licencier un salarié</a> · <a href="?q=garde%20%C3%A0%20vue">garde à vue</a></p>'; return; }
   out.innerHTML = '<span class="loader">Recherche</span>';
   index ||= await buildIndex();
   const r = run(q, kind);
   const all = run(q, 'all');
   const counts = Object.fromEntries(KINDS.map(([k]) => [k, k === 'all' ? all.hits.length : all.hits.filter(h => h.kind === k).length]));
   $('#filters').innerHTML = KINDS.map(([k, label]) => `<a class="filter-chip" href="?q=${encodeURIComponent(q)}${k === 'all' ? '' : '&type=' + k}" aria-pressed="${kind === k}">${label} (${counts[k]})</a>`).join('');
-  out.innerHTML = `${r.exact.length ? `<h2 class="results-title">Accès direct</h2>${r.exact.map(i => card(i, r.terms, true)).join('')}` : ''}
-    <h2 class="results-title">${r.hits.length ? `${r.hits.length} résultat${r.hits.length > 1 ? 's' : ''}` : r.exact.length ? 'Autres résultats : aucun' : 'Aucun résultat'}</h2>
+  const quick = matchActions(q, 4);
+  out.innerHTML = `${quick.length ? `<h2 class="results-title">Accès direct</h2>${quick.map(quickCard).join('')}` : ''}
+    <h2 class="results-title">${r.hits.length ? `${r.hits.length} résultat${r.hits.length > 1 ? 's' : ''}` : quick.length ? 'Autres résultats : aucun' : 'Aucun résultat'}</h2>
     ${r.hits.slice(0, 80).map(i => card(i, r.terms)).join('')}
-    ${!r.hits.length && !r.exact.length ? `<p class="muted">Essayez un autre mot, ou <a href="/contact.html">posez votre question au cabinet</a>.</p>` : ''}`;
+    ${!r.hits.length && !quick.length ? `<p class="muted">Essayez un autre mot, ou <a href="/contact.html">posez votre question au cabinet</a>.</p>` : ''}`;
 }
 
+attachQuick($('#q'), $('#search-form'));
 $('#search-form').addEventListener('submit', e => { e.preventDefault(); const q = $('#q').value.trim(); history.pushState(null, '', q ? `?q=${encodeURIComponent(q)}` : location.pathname); render(); });
 addEventListener('popstate', render);
 render();

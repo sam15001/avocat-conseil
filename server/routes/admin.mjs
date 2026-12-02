@@ -14,6 +14,7 @@ import site from '../../site.config.mjs';
 import { sectorLabel } from '../../shared/sectors.mjs';
 import { draftRights } from '../payments.mjs';
 import { syncMembers } from '../member-sync.mjs';
+import { remindRenewals } from '../renewals.mjs';
 
 // ── Dossiers
 route('GET', '/api/admin/cases', async ({ query }) => {
@@ -160,8 +161,12 @@ route('POST', '/api/admin/members/sync', async () => {
 }, { auth: 2 });
 route('GET', '/api/cron/members', async ({ req }) => {
   if (process.env.CRON_SECRET && req.headers.get('authorization') !== `Bearer ${process.env.CRON_SECRET}`) fail(401, 'Non autorisé.');
-  return json(await syncMembers({ force: true }));
+  const members = await syncMembers({ force: true }).catch(e => ({ ok: false, reason: e.message }));
+  const renewals = await remindRenewals().catch(e => ({ error: e.message }));
+  return json({ members, renewals });
 });
+// Relance manuelle des échéances (mêmes règles que la tâche quotidienne, jamais deux fois le même message)
+route('POST', '/api/admin/renewals/remind', async () => json(await remindRenewals()), { auth: 2 });
 
 route('GET', '/api/admin/clients', async ({ query }) => {
   await syncMembers().catch(() => null);

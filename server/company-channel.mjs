@@ -61,11 +61,14 @@ async function companyOf(x) {
 }
 
 // Message dans le salon de l'entreprise (avec un PDF si fourni). Sans salon : rien.
-export async function postToCompany(x, embed, file = null) {
+export async function postToCompany(x, embed, file = null, { ping = [], buttons = [] } = {}) {
   try {
     const co = await companyOf(x);
     if (!co?.channel_id || co.internal) return { ok: false, skipped: 'no-channel' };
-    const payload = { embeds: [{ footer: { text: 'Dominion Law Firm - Avocat & Conseil' }, ...embed }] };
+    const ids = ping.filter(id => /^\d{15,22}$/.test(id || ''));
+    const payload = { ...(ids.length ? { content: ids.map(id => `<@${id}>`).join(' '), allowed_mentions: { users: ids } } : {}),
+      embeds: [{ footer: { text: 'Dominion Law Firm - Avocat & Conseil' }, ...embed }],
+      ...(buttons.length ? { components: [{ type: 1, components: buttons.map(([label, path]) => ({ type: 2, style: 5, label, url: `${SITE_URL()}${path}` })) }] } : {}) };
     return file ? await sendFile(co.channel_id, payload, file.name, file.data) : await postMessage(co.channel_id, payload);
   } catch (e) { return { ok: false, error: e.message }; }
 }

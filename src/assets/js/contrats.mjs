@@ -48,7 +48,30 @@ export async function contractsPanel(p) {
   });
   $('#ct-new', p)?.addEventListener('click', () => { openForm($('#ct-form', p), ctx, () => contractsPanel(p)); $('#ct-form', p).scrollIntoView({ behavior: 'smooth' }); });
   $('#doc-new', p)?.addEventListener('click', () => { openDocForm($('#ct-form', p), ctx, () => contractsPanel(p)); $('#ct-form', p).scrollIntoView({ behavior: 'smooth' }); });
-  if (canWork && new URLSearchParams(location.search).get('contrat') === 'nouveau') $('#ct-new', p).click();
+  // Liens directs (recherche « établir un contrat », « licencier »…) : le bon formulaire, ou ce qui manque pour y arriver
+  const qs = new URLSearchParams(location.search), wantDoc = DOC_BY_KEY[qs.get('document')], wantWork = qs.get('contrat') === 'nouveau', wantPay = qs.get('payer') === '1';
+  if (wantWork || wantDoc || wantPay) {
+    history.replaceState(null, '', location.pathname + location.hash);
+    const what = wantDoc ? `« ${wantDoc.title} »` : 'un contrat de travail';
+    const ready = wantDoc ? canNew && M[wantDoc.key]?.active : canWork;
+    if (wantPay && !ctx.rights.offered && !ctx.rights.staff) $('#pay-new', p)?.click();
+    else if (ready) {
+      if (wantDoc) { openDocForm($('#ct-form', p), ctx, () => contractsPanel(p), wantDoc.key); $('#ct-form', p).scrollIntoView({ behavior: 'smooth' }); }
+      else $('#ct-new', p).click();
+    } else {
+      const noCo = !ctx.companies.length;
+      const box = document.createElement('div');
+      box.className = 'card cf-guide';
+      box.innerHTML = `<h3 style="margin-top:0">Pour rédiger ${esc(what)}</h3><ol class="cf-steps">
+        <li class="${noCo ? 'todo' : 'ok'}"><b>Votre entreprise enregistrée au cabinet</b>${noCo ? '<br><span class="muted">Le cabinet doit vous déclarer représentant de votre entreprise. Prenez rendez-vous ou écrivez-nous : c’est fait en quelques minutes.</span>' : ''}</li>
+        <li class="${ctx.access ? 'ok' : 'todo'}"><b>L’accès au service de rédaction</b></li>
+        <li class="${wantDoc ? (M[wantDoc.key]?.active ? 'ok' : 'todo') : (['CDI', 'CDD', 'CTT'].some(k => M[k]?.active) ? 'ok' : 'todo')}"><b>Le module ${wantDoc ? esc(wantDoc.service) : 'CDI, CDD ou CTT'}</b></li></ol>
+        <div style="display:flex;gap:8px;flex-wrap:wrap">${noCo ? '<a class="btn" href="/rendez-vous.html">Prendre rendez-vous</a><a class="btn btn-ghost" href="/contact.html">Écrire au cabinet</a>' : '<button class="btn" data-guide-pay>Activer en payant l’abonnement</button>'}</div>`;
+      p.prepend(box);
+      $('[data-guide-pay]', box)?.addEventListener('click', () => { $('#pay-new', p)?.click(); const k = wantDoc?.key || 'CDI'; setTimeout(() => { const c = $(`[data-item="${k}"]`, p); if (c && !c.checked) { c.checked = true; c.dispatchEvent(new Event('change')); } }, 50); });
+      box.scrollIntoView({ behavior: 'smooth' });
+    }
+  }
 }
 
 async function copy(text) {
@@ -373,10 +396,10 @@ function openPayment(box, pay, done) {
 }
 
 // ── Autres documents (RH, rupture, commercial, sociétés) : formulaire construit depuis le modèle du document
-function openDocForm(box, ctx, done) {
+function openDocForm(box, ctx, done, preselect = null) {
   const M = ctx.rights.modules || {};
   const fams = Object.entries(FAMILIES).map(([k, l]) => [k, l, DOCS.filter(d => d.family === k)]).filter(x => x[2].length);
-  const first = DOCS.find(d => M[d.key]?.active);
+  const first = (preselect && M[preselect]?.active && DOC_BY_KEY[preselect]) || DOCS.find(d => M[d.key]?.active);
   box.innerHTML = `<form class="card form contract-form" id="df" novalidate>
     <div class="card-head" style="margin-bottom:0"><h3>Nouveau document</h3><button type="button" class="btn btn-quiet btn-sm" id="df-close">Fermer</button></div>
     <fieldset class="cf-step"><legend><span class="n">1</span>Entreprise et document</legend>

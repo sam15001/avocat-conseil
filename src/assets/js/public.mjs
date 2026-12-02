@@ -104,6 +104,8 @@ function initLogin() {
 
 loadTeams();
 loadNews();
+// Recherche d'accueil : suggestions « Accès direct » (établir un contrat, prendre rendez-vous…)
+import('./quick.mjs').then(m => m.attachQuick($('#hero-q'), $('.hero-search'))).catch(() => {});
 bindForm('#contact-form', '/public/contact', 'Message envoyé. Le cabinet vous répondra rapidement.');
 bindForm('#apply-form', '/public/applications', 'Candidature envoyée. La direction vous recontactera.');
 if (page === 'connexion') initLogin();

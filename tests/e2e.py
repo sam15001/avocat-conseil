@@ -1175,6 +1175,47 @@ with sync_playwright() as p:
     c.click('[data-edit-ct]'); c.wait_for_selector('#cf'); c.wait_for_timeout(300)
     check('Interface : formulaire prérempli « Modifier le contrat », champ « Signataire pour l’entreprise »', 'Modifier le contrat' in c.inner_text('#cf') and c.input_value('#cf-ln') != '' and c.input_value('#cf-en') != '')
     c.screenshot(path=f'{SHOTS}/41-modifier-contrat.png')
+    print('\n[10m] Rappels d’échéance des abonnements')
+    from datetime import datetime, timezone
+    soon = (datetime.now(timezone.utc) + timedelta(hours=20)).isoformat().replace('+00:00', 'Z')
+    tom_id = [x for x in api(r, '/admin/clients?q=tommy')[1]['clients']][0]['id']
+    def fbput(path, val):
+        req = urllib.request.Request(f'http://localhost:9998/{path}.json?auth=test-firebase-secret', method='PUT', data=json.dumps(val).encode(), headers={'content-type': 'application/json'})
+        return urllib.request.urlopen(req).read()
+    fbput(f'tables/users/{tom_id}/subs', {'acces': {'until': soon, 'premium_until': soon}, 'CDI': {'until': soon, 'premium_until': soon}, 'CDD': {'until': '2027-01-30T00:00:00Z'}})
+    co_ = [x for x in api(r, '/admin/companies')[1]['companies'] if x['id'] == pdm_id][0]
+    api(r, f'/admin/companies/{pdm_id}', 'PUT', {'name': co_['name'], 'sector': co_['sector'], 'activity': co_['activity'], 'address': co_['address'], 'rep_ids': co_['rep_ids'] + [tom_id]})
+    mock('/mock/messages', 'DELETE')
+    check('Relance des échéances : réservée à l’administration', api(a1, '/admin/renewals/remind', 'POST')[0] == 403)
+    st, rr = api(r, '/admin/renewals/remind', 'POST')
+    dmt = json.dumps(messages('dm-600000000000000001'), ensure_ascii=False)
+    chm = [x for x in messages(PCH) if 'Échéance' in json.dumps(x, ensure_ascii=False)]
+    check('Veille de l’échéance (Premium) : message privé avec le montant (accès + CDI sur 3 semaines)', st == 200 and rr['sent'] >= 1 and 'Échéance' in dmt and '86 100 $' in dmt and 'Premium' in dmt and 'CDD' not in dmt.split('Comprend')[1][:40], dmt[:700])
+    check('… et mention du représentant dans le salon de l’entreprise, avec le bouton « Payer mon échéance »', chm and '<@600000000000000001>' in (chm[0].get('content') or '') and 'payer=1' in json.dumps(chm[0]), chm[:1])
+    check('… jamais deux fois le même rappel', api(r, '/admin/renewals/remind', 'POST')[1]['sent'] == 0)
+    past = (datetime.now(timezone.utc) - timedelta(hours=10)).isoformat().replace('+00:00', 'Z')
+    fbput(f'tables/users/{tom_id}/subs', {'acces': {'until': past}, 'CTT': {'until': past}})
+    mock('/mock/messages', 'DELETE'); api(r, '/admin/renewals/remind', 'POST')
+    dmt2 = json.dumps(messages('dm-600000000000000001'), ensure_ascii=False)
+    check('Formule Standard expirée : rappel « expiré » avec le prix d’une semaine (accès + CTT)', 'expiré' in dmt2 and '28 200 $' in dmt2, dmt2[:600])
+    st, cr = api(r, '/cron/members')
+    check('Tâche quotidienne : synchronisation des membres + rappels d’échéance', st == 200 and 'renewals' in cr, cr)
+    api(r, f'/admin/companies/{pdm_id}', 'PUT', {'name': co_['name'], 'sector': co_['sector'], 'activity': co_['activity'], 'address': co_['address'], 'rep_ids': co_['rep_ids']})
+    print('\n[10n] Recherche : accès direct')
+    q_ = browser.new_context(viewport={'width': 1280, 'height': 900}).new_page()
+    q_.goto(BASE + '/'); q_.wait_for_selector('#hero-q')
+    def sugg(q):
+        q_.fill('#hero-q', ''); q_.type('#hero-q', q, delay=5); q_.wait_for_timeout(200)
+        return [t.split('\n') for t in q_.locator('.quick-item').all_inner_texts()]
+    check('« établir un contrat » → Rédiger un contrat de travail en premier', sugg('établir un contrat')[0][1] == 'Rédiger un contrat de travail')
+    check('« licencier un salarié » → lettres de licenciement en premier', 'licenciement' in sugg('licencier un salarié')[0][1].lower())
+    check('« contrat de bail » → Bail commercial', sugg('contrat de bail')[0][1] == 'Bail commercial')
+    check('« garde à vue » → urgence pénale', 'garde à vue' in sugg('garde à vue')[0][1])
+    q_.screenshot(path=f'{SHOTS}/42-recherche-acces-direct.png')
+    sugg('établir un contrat'); q_.press('#hero-q', 'Enter'); q_.wait_for_timeout(1500)
+    check('Entrée sur « établir un contrat » : directement au formulaire du contrat (connexion demandée si besoin)', 'contrat%3Dnouveau' in q_.url or 'contrat=nouveau' in q_.url, q_.url)
+    j3.goto(BASE + '/espace-client.html?document=bail_commercial#contrats'); j3.wait_for_timeout(1500)
+    check('Lien direct vers un document non souscrit : étapes à suivre + bouton de paiement', j3.locator('.cf-guide').count() == 1 or j3.locator('#df').count() == 1)
     a1id = api(a1, '/me')[1]['user']['id']
     api(r, f'/admin/clients/{cid}/referent', 'PUT', {'lawyer_id': a1id, 'transfer': False})
     st, lc = api(a1, '/lawyer/contracts')
