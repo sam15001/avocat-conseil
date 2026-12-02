@@ -35,7 +35,7 @@ route('GET', '/api/admin/cases', async ({ query }) => {
   }).sort((a, b) => String(b.updated_at).localeCompare(String(a.updated_at))).slice(0, 300).map(c => {
     const u = U.get(c.client_id);
     return { number: c.number, domain: c.domain, title: c.title, status: c.status, archived: !!c.archived, lawyer_id: c.lawyer_id, lawyer_accepted: c.lawyer_accepted,
-      created_at: c.created_at, updated_at: c.updated_at, lawyer_name: L.get(c.lawyer_id)?.display_name ?? null, client_name: c.client_display || displayName(u),
+      created_at: c.created_at, updated_at: c.updated_at, lawyer_name: L.get(c.lawyer_id)?.display_name ?? null, client_name: c.client_display || (c.docs_company_id ? '' : displayName(u)),
       client_discord_id: u?.discord_id ?? null, client_referent_id: u?.referent_lawyer_id ?? null };
   });
   return json({ cases: out });

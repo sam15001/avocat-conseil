@@ -19,7 +19,7 @@ export async function caseView(c) {
     lawyer_name: lawyer?.display_name ?? null,
     client_discord_id: client?.discord_id ?? null,
     // Nom affiché du client : personnage choisi pour ce dossier (un joueur peut en incarner plusieurs), sinon son compte
-    client_name: c.client_display || displayName(client), client_account_name: displayName(client), client_display: c.client_display || null,
+    client_name: c.client_display || (c.docs_company_id ? '' : displayName(client)), client_account_name: displayName(client), client_display: c.client_display || null,
     client_referent_id: client?.referent_lawyer_id ?? null,
     client_referent_name: ref?.display_name ?? null
   };
@@ -171,7 +171,7 @@ export async function saveReview(c, clientDiscordId, rating, comment) {
   const row = await insert('reviews', { case_id: c.id, client_id: c.client_id, lawyer_id: c.lawyer_id || null, domain: c.domain, rating: r, comment: text });
   await update('cases', c.id, { review: r });
   await addEvent(c.id, { type: 'review', message: `Avis du client : ${r}/5`, internal: true });
-  await notify('reviews', embeds.review({ rating: r, comment: text }, c.client_name, c));
+  await notify('reviews', embeds.review({ rating: r, comment: text }, c.client_name || c.company || '—', c));
   return row;
 }
 
@@ -191,6 +191,6 @@ export async function convoke(c, actor, { date, time, place, reason }) {
     fields: [{ name: 'Date', value: formatDateFr(date, time), inline: true }, { name: 'Lieu', value: place, inline: true }, { name: 'Motif', value: reason }, { name: 'Convoqué par', value: by }] },
     [['Voir mon dossier', `/dossier.html?n=${c.number}`]]);
   const ping = /^\d{15,22}$/.test(c.client_discord_id || '') ? c.client_discord_id : null;
-  await notify('convocations', embeds.convocation(v, c, c.client_name, by), ping ? { content: `<@${ping}>`, mentions: [ping] } : {});
+  await notify('convocations', embeds.convocation(v, c, c.client_name || c.company || '—', by), ping ? { content: `<@${ping}>`, mentions: [ping] } : {});
   return { dm: !!sent?.ok };
 }

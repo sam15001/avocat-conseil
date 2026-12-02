@@ -46,7 +46,7 @@ const panel = n => $(`[data-panel="${n}"]`);
 const table = list => `<div class="table-wrap"><table class="data stack"><thead><tr><th>Dossier</th><th>Client</th><th>Objet</th><th>Domaine</th><th>Statut</th><th>Mise à jour</th></tr></thead><tbody>
   ${list.map(c => `<tr class="clickable" data-href="/dossier.html?n=${encodeURIComponent(c.number)}">
     <td data-label="Dossier"><a class="num" href="/dossier.html?n=${encodeURIComponent(c.number)}">${esc(c.number)}</a></td>
-    <td data-label="Client">${esc(c.client_name)}</td><td data-label="Objet">${esc(c.title)}</td><td data-label="Domaine">${esc(domainName(c.domain))}</td>
+    <td data-label="Client">${c.client_name ? esc(c.client_name) : '<span class="muted">—</span>'}</td><td data-label="Objet">${esc(c.title)}</td><td data-label="Domaine">${esc(domainName(c.domain))}</td>
     <td data-label="Statut">${statusPill(c.status)}${c.lawyer_accepted === null ? ' <span class="pill s-attente_docs">À accepter</span>' : ''}</td><td data-label="Mise à jour">${fmtDate(c.updated_at)}</td></tr>`).join('')}</tbody></table></div>`;
 document.addEventListener('click', e => { const tr = e.target.closest('tr[data-href]'); if (tr && !e.target.closest('a,button')) location.href = tr.dataset.href; });
 

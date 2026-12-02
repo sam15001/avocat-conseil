@@ -81,7 +81,7 @@ function render({ case: c, events, documents, appointments, contracts = [] }) {
       <div>
         <div class="card"><h3>Informations</h3>
           <dl class="recap" style="border:0;margin:0">
-            <div><dt>Client</dt><dd>${c.client_kind === 'entreprise' ? `${esc(c.company)}<br><span class="muted" style="font-size:.82rem">Entreprise représentée par ${esc(c.client_name)}</span>` : esc(c.client_name)}</dd></div>
+            <div><dt>Client</dt><dd>${c.client_kind === 'entreprise' ? `${esc(c.company)}<br>${c.client_name ? `<span class="muted" style="font-size:.82rem">Entreprise représentée par ${esc(c.client_name)}</span>` : ''}` : esc(c.client_name)}</dd></div>
             <div><dt>Domaine</dt><dd>${esc(domainName(c.domain))}</dd></div>
             ${c.service ? `<div><dt>Prestation</dt><dd>${esc(c.service)}</dd></div>` : ''}
             <div><dt>Avocat</dt><dd>${esc(c.lawyer_name || 'En cours d’attribution')}${c.lawyer_name && c.lawyer_accepted === null ? ' <span class="muted">(en attente de réponse)</span>' : ''}</dd></div>
@@ -127,7 +127,7 @@ const CLOSED = ['cloture', 'refuse'];
 
 async function convokeModal(c, done) {
   const today = ymd(new Date());
-  const r = await modal({ title: `Convoquer ${c.client_name}`, confirm: 'Envoyer la convocation',
+  const r = await modal({ title: `Convoquer ${c.client_name || c.company || 'le client'}`, confirm: 'Envoyer la convocation',
     body: `<div class="form" style="gap:16px">
       <div class="field-row" style="display:grid;grid-template-columns:1fr 1fr;gap:12px">
         <div class="field"><label for="cv-d">Date</label><input class="input" type="date" id="cv-d" name="date" required min="${today}" value="${today}"></div>
@@ -200,7 +200,7 @@ function bind(c) {
   $('#edit')?.addEventListener('click', async () => {
     const r = await modal({ title: 'Modifier le dossier', confirm: 'Enregistrer',
       body: `<div class="form" style="gap:16px"><div class="field"><label for="e-t">Objet</label><input class="input" id="e-t" name="title" value="${esc(c.title)}" maxlength="140" required></div>
-        <div class="field"><label for="e-k">Client</label><select class="input" id="e-k" name="client_kind"><option value="particulier" ${c.client_kind !== 'entreprise' ? 'selected' : ''}>Particulier (${esc(c.client_name)})</option><option value="entreprise" ${c.client_kind === 'entreprise' ? 'selected' : ''}>Entreprise représentée par ${esc(c.client_name)}</option></select></div>
+        <div class="field"><label for="e-k">Client</label><select class="input" id="e-k" name="client_kind"><option value="particulier" ${c.client_kind !== 'entreprise' ? 'selected' : ''}>Particulier${c.client_name ? ` (${esc(c.client_name)})` : ''}</option><option value="entreprise" ${c.client_kind === 'entreprise' ? 'selected' : ''}>Entreprise${c.client_name ? ` représentée par ${esc(c.client_name)}` : ''}</option></select></div>
         <div class="field"><label for="e-n">Nom du client affiché</label><input class="input" id="e-n" name="client_display" value="${esc(c.client_display || '')}" maxlength="80"></div>
         <div class="field"><label for="e-c">Nom de l'entreprise</label><input class="input" id="e-c" name="company" value="${esc(c.company || '')}" maxlength="120" placeholder="Seulement pour une entreprise"></div>
         <div class="field"><label for="e-d">Domaine</label><select class="input" id="e-d" name="domain">${DOMAINS.map(d => `<option value="${d.slug}" ${d.slug === c.domain ? 'selected' : ''}>${esc(d.name)}</option>`).join('')}</select></div>

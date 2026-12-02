@@ -244,7 +244,7 @@ async function handleInner(interaction) {
       if (!c || !canManageCase(actor, c)) return reply('Dossier introuvable ou non attribué à vous.');
       return reply(null, { embeds: [{ color: 0xB08D57, title: c.number, url: `${SITE_URL()}/dossier.html?n=${c.number}`, description: c.description.slice(0, 1000), fields: [
         { name: 'Objet', value: c.title.slice(0, 200) },
-        { name: 'Client', value: c.client_name, inline: true },
+        { name: 'Client', value: c.client_name || c.company || '—', inline: true },
         { name: 'Statut', value: STATUS_BY_KEY[c.status].label, inline: true },
         { name: 'Avocat', value: c.lawyer_name || 'Non attribué', inline: true }] }] });
     }
