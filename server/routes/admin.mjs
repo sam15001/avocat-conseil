@@ -35,7 +35,7 @@ route('GET', '/api/admin/cases', async ({ query }) => {
   }).sort((a, b) => String(b.updated_at).localeCompare(String(a.updated_at))).slice(0, 300).map(c => {
     const u = U.get(c.client_id);
     return { number: c.number, domain: c.domain, title: c.title, status: c.status, archived: !!c.archived, lawyer_id: c.lawyer_id, lawyer_accepted: c.lawyer_accepted,
-      created_at: c.created_at, updated_at: c.updated_at, lawyer_name: L.get(c.lawyer_id)?.display_name ?? null, client_name: displayName(u),
+      created_at: c.created_at, updated_at: c.updated_at, lawyer_name: L.get(c.lawyer_id)?.display_name ?? null, client_name: c.client_display || displayName(u),
       client_discord_id: u?.discord_id ?? null, client_referent_id: u?.referent_lawyer_id ?? null };
   });
   return json({ cases: out });
@@ -49,7 +49,7 @@ route('PATCH', '/api/admin/cases/:number', async ({ req, params }) => {
   if (!DOMAIN_BY_SLUG[domain]) fail(400, 'Domaine inconnu.');
   const c = await caseByNumber(params.number);
   if (!c) fail(404, 'Dossier introuvable.');
-  await update('cases', c.id, { title: str(b.title, 'Objet', { max: 140 }), domain, description: str(b.description, 'Description', { max: 6000 }), ...(b.client_kind ? clientKind(b) : {}), updated_at: now() });
+  await update('cases', c.id, { title: str(b.title, 'Objet', { max: 140 }), domain, description: str(b.description, 'Description', { max: 6000 }), ...(b.client_kind ? clientKind(b) : {}), ...(b.client_display !== undefined ? { client_display: str(b.client_display, 'Nom du client', { optional: true, max: 80 }) || null } : {}), updated_at: now() });
   return json({ ok: true });
 }, { auth: 2 });
 

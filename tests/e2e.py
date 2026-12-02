@@ -1141,6 +1141,13 @@ with sync_playwright() as p:
     r.goto(BASE + '/administration.html#clients'); r.reload(); r.wait_for_selector('#members-sync'); r.fill('#client-q', 'tommy'); r.wait_for_timeout(700)
     check('Administration › Clients : bouton « Synchroniser » et « Jamais (membre Discord) »', 'Jamais (membre Discord)' in r.inner_text('#client-results'))
     r.screenshot(path=f'{SHOTS}/40-membres-discord.png')
+    k0_ = api(d, f"/cases/{ka['case_number']}")[1]['case']; KB_ = {'title': k0_['title'], 'domain': k0_['domain'], 'description': k0_['description']}
+    st, _ = api(d, f"/admin/cases/{ka['case_number']}", 'PATCH', {**KB_, 'client_display': 'Tony Castellano'})
+    kk_ = api(d, f"/cases/{ka['case_number']}")[1]['case']
+    check('Dossier : nom du client remplacé par un autre personnage (Tony Castellano)', st == 200 and kk_['client_name'] == 'Tony Castellano' and kk_['client_account_name'] != 'Tony Castellano', kk_)
+    check('… visible aussi dans la liste des dossiers', any(x['client_name'] == 'Tony Castellano' for x in api(d, '/admin/cases')[1]['cases']))
+    api(d, f"/admin/cases/{ka['case_number']}", 'PATCH', {**KB_, 'client_display': ''})
+    check('… et vide = retour au nom du compte', api(d, f"/cases/{ka['case_number']}")[1]['case']['client_name'] != 'Tony Castellano')
     print('\n[10l] Modifier un contrat')
     st, kt = api(c, '/contracts', 'POST', {**base, 'employee': {**base['employee'], 'first_name': 'Tony', 'last_name': 'Castellano', 'discord_id': CIT}})
     check('Même joueur, deux personnages : salarié avec le même compte Discord que l’employeur accepté', st == 201, (st, kt))

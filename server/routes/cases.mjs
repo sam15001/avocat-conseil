@@ -78,7 +78,7 @@ route('GET', '/api/cases/:number', async ({ params, user }) => {
     number: c.number, domain: c.domain, service: c.service, title: c.title, description: c.description, status: c.status,
     lawyer_id: c.lawyer_id, lawyer_name: c.lawyer_name, lawyer_accepted: c.lawyer_accepted,
     created_at: c.created_at, updated_at: c.updated_at, closed_at: c.closed_at,
-    client_name: c.client_name, client_kind: c.client_kind || 'particulier', company: c.company || null, is_owner: c.client_id === user.id, can_manage: staff
+    client_name: c.client_name, client_display: c.client_display, client_account_name: c.client_account_name, client_kind: c.client_kind || 'particulier', company: c.company || null, is_owner: c.client_id === user.id, can_manage: staff
   };
   if (staff) Object.assign(out, { archived: c.archived, client_id: c.client_id, client_discord_id: c.client_discord_id, notes,
     client_referent_id: c.client_referent_id, client_referent_name: c.client_referent_name });

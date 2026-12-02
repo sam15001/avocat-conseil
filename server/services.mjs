@@ -18,7 +18,8 @@ export async function caseView(c) {
     ...c,
     lawyer_name: lawyer?.display_name ?? null,
     client_discord_id: client?.discord_id ?? null,
-    client_name: displayName(client),
+    // Nom affiché du client : personnage choisi pour ce dossier (un joueur peut en incarner plusieurs), sinon son compte
+    client_name: c.client_display || displayName(client), client_account_name: displayName(client), client_display: c.client_display || null,
     client_referent_id: client?.referent_lawyer_id ?? null,
     client_referent_name: ref?.display_name ?? null
   };

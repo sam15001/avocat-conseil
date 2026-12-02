@@ -113,7 +113,7 @@ route('GET', '/api/lawyer/cases', async ({ user, query }) => {
     .filter(c => c.lawyer_id === user.id && isClosed(c.status) === history)
     .sort((a, b) => (b.lawyer_accepted === null) - (a.lawyer_accepted === null) || String(b.updated_at).localeCompare(String(a.updated_at)))
     .map(c => { const u = users.get(c.client_id); return { number: c.number, domain: c.domain, title: c.title, status: c.status, lawyer_accepted: c.lawyer_accepted,
-      created_at: c.created_at, updated_at: c.updated_at, client_name: u ? (u.rp_name || u.global_name || u.username) : '—' }; });
+      created_at: c.created_at, updated_at: c.updated_at, client_name: c.client_display || (u ? (u.rp_name || u.global_name || u.username) : '—') }; });
   return json({ cases });
 }, { auth: 1 });
 
