@@ -86,7 +86,7 @@ const footer = () => `
       </div>
       <div><h4>Le cabinet</h4><ul>
         <li><a href="/cabinet.html">Présentation</a></li><li><a href="/equipe.html">Notre équipe</a></li>
-        <li><a href="/honoraires.html">Honoraires</a></li><li><a href="/rendez-vous.html">Prendre rendez-vous</a></li><li><a href="/recrutement.html">Recrutement</a></li><li><a href="/faq.html">Questions fréquentes</a></li><li><a href="https://legifrat.fr/" target="_blank" rel="noopener">Législation de FratWorld (LégiFrat)</a></li></ul></div>
+        <li><a href="/honoraires.html">Honoraires</a></li><li><a href="/rendez-vous.html">Prendre rendez-vous</a></li><li><a href="/recrutement.html">Recrutement</a></li><li><a href="/archives.html">Archives des dossiers</a></li><li><a href="/verifier.html">Vérifier un acte</a></li><li><a href="/faq.html">Questions fréquentes</a></li><li><a href="https://legifrat.fr/" target="_blank" rel="noopener">Législation de FratWorld (LégiFrat)</a></li></ul></div>
       <div><h4>Expertises</h4><ul>
         ${DOMAINS.map(d => `<li><a href="/expertises/${d.slug}.html">${esc(d.name)}</a></li>`).join('')}</ul></div>
       <div><h4>Nous trouver</h4><ul>

@@ -1212,3 +1212,23 @@ table.compta td:not(:first-child), table.compta th:not(:first-child) { text-alig
 
 .cp-kpi.accent { border-color: var(--bronze); }
 .cp-kpi.accent b { color: var(--bronze-hi); }
+
+/* Archives des dossiers */
+.arch-list { display: grid; gap: 20px; max-width: 860px; }
+.arch-card { border: 1px solid var(--line); background: var(--panel, transparent); padding: 22px 24px 0; overflow: hidden; }
+.arch-top { display: flex; flex-wrap: wrap; gap: 8px 10px; align-items: center; }
+.arch-date { font-weight: 600; font-variant-numeric: tabular-nums; }
+.arch-court { background: rgba(197,161,107,.16); color: var(--bronze-hi); }
+.arch-meta { margin: 8px 0 0; color: var(--paper-dim); font-size: .95rem; }
+.arch-name { font-size: 1.8rem; margin: 14px 0 0; }
+.arch-name span { font-size: 1rem; color: var(--paper-dim); font-weight: 400; margin-left: 8px; }
+.arch-tags { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px; }
+.arch-tags span { border: 1px solid var(--line); padding: 5px 12px; font-size: .88rem; }
+.arch-sum { margin: 14px 0 0; white-space: pre-line; font-size: .95rem; }
+.arch-foot { display: flex; justify-content: space-between; gap: 16px; margin: 18px -24px 0; padding: 16px 24px; background: rgba(197,161,107,.08); border-top: 1px dashed var(--line); }
+.arch-foot small { display: block; color: var(--paper-dim); font-size: .82rem; }
+.arch-foot b { font-size: 1.5rem; }
+.arch-foot div:last-child { text-align: right; }
+.arch-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 0 -24px; padding: 12px 24px; border-top: 1px solid var(--line); font-size: .85rem; }
+.arch-actions .muted { margin-right: auto; }
+.vf-ok { border-left: 3px solid #8FA67A; } .vf-warn { border-left: 3px solid #D9A55B; } .vf-bad { border-left: 3px solid #C8705F; }

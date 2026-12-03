@@ -16,6 +16,7 @@ const USERS = {
 };
 let nextUser = 'citoyen';
 const messages = [];
+const pins = [];
 const guildChannels = [];
 const permLog = [];
 
@@ -30,6 +31,7 @@ http.createServer(async (req, res) => {
 
   if (p === '/mock/next-user' && req.method === 'POST') { nextUser = JSON.parse(body).user; return send(res, 200, { ok: true }); }
   if (p === '/mock/guild-channels') return send(res, 200, { channels: guildChannels, perms: permLog });
+  if (p === '/mock/pins') return send(res, 200, pins);
   if (p === '/mock/messages') { if (req.method === 'DELETE') messages.length = 0; return send(res, 200, messages); }
   if (p === '/oauth2/authorize') {
     const state = url.searchParams.get('state');
@@ -85,6 +87,8 @@ http.createServer(async (req, res) => {
     } else messages.push({ channel: m[1], ...JSON.parse(body) });
     return send(res, 200, { id: String(messages.length) });
   }
+  const pin = p.match(/^\/channels\/([\w-]+)\/pins\/(\d+)$/);
+  if (pin && req.method === 'PUT') { pins.push({ channel: pin[1], id: pin[2] }); res.writeHead(204); return res.end(); }
   const del = p.match(/^\/channels\/([\w-]+)\/messages\/(\d+)$/);
   if (del && req.method === 'PATCH') {
     const i = Number(del[2]) - 1;

@@ -409,7 +409,7 @@ route('POST', '/api/admin/discord/test', async ({ user }) => {
   if (!process.env.DISCORD_BOT_TOKEN) fail(400, 'DISCORD_BOT_TOKEN manquant dans les variables d’environnement (Vercel).');
   const settings = await getSettings({ fresh: true });
   const results = [];
-  for (const key of ['requests', 'appointments', 'active', 'closed', 'admin', 'reviews', 'convocations']) {
+  for (const key of ['requests', 'appointments', 'active', 'closed', 'admin', 'reviews', 'convocations', 'archives']) {
     if (!settings[`channel_${key}`]) { results.push({ key, label: SETTING_KEYS[`channel_${key}`].label, ok: false, error: 'Identifiant non renseigné' }); continue; }
     const r = await notify(key, { title: 'Test de connexion', description: `Message de test envoyé depuis l'administration par ${user.rp_name || user.global_name || user.username}. Ce salon est bien relié au site.` });
     results.push({ key, label: SETTING_KEYS[`channel_${key}`].label, ok: !!r?.ok, error: r?.ok ? null : (r?.status === 403 ? 'Le bot n’a pas accès à ce salon' : r?.status === 404 ? 'Salon introuvable' : r?.status === 401 ? 'Token du bot invalide' : 'Envoi impossible') });

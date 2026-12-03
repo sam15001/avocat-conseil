@@ -44,7 +44,8 @@ function contractsCard(c, contracts, staff) {
       : `<p class="muted">Aucun contrat. Le client peut indiquer <b>${esc(c.number)}</b> à la ligne « Dossier du cabinet » de /contrat sur Discord${c.client_kind === 'entreprise' ? ', ou utiliser le nom d’entreprise du dossier' : ''}.</p>`}</div>`;
 }
 
-function render({ case: c, events, documents, appointments, contracts = [], fees }) {
+function render({ case: c, events, documents, appointments, contracts = [], fees, archive, archive_options }) {
+  window.__archOpts = archive_options;
   document.title = `${c.number} — Dominion Law Firm - Avocat & Conseil`;
   const closed = ['cloture', 'refuse'].includes(c.status);
   const staff = c.can_manage;
@@ -95,6 +96,7 @@ function render({ case: c, events, documents, appointments, contracts = [], fees
           ${appointments.length ? appointments.map(a => `<div class="appt" style="grid-template-columns:1fr auto"><div class="w"><b>${esc(fmtDay(a.date))} · ${esc(a.time)}</b><small>${esc(a.lawyer_name)} — ${esc(a.reason)}</small></div><span class="pill s-${a.status}">${{ confirme: 'Confirmé', annule: 'Annulé', termine: 'Terminé' }[a.status]}</span></div>`).join('') : '<p class="muted">Aucun rendez-vous lié à ce dossier.</p>'}
         </div>
         ${staff && fees ? feesCard(fees) : ''}
+        ${staff && archive_options ? archiveCard(c, archive) : ''}
         ${staff ? staffPanel(c) : ''}
       </div>
     </div>
@@ -115,6 +117,49 @@ function feesCard(fees) {
       <button class="btn btn-sm" type="submit">Encaisser</button>
       <p class="hint" style="margin:0">Compté dans la semaine comptable en cours (clôture le dimanche à 12 h) et dans la commission de l’avocat du dossier.</p>
     </form></div>`;
+}
+
+// Archives : compte-rendu du dossier publié dans le salon privé des archives (et sur la page Archives)
+function archiveCard(c, a) {
+  if (a) return `<div class="card" id="arch"><div class="card-head" style="margin-bottom:10px"><h3>Archives</h3><span class="pill s-cloture">Archivé</span></div>
+    <p style="margin:0 0 6px"><b>${esc(a.outcome)}</b> · ${esc(a.jurisdiction)} · ${fmtDate(a.decided_on + 'T12:00:00')}</p>
+    <p class="muted" style="margin:0 0 12px;font-size:.88rem">Code de vérification <b>${esc(a.code)}</b>${a.anonymized ? ' · anonymisé' : ''} · ${a.public ? 'visible sur la page publique' : 'réservé à l’équipe'}</p>
+    <div style="display:flex;gap:8px;flex-wrap:wrap"><a class="btn btn-ghost btn-sm" href="/archives.html?q=${encodeURIComponent(a.case_number)}">Voir aux archives</a>${a.has_pdf ? `<a class="btn btn-ghost btn-sm" href="/api/archives/${encodeURIComponent(a.code)}/pdf" target="_blank" rel="noopener">Compte-rendu PDF</a>` : ''}</div></div>`;
+  return `<div class="card" id="arch"><h3>Archives</h3>
+    <p class="muted" style="margin:0 0 12px;font-size:.9rem">${CLOSED.includes(c.status) ? 'Dossier clôturé : publiez son compte-rendu aux archives du cabinet.' : 'À la clôture, publiez le compte-rendu du dossier aux archives du cabinet.'}</p>
+    <button class="btn btn-sm" id="arch-new">Publier aux archives</button></div>`;
+}
+
+async function archiveModal(c, opts, done) {
+  const r = await modal({ title: `Compte-rendu — ${c.number}`, wide: true, confirm: 'Publier aux archives',
+    body: `<div class="form" style="gap:14px">
+      <div class="cf-grid">
+        <div class="field"><label for="ar-cl">Client (nom affiché)</label><input class="input" id="ar-cl" name="client_name" maxlength="80" value="${esc(c.client_name || '')}"></div>
+        <div class="field"><label for="ar-d">Date de la décision</label><input class="input" type="date" id="ar-d" name="decided_on" value="${ymd(new Date())}"></div>
+        <div class="field"><label for="ar-j">Juridiction</label><select class="input" id="ar-j" name="jurisdiction">${opts.jurisdictions.map(x => `<option>${esc(x)}</option>`).join('')}</select></div>
+        <div class="field" id="ar-jo-f" hidden><label for="ar-jo">Laquelle ?</label><input class="input" id="ar-jo" name="jurisdiction_other" maxlength="80"></div>
+        <div class="field"><label for="ar-au">Type d’audience (facultatif)</label><input class="input" id="ar-au" name="audience" maxlength="80" placeholder="Ex. : condamnation extraordinaire"></div>
+        <div class="field"><label for="ar-ju">Juge (facultatif)</label><input class="input" id="ar-ju" name="judge" maxlength="80" placeholder="Ex. : Juge Kyle Turner"></div>
+        <div class="field"><label for="ar-o">Issue</label><select class="input" id="ar-o" name="outcome">${opts.outcomes.map(x => `<option>${esc(x)}</option>`).join('')}</select></div>
+        <div class="field"><label for="ar-f">Amende ($, facultatif)</label><input class="input" id="ar-f" name="fine" data-money inputmode="numeric" placeholder="Ex. : 450.000"></div>
+        <div class="field"><label for="ar-p">Prison (facultatif)</label><input class="input" id="ar-p" name="prison" maxlength="60" placeholder="Aucune"></div>
+      </div>
+      <div class="field"><label for="ar-ch">Chefs d’accusation ou objet (un par ligne)</label><textarea class="input" id="ar-ch" name="charges" style="min-height:70px" placeholder="Refus d’obtempérer&#10;Braquage de la banque Fleeca"></textarea></div>
+      <div class="field"><label for="ar-s">Compte-rendu</label><textarea class="input" id="ar-s" name="summary" required minlength="10" maxlength="3000" style="min-height:120px" placeholder="Déroulé, arguments retenus, décision…"></textarea></div>
+      <label class="check"><input type="checkbox" name="anonymized"> Anonymiser : seulement les initiales du client, sans document PDF</label>
+      <label class="check"><input type="checkbox" name="public"> Afficher sur la page publique des archives</label>
+      <label class="check" id="ar-cs-f" hidden><input type="checkbox" name="consent"> Le client a accepté que son nom soit publié</label>
+      <p class="hint" style="margin:0">Secret professionnel : par défaut le compte-rendu reste réservé à l’équipe (salon privé et page Archives). En public, il doit être anonymisé ou avoir l’accord du client.</p>
+    </div>`,
+    onOpen: dlg => {
+      bindMoney(dlg);
+      const j = $('#ar-j', dlg); j.onchange = () => { $('#ar-jo-f', dlg).hidden = j.value !== 'Autre juridiction'; };
+      const f = $('form', dlg), upd = () => { $('#ar-cs-f', dlg).hidden = !(f.public.checked && !f.anonymized.checked); };
+      f.public.onchange = upd; f.anonymized.onchange = upd;
+    },
+    onSubmit: d => api(`/cases/${c.number}/archive`, { method: 'POST', body: { ...d, anonymized: !!d.anonymized, public: !!d.public, consent: !!d.consent } })
+  });
+  if (r) { toast(r.discord === 'posted' ? 'Compte-rendu publié aux archives et dans le salon Discord.' : 'Compte-rendu archivé (salon des archives non configuré dans Paramètres).'); done(); }
 }
 
 function staffPanel(c) {
@@ -157,6 +202,7 @@ async function convokeModal(c, done) {
 
 function bind(c) {
   const reload = () => load();
+  $('#arch-new')?.addEventListener('click', () => archiveModal(c, window.__archOpts, reload));
   const ff = $('#fee-form');
   if (ff) {
     bindMoney(ff);

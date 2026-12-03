@@ -446,7 +446,7 @@ with sync_playwright() as p:
     st, cm = api(d, '/admin/discord/commands', 'POST')
     check('Bouton « Installer les commandes Discord » (11 commandes)', st == 200 and len(cm['commands']) == 11 and '/contrat' in cm['commands'] and '/convocation' in cm['commands'], cm)
     st, tc = api(d, '/admin/discord/test', 'POST')
-    check('Bouton « Tester les salons » : 5 salons joignables (+ #avis et #convocation signalés si vides)', st == 200 and all(x['ok'] for x in tc['results'][:5]) and [x['key'] for x in tc['results'][5:]] == ['reviews', 'convocations'] and all(x['error'] == 'Identifiant non renseigné' for x in tc['results'][5:]), tc)
+    check('Bouton « Tester les salons » : 5 salons joignables (+ #avis et #convocation signalés si vides)', st == 200 and all(x['ok'] for x in tc['results'][:5]) and [x['key'] for x in tc['results'][5:]] == ['reviews', 'convocations', 'archives'] and all(x['error'] == 'Identifiant non renseigné' for x in tc['results'][5:]), tc)
     check('Outils Discord réservés à la direction', api(r, '/admin/discord/commands', 'POST')[0] == 403)
     st, _ = api(d, '/admin/discord/welcome', 'POST')
     check('Message d’accueil refusé tant que le salon n’est pas renseigné', st == 400)
@@ -1272,6 +1272,30 @@ with sync_playwright() as p:
     check('Formulaire : mission générale → champ Exclusions affiché', d.is_visible('#cv-ex'))
     d.locator('#cv-ex').scroll_into_view_if_needed(); d.locator('dialog.modal').screenshot(path=f'{SHOTS}/49-convention-generale.png')
     d.click('dialog.modal [data-cancel]')
+
+    print('\n[10p] Archives des dossiers + vérification d’un acte')
+    api(d, '/admin/settings', 'PUT', {'settings': {'channel_archives': '300000000000000020'}})
+    arch_b = {'jurisdiction': 'Cour de District', 'audience': 'Condamnation extraordinaire', 'judge': 'Juge Kyle Turner', 'outcome': 'Peine réduite', 'charges': 'Refus d’obtempérer\nBraquage de la banque Fleeca',
+              'fine': '450.000', 'prison': 'Aucune', 'summary': 'Amende réduite de moitié après plaidoirie sur les circonstances.', 'client_name': 'Tony Moretti'}
+    check('Archive publique sans anonymat ni accord du client : refusée (secret professionnel)', api(d, f'/cases/{num}/archive', 'POST', {**arch_b, 'public': True})[0] == 400)
+    st, ar = api(d, f'/cases/{num}/archive', 'POST', {**arch_b, 'public': True, 'anonymized': True})
+    am_ = [x for x in messages('300000000000000020') if not x.get('deleted')]
+    check('Compte-rendu publié dans le salon des archives (anonymisé : initiales, sans PDF)', st == 201 and ar['discord'] == 'posted' and any(e['title'] == '📄 Compte-rendu de dossier' and 'T. M.' in e['description'] for x in am_ for e in x.get('embeds', [])) and not any(x.get('file') for x in am_), (st, ar))
+    pins_ = json.loads(urllib.request.urlopen('http://localhost:9999/mock/pins').read())
+    check('En-tête « Archives des dossiers » publié et épinglé, avec le nombre de dossiers', any(e['title'] == '🗂️ Archives des dossiers' and '**1** dossier archivé' in e['description'] for x in am_ for e in x.get('embeds', [])) and any(p_['channel'] == '300000000000000020' for p_ in pins_))
+    check('Un dossier ne s’archive qu’une fois', api(d, f'/cases/{num}/archive', 'POST', {**arch_b})[0] == 409)
+    pub_ = json.loads(urllib.request.urlopen(BASE + '/api/archives').read())
+    check('Page publique : seulement les archives publiques, initiales, sans nom ni PDF', pub_['staff'] is False and pub_['archives'] and pub_['archives'][0]['client'] == 'T. M.' and 'client_name' not in pub_['archives'][0] and not pub_['archives'][0]['has_pdf'])
+    vf_ = json.loads(urllib.request.urlopen(BASE + f"/api/verify?code={ar['archive']['code']}").read())
+    check('Vérifier un acte : code d’un compte-rendu → authentique', vf_['valid'] and vf_['kind'] == 'archive' and vf_['client'] == 'T. M.', vf_)
+    check('Vérifier un acte : code inconnu → introuvable', json.loads(urllib.request.urlopen(BASE + '/api/verify?code=DLF-000000').read())['kind'] is None)
+    ref_ = next((x['ref'] for x in api(d, '/admin/contracts')[1]['contracts'] if x['status'] == 'valide'), None)
+    check('Vérifier un acte : référence d’un contrat validé', not ref_ or json.loads(urllib.request.urlopen(BASE + f'/api/verify?code={ref_}').read())['valid'])
+    d.goto(BASE + f'/dossier.html?n={num}'); d.wait_for_selector('#arch'); check('Dossier : carte « Archives » avec le code de vérification', ar['archive']['code'] in d.inner_text('#arch'))
+    d.goto(BASE + '/archives.html'); d.wait_for_selector('.arch-card'); d.wait_for_timeout(200)
+    check('Page Archives (équipe) : carte du dossier, filtre', 'Braquage de la banque Fleeca' in d.inner_text('#arch-list'))
+    d.screenshot(path=f'{SHOTS}/52-archives.png', full_page=True)
+    d.goto(BASE + f"/verifier.html?code={ar['archive']['code']}"); d.wait_for_selector('.vf-ok'); d.screenshot(path=f'{SHOTS}/53-verifier.png', full_page=True)
 
     print('\n[10o] Agenda : par avocat, commun, événements, rappels Discord')
     from zoneinfo import ZoneInfo

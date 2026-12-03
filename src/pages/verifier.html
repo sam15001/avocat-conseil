@@ -1,0 +1,14 @@
+<!-- {"title": "Vérifier un acte — Dominion Law Firm - Avocat & Conseil", "desc": "Vérifiez l’authenticité d’un compte-rendu ou d’un contrat établi par le cabinet.", "nav": "", "script": "verifier.mjs"} -->
+<section class="page-head">
+  <div class="wrap">
+    <nav class="breadcrumb" aria-label="Fil d'Ariane"><a href="/">Accueil</a><span>/</span><a href="/archives.html">Archives</a><span>/</span><span>Vérifier un acte</span></nav>
+    <h1>Vérifier un acte</h1>
+    <p class="lead">Saisissez le code de vérification d’un compte-rendu (DLF-XXXXXX) ou la référence d’un contrat (AC-CT-… ou AC-DOC-…) pour vérifier qu’il a bien été établi par le cabinet.</p>
+    <form class="hero-search page-search" id="vf-form">
+      <label class="sr-only" for="vc">Code</label>
+      <input id="vc" name="code" required placeholder="Ex. : DLF-3F9A2C ou AC-CT-2026-0004" autocomplete="off" style="text-transform:uppercase">
+      <button class="btn" type="submit">{{icon:search}}Vérifier</button>
+    </form>
+  </div>
+</section>
+<section class="section-tight"><div class="wrap"><div id="vf-out" aria-live="polite" style="max-width:720px"></div></div></section>
