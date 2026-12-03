@@ -104,6 +104,51 @@ function initLogin() {
 
 loadTeams();
 loadNews();
+if (page === 'index') initHome();
+
+// ── Accueil : en-tête transparent sur la façade, portraits des associés, chiffres réels, 3 dernières actualités
+function initHome() {
+  const head = $('.site-header');
+  const onScroll = () => head?.classList.toggle('scrolled', scrollY > 40);
+  onScroll(); addEventListener('scroll', onScroll, { passive: true });
+  const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  // Portraits : la photo de la fiche avocat de chaque associé, sinon ses initiales
+  api('/public/lawyers').then(({ lawyers }) => {
+    for (const card of $$('[data-partner]')) {
+      const l = lawyers.find(x => x.display_name.toLowerCase().includes(card.dataset.partner.toLowerCase()));
+      if (!l) continue;
+      if (l.photo) $('.hv-portrait', card).innerHTML = `<img src="${esc(l.photo)}" alt="Portrait de ${esc(l.display_name)}" loading="lazy">`;
+      if (l.accepts_appointments && l.has_availability) $('.hv-link', card).insertAdjacentHTML('beforebegin', `<a class="hv-link" href="/rendez-vous.html?avocat=${l.id}">Prendre rendez-vous <b aria-hidden="true">→</b></a>`);
+    }
+  }).catch(() => {});
+  // Chiffres clés : seulement les vrais, et seulement au-delà d'un seuil
+  api('/public/stats').then(({ stats, min }) => {
+    const shown = Object.entries(stats).filter(([k, v]) => v >= (min[k] ?? 1));
+    if (shown.length < 2) return; // une statistique seule fait vide : la section attend d'en avoir au moins deux
+    const sec = $('#hv-figures'); sec.hidden = false;
+    for (const [k, v] of shown) { const el = $(`[data-fig="${k}"]`, sec); if (el) { el.hidden = false; $('[data-count]', el).dataset.target = v; $('[data-count]', el).textContent = reduce ? v : 0; } }
+    if (reduce) return;
+    const io = new IntersectionObserver(es => es.forEach(e => {
+      if (!e.isIntersecting) return; io.disconnect();
+      const t0 = performance.now();
+      const step = t => { const p = Math.min(1, (t - t0) / 1200), k = 1 - Math.pow(1 - p, 3);
+        $$('[data-count]', sec).forEach(b => { b.textContent = Math.round((+b.dataset.target || 0) * k).toLocaleString('fr-FR'); });
+        if (p < 1) requestAnimationFrame(step); };
+      requestAnimationFrame(step);
+    }), { threshold: .4 });
+    io.observe(sec);
+  }).catch(() => {});
+  // Actualités : les 3 derniers articles publiés ; aucune actualité = section masquée
+  api('/public/news?limit=3').then(({ news }) => {
+    if (!news.length) return;
+    $('#hv-news').hidden = false;
+    const card = (n, big) => `<a class="hv-article${big ? ' big' : ''}" href="/actualites.html?a=${encodeURIComponent(n.slug)}">
+      <figure class="hv-cover">${n.image ? `<img src="${esc(n.image)}" alt="" loading="lazy">` : `<img src="${esc($('.hv-hero-bg img')?.getAttribute('src') || '')}" alt="" loading="lazy" class="hv-cover-fallback">`}</figure>
+      <div><p class="hv-meta">${esc(n.category || 'Vie du cabinet')} · <time datetime="${esc(n.created_at)}">${fmtDate(n.created_at)}</time></p>
+      <h3>${esc(n.title)}</h3>${big && n.excerpt ? `<p class="hv-excerpt">${esc(n.excerpt)}</p>` : ''}<span class="hv-read">Lire la suite</span></div></a>`;
+    $('[data-home-news]').innerHTML = `${card(news[0], true)}${news.length > 1 ? `<div class="hv-news-side">${news.slice(1).map(n => card(n, false)).join('')}</div>` : ''}`;
+  }).catch(() => {});
+}
 // Recherche d'accueil : suggestions « Accès direct » (établir un contrat, prendre rendez-vous…)
 import('./quick.mjs').then(m => m.attachQuick($('#hero-q'), $('.hero-search'))).catch(() => {});
 bindForm('#contact-form', '/public/contact', 'Message envoyé. Le cabinet vous répondra rapidement.');

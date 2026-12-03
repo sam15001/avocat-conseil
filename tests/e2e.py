@@ -117,10 +117,14 @@ with sync_playwright() as p:
     print('\n[3] Pages publiques')
     pub = browser.new_context(viewport={'width': 1440, 'height': 900}).new_page()
     pub.on('pageerror', lambda e: errors.append(f'public: {e}'))
-    pub.goto(BASE + '/'); pub.wait_for_selector('.lawyer-card'); pub.wait_for_timeout(3200)
-    check('Accueil : accroche présente', 'Votre défense,' in pub.content())
-    check('Accueil : avocats chargés depuis la base', 'Maître Harvey Collins' in pub.content())
-    check('Accueil : actualités chargées', pub.locator('.news-item').count() == 3)
+    pub.goto(BASE + '/'); pub.wait_for_selector('.hv-partner'); pub.wait_for_selector('.hv-article'); pub.wait_for_timeout(1500)
+    check('Accueil V2 : une seule balise H1, accroche présente', pub.locator('h1').count() == 1 and 'Votre défense,' in pub.inner_text('h1'))
+    check('Accueil V2 : quatre expertises reliées aux pages existantes', [pub.locator('.hv-exp').nth(i).get_attribute('href') for i in range(4)] == ['/expertises/penal.html', '/expertises/civil.html', '/expertises/affaires.html', '/expertises/conseil.html'])
+    check('Accueil V2 : les deux associés fondateurs', 'Michael Castellano' in pub.inner_text('.hv-partners') and 'Ritchi Palestri' in pub.inner_text('.hv-partners'))
+    check('Accueil V2 : 3 dernières actualités chargées depuis la base', pub.locator('.hv-article').count() == 3 and not pub.locator('#hv-news').get_attribute('hidden') is not None)
+    st_ = json.loads(urllib.request.urlopen(BASE + '/api/public/stats').read())
+    ok_ = [k for k, v in st_['stats'].items() if v >= st_['min'][k]]
+    check('Accueil V2 : chiffres réels, masqués sous le seuil, au moins deux sinon section masquée', all(pub.locator(f'[data-fig="{k}"]').is_visible() == (k in ok_ and len(ok_) >= 2) for k in st_['stats']), st_)
     pub.screenshot(path=f'{SHOTS}/01-accueil.png')
     pub.screenshot(path=f'{SHOTS}/01b-accueil-complet.png', full_page=True)
     for path in ['cabinet', 'expertises', 'equipe', 'honoraires', 'actualites', 'contact', 'faq', 'recrutement', 'connexion', 'rendez-vous', 'expertises/penal', 'expertises/affaires']:
@@ -470,8 +474,14 @@ with sync_playwright() as p:
     check('Page Droit pénal : aucune législation affichée', pub.locator('.law-card').count() == 0 and 'CPP' not in pub.inner_text('main'))
     pub.goto(BASE + '/recherche.html?q=caution'); pub.wait_for_selector('.search-hit')
     check('Recherche : « caution » trouve la prestation', 'Demande de libération sous caution' in pub.inner_text('#results') and 'Articles de loi' not in pub.inner_text('#filters'))
-    pub.goto(BASE + '/'); pub.wait_for_selector('.quick-link')
-    check('Accueil : bandeau, recherche et accès rapide', pub.locator('.notice-band').count() == 1 and pub.locator('.hero-search').count() == 1 and pub.locator('.quick-link').count() == 8)
+    pub.goto(BASE + '/'); pub.wait_for_selector('#hero-q')
+    check('Accueil V2 : recherche rapide gardée, bandeau masqué, thème sombre imposé', pub.locator('.hero-search').count() == 1 and not pub.locator('.notice-band').is_visible() and pub.evaluate('document.documentElement.dataset.theme') == 'dark')
+    check('Menu : Honoraires ajouté, liens conservés', pub.locator('#main-nav a[href="/honoraires.html"]').count() >= 1 and pub.locator('#main-nav a[href="/cabinet.html"]').count() >= 1 and pub.locator('#main-nav a[href="/actualites.html"]').count() >= 1)
+    check('Pied de page : mentions légales et conditions applicables', pub.locator('footer a[href="/mentions-legales.html"]').count() == 1 and pub.locator('footer a[href="/conditions.html"]').count() == 1)
+    for u_ in ['/mentions-legales.html', '/conditions.html']:
+        pub.goto(BASE + u_); check(f'Page {u_} en ligne', pub.locator('h1').count() == 1)
+    pub.goto(BASE + '/cabinet.html'); pub.wait_for_timeout(300)
+    check('Pages intérieures inchangées (bandeau d’information toujours présent)', pub.locator('.notice-band').is_visible() and pub.locator('body.home-v2').count() == 0)
     print('\n[10b] Photos du site et images des actualités')
     PNG = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII='
     st, sp = api(d, '/admin/site-photos')
@@ -1448,7 +1458,7 @@ with sync_playwright() as p:
 
     print('\n[11] Mobile')
     m_ctx, m = login(browser, 'citoyen', mobile=True)
-    for name, url, sel in [('12-mobile-accueil', '/', '.lawyer-card'), ('13-mobile-espace-client', '/espace-client.html#dossiers', '[data-panel=dossiers] table.data'),
+    for name, url, sel in [('12-mobile-accueil', '/', '.hv-partner'), ('13-mobile-espace-client', '/espace-client.html#dossiers', '[data-panel=dossiers] table.data'),
                            ('14-mobile-dossier', f'/dossier.html?n={num}', '.progress'), ('15-mobile-rendez-vous', '/rendez-vous.html', '.choice')]:
         m.goto(BASE + url); m.wait_for_selector(sel); m.wait_for_timeout(2600 if url == '/' else 300)
         overflow = m.evaluate('document.documentElement.scrollWidth > window.innerWidth + 1')

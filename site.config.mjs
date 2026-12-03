@@ -8,6 +8,8 @@ export default {
   hours: 'Sur rendez-vous, du lundi au samedi',
   discordInvite: 'https://discord.gg/votre-invitation',
   // Photos : remplacer par vos captures en jeu (JPG/WEBP dans src/assets/img/), ou par des URLs https.
+  // Accueil : une statistique ne s'affiche qu'à partir de ce nombre (jamais de chiffre inventé)
+  homeStatsMin: { closed: 10, clients: 10, lawyers: 3 },
   photos: {
     hero: '/assets/img/hero-nuit.svg',      // grande image d'accueil (façade du cabinet de nuit)
     facade: '/assets/img/facade.svg',

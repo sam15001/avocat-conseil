@@ -1,3 +1,4 @@
+import site from '../../site.config.mjs';
 import { route } from '../router.mjs';
 import { json, readJson, str, int, fail } from '../http.mjs';
 import { all, get, insert, allAvailability, getBlob, rtdb } from '../store.mjs';
@@ -54,6 +55,16 @@ route('GET', '/api/public/site-photo/:key', async ({ params }) => {
   const data = meta ? await getBlob(`site/${params.key}`) : null;
   if (!data) fail(404, 'Photo introuvable.');
   return imageResponse(data, meta.mime);
+});
+
+// Chiffres clés de l'accueil : données réelles uniquement ; en dessous du seuil, la statistique n'est pas affichée
+route('GET', '/api/public/stats', async () => {
+  const [cases, lawyers] = await Promise.all([all('cases'), all('lawyers')]);
+  const live = cases.filter(c => !c.archived);
+  return json({ min: { closed: 10, clients: 10, lawyers: 3, ...(site.homeStatsMin || {}) }, stats: {
+    closed: live.filter(c => c.status === 'cloture').length,
+    clients: new Set(live.map(c => c.client_id).filter(Boolean)).size,
+    lawyers: lawyers.filter(l => l.active).length } });
 });
 
 route('GET', '/api/public/news/:id/image', async ({ params }) => {

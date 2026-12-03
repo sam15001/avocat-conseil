@@ -235,7 +235,9 @@ function initHeader() {
   nav?.addEventListener('click', e => { if (e.target.closest('a') && !e.target.closest('.nav-drop > a')) setOpen(false); });
   document.addEventListener('keydown', e => { if (e.key === 'Escape' && nav?.classList.contains('open')) { setOpen(false); toggle.focus(); } });
   addEventListener('resize', () => { if (!mobile() && nav?.classList.contains('open')) setOpen(false); });
+  $$('[data-year]').forEach(el => { el.textContent = new Date().getFullYear(); });
   getMe().then(me => {
+    if (me?.role >= 1) $$('.staff-only').forEach(el => { el.hidden = false; });
     const box = $('#account');
     if (!box || !me) return;
     box.innerHTML = `<button class="account-btn" aria-haspopup="menu" aria-expanded="false">${avatar(me)}<span class="account-name">${esc(me.rp_name || me.name)}</span></button>

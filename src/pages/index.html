@@ -1,95 +1,98 @@
-<!-- {"title": "Dominion Law Firm - Avocat & Conseil — Cabinet d'avocats à Los Santos", "desc": "Défense pénale, contentieux civils, droit des affaires et conseil. Cabinet d'avocats à Rockford Hills, Los Santos.", "nav": "accueil", "script": "public.mjs"} -->
-<section class="hero">
-  <figure class="hero-bg" aria-hidden="true"><img src="{{photo:hero}}" alt="" fetchpriority="high"></figure>
-  <div class="wrap hero-inner">
-    <h1><span class="line"><span>Votre défense,</span></span><span class="line"><span>notre <em>engagement.</em></span></span></h1>
-    <span class="hero-rule" aria-hidden="true"></span>
-    <p class="lede">Un accompagnement juridique rigoureux au cœur de Los Santos.</p>
-    <form class="hero-search" action="/recherche.html" role="search">
-      <label class="sr-only" for="hero-q">Rechercher</label>
+<!-- {"title": "Dominion Law Firm — Cabinet d'avocats à Los Santos", "desc": "Dominion Law Firm, cabinet d'avocats à Los Santos : défense pénale, droit civil, droit des affaires et conseil aux entreprises. Prenez rendez-vous en ligne.", "nav": "accueil", "script": "public.mjs"} -->
+<section class="hv-hero" aria-labelledby="hv-title">
+  <figure class="hv-hero-bg" aria-hidden="true"><img src="{{photo:hero}}" alt="" fetchpriority="high"></figure>
+  <div class="hv-wrap hv-hero-inner">
+    <p class="hv-eyebrow hv-in"><span class="hv-rule" aria-hidden="true"></span>Cabinet d’avocats à Los Santos</p>
+    <h1 id="hv-title" class="hv-in hv-d1">Votre défense,<br><em>notre engagement.</em></h1>
+    <p class="hv-lede hv-in hv-d2">Un accompagnement juridique d’excellence, au service de vos droits et de vos intérêts.</p>
+    <div class="hv-actions hv-in hv-d2">
+      <a class="hv-btn hv-btn-gold" href="/rendez-vous.html">Prendre rendez-vous</a>
+      <a class="hv-btn hv-btn-line" href="/cabinet.html">Découvrir le cabinet</a>
+    </div>
+    <form class="hero-search hv-search hv-in hv-d3" action="/recherche.html" role="search">
+      <label class="sr-only" for="hero-q">Que voulez-vous faire ?</label>
       <input id="hero-q" name="q" type="search" placeholder="Que voulez-vous faire ? Ex. : établir un contrat" autocomplete="off">
-      <button class="btn" type="submit">{{icon:search}}Rechercher</button>
+      <button type="submit" aria-label="Rechercher">{{icon:search}}</button>
     </form>
-    <p class="hero-tip">Exemples : établir un contrat, prendre rendez-vous, licencier un salarié, garde à vue.</p>
-    <div class="hero-actions">
-      <a class="btn btn-lg" href="/rendez-vous.html">{{icon:calendar}}Prendre rendez-vous</a>
-      <a class="btn btn-ghost btn-lg" href="/expertises.html">Découvrir nos services{{icon:arrow}}</a>
+  </div>
+  <a class="hv-scroll" href="#expertises" aria-label="Défiler vers nos domaines d’expertise"><span>Défiler</span><i aria-hidden="true"></i></a>
+</section>
+
+<section class="hv-section" id="expertises" aria-labelledby="hv-exp">
+  <div class="hv-wrap">
+    <div class="hv-head hv-head-split reveal">
+      <div><p class="hv-eyebrow">Nos domaines d’expertise</p><h2 id="hv-exp">Quatre pôles,<br>une même exigence.</h2></div>
+      <p class="hv-aside">Chaque dossier est confié à un avocat référent, qui vous accompagne de la première consultation à la décision.</p>
     </div>
+    <div class="hv-expertises">
+      <a class="hv-exp reveal" href="/expertises/penal.html">
+        <svg viewBox="0 0 40 40" fill="none" stroke="currentColor" stroke-width="1.2" aria-hidden="true"><path d="M8 32h18M12 28h10M17 28V18"/><path d="M11 14l10-10 6 6-10 10z"/><path d="M23 16l11 11"/></svg>
+        <h3>Droit pénal</h3><p>Défendez vos droits et bénéficiez d’un accompagnement dans vos procédures pénales.</p><span class="hv-more">Découvrir <b aria-hidden="true">→</b></span>
+      </a>
+      <a class="hv-exp reveal" href="/expertises/civil.html">
+        <svg viewBox="0 0 40 40" fill="none" stroke="currentColor" stroke-width="1.2" aria-hidden="true"><path d="M20 6v28M12 34h16M8 11h24"/><path d="M8 11l-5 11h10zM32 11l-5 11h10z"/></svg>
+        <h3>Droit civil</h3><p>Protégez vos intérêts et résolvez vos litiges.</p><span class="hv-more">Découvrir <b aria-hidden="true">→</b></span>
+      </a>
+      <a class="hv-exp reveal" href="/expertises/affaires.html">
+        <svg viewBox="0 0 40 40" fill="none" stroke="currentColor" stroke-width="1.2" aria-hidden="true"><rect x="5" y="13" width="30" height="20" rx="1.5"/><path d="M15 13V9h10v4M5 21h30M18 21v3h4v-3"/></svg>
+        <h3>Droit des affaires</h3><p>Sécurisez votre activité professionnelle et vos relations commerciales.</p><span class="hv-more">Découvrir <b aria-hidden="true">→</b></span>
+      </a>
+      <a class="hv-exp reveal" href="/expertises/conseil.html">
+        <svg viewBox="0 0 40 40" fill="none" stroke="currentColor" stroke-width="1.2" aria-hidden="true"><path d="M3 18l7-6 6 3 4-2 6 1 11 5"/><path d="M10 12l-7 6 9 9c1 1 3 1 4 0l1-1 1 1c1 1 3 1 4 0l1-1c1 1 3 1 4 0l1-1c1 1 3 1 4 0l3-3"/><path d="M16 15l-4 4c-1 1 0 3 2 2l5-3"/></svg>
+        <h3>Conseil aux entreprises</h3><p>Accompagnez le développement et la protection de vos activités.</p><span class="hv-more">Découvrir <b aria-hidden="true">→</b></span>
+      </a>
+    </div>
+    <p class="hv-all reveal"><a href="/expertises.html">Toutes nos expertises <b aria-hidden="true">→</b></a></p>
   </div>
 </section>
 
-<section class="domain-strip" aria-label="Domaines d'intervention">
-  <div class="wrap"><div class="domain-cards">{{domains:cards}}</div></div>
-</section>
-
-<section class="section quick-section" aria-labelledby="quick-title">
-  <div class="wrap">
-    <div class="quick-head"><h2 id="quick-title">Accès rapide</h2><a href="/expertises.html">Tous nos domaines{{icon:arrow}}</a></div>
-    <div class="quick-grid">{{quick}}</div>
+<section class="hv-section hv-light" aria-labelledby="hv-lead">
+  <div class="hv-wrap">
+    <div class="hv-head hv-head-center reveal"><p class="hv-eyebrow">Les associés fondateurs</p><h2 id="hv-lead">Deux avocats, une signature.</h2></div>
+    <div class="hv-partners">
+      <article class="hv-partner reveal" data-partner="Castellano">
+        <figure class="hv-portrait"><span class="monogram">MC</span></figure>
+        <div><p class="hv-role">Associé fondateur</p><h3>Michael Castellano</h3>
+          <p>Avocat reconnu pour son expertise en droit pénal et en droit des affaires, il accompagne ses clients dans les dossiers les plus exigeants.</p>
+          <a class="hv-link" href="/cabinet.html">Le cabinet <b aria-hidden="true">→</b></a></div>
+      </article>
+      <article class="hv-partner reveal" data-partner="Palestri">
+        <figure class="hv-portrait"><span class="monogram">RP</span></figure>
+        <div><p class="hv-role">Associé fondateur</p><h3>Ritchi Palestri</h3>
+          <p>Spécialiste en droit civil et en droit commercial, il accompagne les particuliers et les professionnels dans la défense de leurs intérêts.</p>
+          <a class="hv-link" href="/cabinet.html">Le cabinet <b aria-hidden="true">→</b></a></div>
+      </article>
+    </div>
+    <p class="hv-all hv-all-center reveal"><a href="/equipe.html">Toute l’équipe du cabinet <b aria-hidden="true">→</b></a></p>
   </div>
 </section>
 
-<section class="section team-section">
-  <div class="wrap">
-    <div class="centered-head">
-      <span class="gold-rule" aria-hidden="true"></span>
-      <h2>Notre équipe</h2>
-      <p>Une équipe d'avocats expérimentés à votre service.</p>
-    </div>
-    <div class="team-grid team-portraits" data-team="home"><span class="loader">Chargement</span></div>
-    <div class="centered-head" style="margin:48px auto 0"><a class="btn btn-ghost" href="/equipe.html">Découvrir notre équipe{{icon:arrow}}</a></div>
+<section class="hv-figures" id="hv-figures" aria-label="Chiffres clés" hidden>
+  <div class="hv-wrap hv-figures-grid">
+    <div data-fig="closed" hidden><b data-count>0</b><span>Dossiers menés à terme</span></div>
+    <div data-fig="clients" hidden><b data-count>0</b><span>Clients accompagnés</span></div>
+    <div data-fig="lawyers" hidden><b data-count>0</b><span>Avocats en exercice</span></div>
   </div>
 </section>
 
-<section class="section">
-  <div class="wrap intro-grid">
-    <figure class="photo reveal"><img src="{{photo:bibliotheque}}" alt="La bibliothèque juridique du cabinet" loading="lazy"></figure>
-    <div class="intro-text reveal">
-      <h2>Un cabinet indépendant, au service de Los Santos</h2>
-      <p class="lede">Dominion Law Firm - Avocat &amp; Conseil réunit des avocats pénalistes, civilistes et conseils d'entreprise sous un même toit.</p>
-      <p>Chaque dossier est confié à un avocat référent, qui vous tient informé à chaque étape. Vous déposez votre demande en ligne, joignez vos preuves et suivez l'avancement depuis votre espace client.</p>
-      <p><a href="/cabinet.html">Découvrir le cabinet</a></p>
-      <div class="figures">
-        <div><b data-stat="lawyers">—</b><span>avocats en exercice</span></div>
-        <div><b>6</b><span>domaines d'expertise</span></div>
-        <div><b data-stat="closed">—</b><span>dossiers menés à terme</span></div>
-      </div>
+<section class="hv-section hv-paper" id="hv-news" aria-labelledby="hv-news-title" hidden>
+  <div class="hv-wrap">
+    <div class="hv-head hv-head-split reveal">
+      <div><p class="hv-eyebrow">Le journal du cabinet</p><h2 id="hv-news-title">Actualités</h2></div>
+      <a class="hv-btn hv-btn-dark" href="/actualites.html">Toutes nos actualités</a>
     </div>
+    <div class="hv-news" data-home-news></div>
   </div>
 </section>
 
-<section class="section">
-  <div class="wrap">
-    <div class="section-head">
-      <h2>Pourquoi nous confier votre dossier</h2>
-      <p>Une méthode simple : un interlocuteur, un dossier tracé, des délais tenus.</p>
-    </div>
-    <div class="reasons">
-      <div class="reason reveal"><h3>Un avocat référent</h3><p>Votre dossier est suivi par un seul avocat, du premier rendez-vous à la clôture. Vous savez toujours à qui vous adresser.</p></div>
-      <div class="reason reveal"><h3>Un suivi transparent</h3><p>Statut, rendez-vous, documents : tout est visible dans votre espace client, et chaque changement vous est notifié sur Discord.</p></div>
-      <div class="reason reveal"><h3>La procédure avant tout</h3><p>Nous vérifions chaque rapport, chaque délai, chaque signature. Beaucoup de dossiers se gagnent sur un détail de procédure.</p></div>
-      <div class="reason reveal"><h3>La confidentialité</h3><p>Les notes de travail de nos avocats restent internes. Vos pièces ne sont accessibles qu'à vous et à l'avocat chargé de votre dossier.</p></div>
+<section class="hv-cta" aria-labelledby="hv-cta-title">
+  <div class="hv-wrap reveal">
+    <span class="hv-vrule" aria-hidden="true"></span>
+    <h2 id="hv-cta-title">Chaque situation mérite une défense <em>à sa hauteur.</em></h2>
+    <p>Nos équipes sont à votre écoute pour étudier votre situation et vous accompagner dans vos démarches.</p>
+    <div class="hv-actions hv-actions-center">
+      <a class="hv-btn hv-btn-gold" href="/rendez-vous.html">Prendre rendez-vous</a>
+      <a class="hv-btn hv-btn-line" href="/contact.html">Contacter le cabinet</a>
     </div>
   </div>
 </section>
-
-<section class="section">
-  <div class="wrap">
-    <div class="section-head">
-      <h2>Actualités du cabinet</h2>
-      <p>Décisions marquantes, évolutions des règles du serveur et conseils pratiques. <a href="/actualites.html">Toutes les actualités</a></p>
-    </div>
-    <div class="news-list" data-news="3"><span class="loader">Chargement</span></div>
-  </div>
-</section>
-
-<section class="section cta-band">
-  <div class="wrap">
-    <h2>Une interpellation, un litige, un contrat à signer ?</h2>
-    <div class="actions">
-      <a class="btn" href="/rendez-vous.html">Prendre rendez-vous</a>
-      <a class="btn btn-ghost" href="/espace-client.html?nouvelle=1">Déposer une demande</a>
-    </div>
-  </div>
-</section>
-

@@ -44,8 +44,8 @@ const QUICK = [
 const NAV = [
   ['accueil', '/', 'Accueil'],
   ['cabinet', '/cabinet.html', 'Le cabinet'],
-  ['expertises', '/expertises.html', 'Expertises'],
-  ['equipe', '/equipe.html', 'Notre équipe'],
+  ['expertises', '/expertises.html', 'Nos expertises'],
+  ['honoraires', '/honoraires.html', 'Honoraires'],
   ['actualites', '/actualites.html', 'Actualités'],
   ['contact', '/contact.html', 'Contact']
 ];
@@ -81,23 +81,25 @@ const footer = () => `
     <div class="footer-grid">
       <div class="footer-brand">
         <a class="brand" href="/">${MARK}${WORDMARK}</a>
-        <p>Cabinet d'avocats à Los Santos. Défense pénale, contentieux civils et conseil aux entreprises.</p>
-        <div class="socials"><a href="${esc(site.discordInvite)}" aria-label="Rejoindre notre serveur Discord" rel="noopener" target="_blank">${DISCORD}</a></div>
+        <p class="footer-motto">Expertise. Confiance. Engagement.</p>
+        <p>${site.address.map(esc).join('<br>')}<br>Téléphone en jeu : ${esc(site.phone)}</p>
       </div>
-      <div><h4>Le cabinet</h4><ul>
-        <li><a href="/cabinet.html">Présentation</a></li><li><a href="/equipe.html">Notre équipe</a></li>
-        <li><a href="/honoraires.html">Honoraires</a></li><li><a href="/rendez-vous.html">Prendre rendez-vous</a></li><li><a href="/recrutement.html">Recrutement</a></li><li><a href="/archives.html">Archives des dossiers</a></li><li><a href="/verifier.html">Vérifier un acte</a></li><li><a href="/faq.html">Questions fréquentes</a></li><li><a href="https://legifrat.fr/" target="_blank" rel="noopener">Législation de FratWorld (LégiFrat)</a></li></ul></div>
-      <div><h4>Expertises</h4><ul>
-        ${DOMAINS.map(d => `<li><a href="/expertises/${d.slug}.html">${esc(d.name)}</a></li>`).join('')}</ul></div>
-      <div><h4>Nous trouver</h4><ul>
-        <li>${site.address.map(esc).join('<br>')}</li>
-        <li>Téléphone en jeu : ${esc(site.phone)}</li>
+      <nav aria-label="Navigation du pied de page"><h4>Navigation</h4><ul>
+        <li><a href="/">Accueil</a></li><li><a href="/cabinet.html">Le cabinet</a></li><li><a href="/equipe.html">Notre équipe</a></li>
+        <li><a href="/expertises.html">Nos expertises</a></li><li><a href="/honoraires.html">Honoraires</a></li><li><a href="/actualites.html">Actualités</a></li>
+        <li><a href="/recrutement.html">Recrutement</a></li></ul></nav>
+      <nav aria-label="Services"><h4>Services</h4><ul>
+        <li><a href="/rendez-vous.html">Prendre rendez-vous</a></li><li><a href="/espace-client.html">Espace client</a></li><li><a href="/contact.html">Contact</a></li>
+        <li><a href="/faq.html">Questions fréquentes</a></li><li><a href="/archives.html">Archives des dossiers</a></li><li><a href="/verifier.html">Vérifier un acte</a></li>
+        <li class="staff-only" hidden><a href="/espace-avocat.html">Espace avocat</a></li></ul></nav>
+      <div><h4>Nous rejoindre</h4><ul>
+        <li><a class="footer-discord" href="${esc(site.discordInvite)}" rel="noopener" target="_blank">${DISCORD}<span>Discord du cabinet</span></a></li>
         <li>${esc(site.hours)}</li>
-        <li><a href="/rendez-vous.html">Prendre rendez-vous</a></li></ul></div>
+        <li><a href="https://legifrat.fr/" rel="noopener" target="_blank">Législation de FratWorld (LégiFrat)</a></li></ul></div>
     </div>
     <div class="footer-bottom">
-      <span>© ${new Date().getFullYear()} ${esc(site.name)} — cabinet fictif sur serveur GTA V RP. Aucun conseil juridique réel.</span>
-      <span><a href="/espace-client.html">Espace client</a> · <a href="/espace-avocat.html">Espace avocat</a></span>
+      <span>© <span data-year>${new Date().getFullYear()}</span> ${esc(site.name)} — cabinet fictif sur serveur GTA V RP FratWorld. Aucun conseil juridique réel.</span>
+      <span><a href="/mentions-legales.html">Mentions légales</a> · <a href="/conditions.html">Conditions applicables</a></span>
     </div>
   </div>
 </footer>
@@ -113,7 +115,7 @@ function layout({ title, desc, nav, body, script, page }) {
 <meta name="description" content="${esc(desc || 'Cabinet d\'avocats Dominion Law Firm - Avocat & Conseil à Los Santos.')}">
 <meta name="theme-color" content="#09090A">
 <meta name="color-scheme" content="dark light">
-<script>try{var t=localStorage.getItem('ac_theme')||(matchMedia('(prefers-color-scheme: light)').matches?'light':'dark');document.documentElement.dataset.theme=t;if(t==='light')document.querySelector('meta[name=theme-color]').content='#FFFFFF'}catch(e){}</script>
+<script>try{var t=localStorage.getItem('ac_theme')||(matchMedia('(prefers-color-scheme: light)').matches?'light':'dark');document.documentElement.dataset.theme=t;${page === 'index' ? "document.documentElement.dataset.theme='dark';t='dark';" : ''}if(t==='light')document.querySelector('meta[name=theme-color]').content='#FFFFFF'}catch(e){}</script>
 <link rel="icon" href="/assets/img/favicon.svg" type="image/svg+xml">
 <link rel="preload" href="/assets/fonts/bodoni-moda-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="/assets/fonts/hanken-grotesk-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin>
@@ -121,7 +123,7 @@ function layout({ title, desc, nav, body, script, page }) {
 <script type="module" src="/assets/js/app.mjs?v=${BUILD}"></script>
 ${script ? `<script type="module" src="/assets/js/${script}?v=${BUILD}"></script>` : ''}
 </head>
-<body data-page="${page}">
+<body data-page="${page}"${page === 'index' ? ' class="home-v2"' : ''}>
 ${header(nav)}
 <main id="main">
 ${body}
