@@ -32,6 +32,10 @@ route('POST', '/api/cases/:number/archive', async ({ req, params, user }) => {
   });
   const posted = await postArchive(a).catch(e => ({ ok: false, error: e.message }));
   if (posted.ok) await update('archives', a.id, { discord: { channel: posted.channel, message_id: posted.message_id } });
+  // L'entreprise reçoit le compte-rendu de son propre dossier dans son salon privé (le secret ne joue pas envers le client)
+  const { caseToCompany } = await import('../company-cases.mjs');
+  await caseToCompany(c, { title: '📄 Compte-rendu de dossier', color: 0x8FA67A, description: `**Issue :** ${a.outcome} · ${a.jurisdiction === 'Autre juridiction' ? a.jurisdiction_other : a.jurisdiction}${a.fine ? `\n**Amende :** ${String(a.fine).replace(/\B(?=(\d{3})+(?!\d))/g, '.')} $` : ''}${a.prison ? `\n**Prison :** ${a.prison}` : ''}\n\n${a.summary.slice(0, 900)}\n\nCode de vérification ${a.code}`,
+    file: { name: `compte-rendu-${a.case_number}.pdf`, data: await archivePdf({ ...a, anonymized: false }) } }).catch(() => null);
   await addEvent(c.id, { actor_id: user.id, type: 'note', internal: true, message: `Compte-rendu publié aux archives (code ${a.code}${a.anonymized ? ', anonymisé' : ''}${a.public ? ', public' : ''})` });
   return json({ archive: archiveView(a, true), discord: posted.ok ? 'posted' : posted.skipped || 'error' }, 201);
 }, { auth: 1 });

@@ -1,6 +1,7 @@
 import { route } from '../router.mjs';
 import { feesOfCase } from './accounting.mjs';
 import { archiveView, JURISDICTIONS, OUTCOMES } from '../archives.mjs';
+import { isCompanyRep, companyDossiers, companiesOfRep, caseToCompany } from '../company-cases.mjs';
 import { json, readJson, str, int, fail } from '../http.mjs';
 import { all, get, insert, update, now, children, addChild, addEvent, nextId, putBlob, getBlob } from '../store.mjs';
 import { notify, dm, embeds } from '../discord.mjs';
@@ -30,6 +31,9 @@ route('GET', '/api/cases', async ({ user }) => {
   return json({ cases });
 }, { auth: 'user' });
 
+// Entreprise : les dossiers de chaque entreprise dont l'utilisateur est représentant (reconnu par son compte Discord)
+route('GET', '/api/company/dossiers', async ({ user }) => json({ companies: await companyDossiers(user) }), { auth: 'user' });
+
 route('POST', '/api/cases', async ({ req, user }) => {
   const b = await readJson(req, 40000);
   const domain = str(b.domain, 'Domaine');
@@ -51,9 +55,11 @@ route('POST', '/api/cases', async ({ req, user }) => {
   const t = now();
   const c = await insert('cases', {
     number: `AC-${t.slice(0, 4)}-${String(seq).padStart(4, '0')}`, client_id: user.id, client_kind, company, domain, service, title, description,
+    company_id: client_kind === 'entreprise' ? ((await companiesOfRep(user)).find(x => x.name.toLowerCase().trim() === String(company || '').toLowerCase().trim()) || ((await companiesOfRep(user)).length === 1 ? (await companiesOfRep(user))[0] : null))?.id ?? null : null,
     status: referent ? 'attribue' : 'recue', lawyer_id: referent?.user_id ?? null, lawyer_accepted: referent ? true : null, updated_at: t
   });
   await addEvent(c.id, { actor_id: user.id, type: 'created', to_status: 'recue', message: 'Demande déposée depuis l’espace client' });
+  await caseToCompany(c, { title: '📝 Nouvelle demande', description: `Demande déposée par ${user.rp_name || user.global_name || user.username}${referent ? `, confiée à ${referent.display_name}` : ''}.` }).catch(() => null);
   if (referent) await addEvent(c.id, { type: 'assign', from_status: 'recue', to_status: 'attribue', message: `Dossier confié à votre avocat référent, ${referent.display_name}` });
   await notify('requests', embeds.newCase({ ...c, auto_lawyer: referent?.display_name }, user), referent ? {} : { components: await caseButtons(c.number) });
   await dm(user.discord_id, { title: `Demande enregistrée : ${c.number}`, description: `Votre demande « ${title} » a bien été reçue.${referent ? ` Elle est confiée à votre avocat référent, ${referent.display_name}.` : ''} Suivez son avancement dans votre espace client.` }, [['Voir mon dossier', `/dossier.html?n=${c.number}`], ['Prendre rendez-vous', `/rendez-vous.html?dossier=${c.number}`]]);
@@ -64,7 +70,8 @@ route('POST', '/api/cases', async ({ req, user }) => {
 route('GET', '/api/cases/:number', async ({ params, user }) => {
   const c = await getCase(params.number);
   const staff = c && canManageCase(user, c);
-  if (!c || (c.client_id !== user.id && !staff)) fail(404, 'Dossier introuvable.');
+  const rep = c && !staff && c.client_id !== user.id && await isCompanyRep(user, c);
+  if (!c || (c.client_id !== user.id && !staff && !rep)) fail(404, 'Dossier introuvable.');
   const [users, lawyers] = await Promise.all([all('users'), all('lawyers')]);
   const U = new Map(users.map(u => [u.id, u])), L = new Map(lawyers.map(l => [l.user_id, l]));
   const who = id => L.get(id)?.display_name || (U.get(id) ? (U.get(id).rp_name || U.get(id).global_name || U.get(id).username) : null);
@@ -80,11 +87,11 @@ route('GET', '/api/cases/:number', async ({ params, user }) => {
     number: c.number, category: categoryOf(c), domain: c.domain, service: c.service, title: c.title, description: c.description, status: c.status,
     lawyer_id: c.lawyer_id, lawyer_name: c.lawyer_name, lawyer_accepted: c.lawyer_accepted,
     created_at: c.created_at, updated_at: c.updated_at, closed_at: c.closed_at,
-    client_name: c.client_name, client_display: c.client_display, client_account_name: c.client_account_name, client_kind: c.client_kind || 'particulier', company: c.company || null, is_owner: c.client_id === user.id, can_manage: staff
+    client_name: c.client_name, client_display: c.client_display, client_account_name: c.client_account_name, client_kind: c.client_kind || 'particulier', company: c.company || null, company_id: c.company_id || c.docs_company_id || null, is_owner: c.client_id === user.id, can_manage: staff
   };
   if (staff) Object.assign(out, { archived: c.archived, client_id: c.client_id, client_discord_id: c.client_discord_id, notes,
     client_referent_id: c.client_referent_id, client_referent_name: c.client_referent_name });
-  return json({ case: out, events, documents, appointments, contracts, fees: staff ? await feesOfCase(c.id) : undefined,
+  return json({ viewer: staff ? 'staff' : rep ? 'company' : 'client', case: out, events, documents, appointments, contracts, fees: staff ? await feesOfCase(c.id) : undefined,
     archive: staff ? await (async () => { const a = (await all('archives')).find(x => x.case_id === c.id); return a ? archiveView(a, true) : null; })() : undefined,
     archive_options: staff ? { jurisdictions: JURISDICTIONS, outcomes: OUTCOMES } : undefined });
 }, { auth: 'user' });
@@ -93,7 +100,7 @@ route('GET', '/api/cases/:number', async ({ params, user }) => {
 route('POST', '/api/cases/:number/documents', async ({ req, params, user }) => {
   const c = await getCase(params.number);
   const staff = c && canManageCase(user, c);
-  if (!c || (c.client_id !== user.id && !staff)) fail(404, 'Dossier introuvable.');
+  if (!c || (c.client_id !== user.id && !staff && !(await isCompanyRep(user, c)))) fail(404, 'Dossier introuvable.');
   if (isClosed(c.status) && !staff) fail(400, 'Ce dossier est clôturé.');
   const b = await readJson(req, 6 * 1024 * 1024);
   const filename = str(b.filename, 'Nom du fichier', { max: 160 }).replace(/[^\w.\-() àâäéèêëîïôöùûüç]/gi, '_');
@@ -121,7 +128,7 @@ route('GET', '/api/documents/:id', async ({ params, user, query }) => {
   const meta = kase ? (await children('documents', kase.id)).find(x => x.id === docId) : null;
   const d = meta && { ...meta, client_id: kase.client_id, lawyer_id: kase.lawyer_id };
   const staff = d && canManageCase(user, d);
-  if (!d || (!staff && (d.client_id !== user.id || d.internal))) fail(404, 'Document introuvable.');
+  if (!d || (!staff && ((d.client_id !== user.id && !(await isCompanyRep(user, kase))) || d.internal))) fail(404, 'Document introuvable.');
   const inline = query.get('inline') === '1' && (d.mime.startsWith('image/') || d.mime === 'application/pdf');
   const data = await getBlob(`documents/${d.id}`);
   if (!data) fail(404, 'Document introuvable.');
@@ -196,7 +203,7 @@ route('POST', '/api/cases/:number/assign', async ({ req, params, user }) => {
 async function caseContract(params, user, { manage = false } = {}) {
   const c = await getCase(params.number);
   const staff = c && canManageCase(user, c);
-  if (!c || (manage ? !staff : (c.client_id !== user.id && !staff))) fail(404, 'Dossier introuvable.');
+  if (!c || (manage ? !staff : (c.client_id !== user.id && !staff && !(await isCompanyRep(user, c))))) fail(404, 'Dossier introuvable.');
   return { c, staff };
 }
 route('GET', '/api/cases/:number/contracts/:id/pdf', async ({ params, user }) => {

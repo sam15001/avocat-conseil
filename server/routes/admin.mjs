@@ -51,7 +51,9 @@ route('PATCH', '/api/admin/cases/:number', async ({ req, params }) => {
   if (!DOMAIN_BY_SLUG[domain]) fail(400, 'Domaine inconnu.');
   const c = await caseByNumber(params.number);
   if (!c) fail(404, 'Dossier introuvable.');
-  await update('cases', c.id, { title: str(b.title, 'Objet', { max: 140 }), domain, description: str(b.description, 'Description', { max: 6000 }), ...(b.client_kind ? clientKind(b) : {}), ...(CATEGORY_BY_KEY[b.category] ? { category: b.category } : {}), ...(b.client_display !== undefined ? { client_display: str(b.client_display, 'Nom du client', { optional: true, max: 80 }) || null } : {}), updated_at: now() });
+  await update('cases', c.id, { title: str(b.title, 'Objet', { max: 140 }), domain, description: str(b.description, 'Description', { max: 6000 }), ...(b.client_kind ? clientKind(b) : {}), ...(CATEGORY_BY_KEY[b.category] ? { category: b.category } : {}), ...(b.client_display !== undefined ? { client_display: str(b.client_display, 'Nom du client', { optional: true, max: 80 }) || null } : {}),
+    ...(b.company_id !== undefined ? await (async () => { if (!b.company_id) return { company_id: null }; const co = await get('companies', Number(b.company_id)); if (!co) fail(400, 'Entreprise introuvable.'); return { company_id: co.id, client_kind: 'entreprise', company: co.name }; })() : {}), updated_at: now() });
+  if (b.company_id !== undefined) { const { companyHeader } = await import('../company-cases.mjs'); for (const id of new Set([c.company_id, b.company_id].filter(Boolean).map(Number))) await companyHeader(id).catch(() => null); }
   return json({ ok: true });
 }, { auth: 2 });
 

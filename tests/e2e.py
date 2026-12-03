@@ -1297,6 +1297,25 @@ with sync_playwright() as p:
     d.screenshot(path=f'{SHOTS}/52-archives.png', full_page=True)
     d.goto(BASE + f"/verifier.html?code={ar['archive']['code']}"); d.wait_for_selector('.vf-ok'); d.screenshot(path=f'{SHOTS}/53-verifier.png', full_page=True)
 
+    print('\n[10q] Entreprises : dossiers reconnus par le compte Discord + salon privé')
+    st, cd_ = api(c, '/company/dossiers')
+    pco_ = next((x for x in cd_.get('companies', []) if x['id'] == pdm_id), None)
+    check('Représentant du PDM : ses dossiers d’entreprise (reconnu par son compte)', st == 200 and pco_ is not None, cd_)
+    kc_ = api(d, f'/cases/{num}')[1]['case']; st, _ = api(d, f'/admin/cases/{num}', 'PATCH', {'title': kc_['title'], 'domain': kc_['domain'], 'description': kc_['description'], 'company_id': pdm_id})
+    pco2_ = next(x for x in api(c, '/company/dossiers')[1]['companies'] if x['id'] == pdm_id)
+    check('Dossier lié au PDM depuis « Modifier les informations » → visible dans l’espace entreprise, avec son compte-rendu', st == 200 and any(k['number'] == num and k['archive'] for k in pco2_['cases']), pco2_)
+    pins2_ = json.loads(urllib.request.urlopen('http://localhost:9999/mock/pins').read())
+    hm_ = [x for x in messages(PCH) if any(e.get('title', '').startswith('📁 Espace') for e in x.get('embeds', []))]
+    check('Salon du PDM : en-tête « Espace Premium Deluxe Motorsport » épinglé (dossiers en cours / clôturés, boutons)', hm_ and any(p_['channel'] == PCH for p_ in pins2_) and len(hm_[-1]['components'][0]['components']) == 4, [x.get('embeds') for x in hm_[-1:]])
+    n0_ = len(messages(PCH))
+    cur_ = api(d, f'/cases/{num}')[1]['case']['status']
+    api(d, f'/cases/{num}/status', 'POST', {'status': 'en_cours' if cur_ != 'en_cours' else 'attente_docs', 'message': 'Point d’étape'})
+    check('Changement de statut d’un dossier d’entreprise → message dans son salon privé', any('🔄' in json.dumps(x, ensure_ascii=False) for x in messages(PCH)[n0_:]))
+    check('Bouton « En-tête du salon » (administration)', api(d, f'/admin/companies/{pdm_id}/header', 'POST')[0] == 200)
+    c.goto(BASE + '/espace-client.html#entreprise'); c.wait_for_selector('.co-head'); c.wait_for_timeout(200)
+    check('Espace client : onglet de l’entreprise avec ses dossiers', 'Premium Deluxe Motorsport' in c.inner_text('[data-panel=entreprise]') and c.locator('[data-panel=entreprise] .arch-card').count() >= 1)
+    c.screenshot(path=f'{SHOTS}/54-espace-entreprise.png', full_page=True)
+
     print('\n[10o] Agenda : par avocat, commun, événements, rappels Discord')
     from zoneinfo import ZoneInfo
     soon = datetime.now(ZoneInfo('Europe/Paris')) + timedelta(minutes=30)

@@ -40,9 +40,10 @@ export async function createCompanyChannel(co) {
     ...(await repDiscordIds(co)).map(id => ({ id, type: 1, allow: ALLOW }))];
   const parent = await category(guild);
   const r = await discordFetch(`/guilds/${guild}/channels`, { method: 'POST', body: { name: `🏢-${slug(co.name)}`, type: 0, ...(parent ? { parent_id: parent } : {}),
-    topic: `Espace privé de ${co.name} avec Dominion Law Firm : contrats, documents et abonnement.`, permission_overwrites: overwrites } });
+    topic: `Espace privé de ${co.name} avec Dominion Law Firm : dossiers, contrats, documents et abonnement.`, permission_overwrites: overwrites } });
   if (!r.ok) return { ok: false, reason: r.status === 403 ? 'Le bot n’a pas la permission « Gérer les salons » sur le serveur.' : `Discord a refusé la création du salon (erreur ${r.status}).` };
   await update('companies', co.id, { channel_id: r.data.id });
+  await (await import('./company-cases.mjs')).companyHeader({ ...co, channel_id: r.data.id, header_message_id: null }).catch(() => null);
   await postMessage(r.data.id, { embeds: [{ color: GOLD, title: `Bienvenue, ${co.name}`, description: `Ce salon privé relie votre entreprise au cabinet **Dominion Law Firm**.\n\nVous y recevez automatiquement vos contrats et documents (à chaque étape : signature, validation), ainsi que votre abonnement au service de rédaction.\n\nPour rédiger : ${SITE_URL()}/espace-client.html#contrats` }] }).catch(() => null);
   return { ok: true, channel_id: r.data.id };
 }

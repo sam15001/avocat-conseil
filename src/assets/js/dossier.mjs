@@ -272,12 +272,15 @@ function bind(c) {
   });
 
   $('#edit')?.addEventListener('click', async () => {
+    const cos = (await api('/admin/companies').catch(() => ({ companies: [] }))).companies.filter(x => !x.internal);
     const r = await modal({ title: 'Modifier le dossier', confirm: 'Enregistrer',
       body: `<div class="form" style="gap:16px"><div class="field"><label for="e-t">Objet</label><input class="input" id="e-t" name="title" value="${esc(c.title)}" maxlength="140" required></div>
         <div class="field"><label for="e-cat">Catégorie</label><select class="input" id="e-cat" name="category">${CASE_CATEGORIES.map(k => `<option value="${k.key}" ${k.key === c.category ? 'selected' : ''}>${esc(k.label)} — ${esc(k.hint)}</option>`).join('')}</select></div>
         <div class="field"><label for="e-k">Client</label><select class="input" id="e-k" name="client_kind"><option value="particulier" ${c.client_kind !== 'entreprise' ? 'selected' : ''}>Particulier${c.client_name ? ` (${esc(c.client_name)})` : ''}</option><option value="entreprise" ${c.client_kind === 'entreprise' ? 'selected' : ''}>Entreprise${c.client_name ? ` représentée par ${esc(c.client_name)}` : ''}</option></select></div>
         <div class="field"><label for="e-n">Nom du client affiché</label><input class="input" id="e-n" name="client_display" value="${esc(c.client_display || '')}" maxlength="80"></div>
-        <div class="field"><label for="e-c">Nom de l'entreprise</label><input class="input" id="e-c" name="company" value="${esc(c.company || '')}" maxlength="120" placeholder="Seulement pour une entreprise"></div>
+        <div class="field"><label for="e-co">Entreprise cliente liée</label><select class="input" id="e-co" name="company_id"><option value="">Aucune</option>${cos.map(x => `<option value="${x.id}" ${x.id === c.company_id ? 'selected' : ''}>${esc(x.name)}</option>`).join('')}</select>
+          <p class="hint" style="margin:4px 0 0">Ses représentants voient le dossier dans leur espace, et son suivi arrive dans le salon Discord de l’entreprise.</p></div>
+        <div class="field"><label for="e-c">Nom de l'entreprise (si elle n’est pas dans la liste)</label><input class="input" id="e-c" name="company" value="${esc(c.company || '')}" maxlength="120" placeholder="Seulement pour une entreprise"></div>
         <div class="field"><label for="e-d">Domaine</label><select class="input" id="e-d" name="domain">${DOMAINS.map(d => `<option value="${d.slug}" ${d.slug === c.domain ? 'selected' : ''}>${esc(d.name)}</option>`).join('')}</select></div>
         <div class="field"><label for="e-x">Description</label><textarea class="input" id="e-x" name="description" maxlength="6000">${esc(c.description)}</textarea></div></div>`,
       onSubmit: d => api(`/admin/cases/${c.number}`, { method: 'PATCH', body: d }) });

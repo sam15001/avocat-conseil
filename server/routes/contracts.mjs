@@ -52,6 +52,16 @@ route('PUT', '/api/admin/companies/:id', async ({ req, params }) => {
 }, { auth: 2 });
 
 // Salon Discord privé de l'entreprise, créé par le bot
+// En-tête épinglé « Espace … » dans le salon d'une entreprise (ou de toutes : id = all)
+route('POST', '/api/admin/companies/:id/header', async ({ params }) => {
+  const { companyHeader } = await import('../company-cases.mjs');
+  const list = params.id === 'all' ? (await listCompanies()).filter(c => c.channel_id && !c.internal) : [await getCompany(int(params.id, 'id'))].filter(Boolean);
+  if (!list.length) fail(404, 'Aucune entreprise avec un salon Discord.');
+  const res = [];
+  for (const co of list) res.push({ name: co.name, ...(await companyHeader(co)) });
+  return json({ results: res });
+}, { auth: 2 });
+
 route('POST', '/api/admin/companies/:id/channel', async ({ params }) => {
   const co = await getCompany(int(params.id, 'id'));
   if (!co) fail(404, 'Entreprise introuvable.');

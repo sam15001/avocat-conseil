@@ -1232,3 +1232,8 @@ table.compta td:not(:first-child), table.compta th:not(:first-child) { text-alig
 .arch-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 0 -24px; padding: 12px 24px; border-top: 1px solid var(--line); font-size: .85rem; }
 .arch-actions .muted { margin-right: auto; }
 .vf-ok { border-left: 3px solid #8FA67A; } .vf-warn { border-left: 3px solid #D9A55B; } .vf-bad { border-left: 3px solid #C8705F; }
+.co-head { display: grid; grid-template-columns: 1fr auto; gap: 16px 24px; align-items: center; }
+.co-head > .btn { grid-column: 1 / -1; justify-self: start; }
+.co-stats { display: flex; gap: 22px; }
+.co-stats div { text-align: center; } .co-stats b { display: block; font-size: 1.9rem; color: var(--bronze-hi); } .co-stats small { color: var(--paper-dim); }
+@media (max-width: 640px) { .co-head { grid-template-columns: 1fr; } }

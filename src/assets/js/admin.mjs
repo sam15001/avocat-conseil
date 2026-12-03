@@ -238,7 +238,7 @@ const loaders = {
         <td data-label="Secteur"><span class="pill">${esc(c.sector_label)}</span>${c.activity ? `<br><span class="muted" style="font-size:.82rem">${esc(c.activity)}</span>` : ''}</td>
         <td data-label="Représentants">${c.internal ? '<span class="muted">Direction et responsables (gratuit)</span>' : c.reps.length ? c.reps.map(r => `${esc(r.name)}<br><span class="muted" style="font-size:.78rem">${r.documents_access ? 'Accès offert (tout)' : r.access_until ? `Abonné jusqu’au ${fmtDate(r.access_until)} · ${r.modules.length <= 4 ? r.modules.map(m => `${esc(m.key)}${m.premium ? ' ★' : ''}`).join(', ') : `${r.modules.length} modules`}` : 'Aucun abonnement'}</span>`).join('<br>') : '<span class="muted">Aucun</span>'}</td>
         <td data-label="Contrats">${c.contracts}</td>
-        <td><div style="display:flex;gap:6px;flex-wrap:wrap">${c.internal ? '' : `<button class="btn btn-sm" data-co-sub="${c.id}">Abonnement</button><button class="btn btn-ghost btn-sm" data-co-conv="${c.id}">Convention</button>${c.channel_id ? '<span class="pill s-cloture" title="Salon Discord lié">Salon Discord</span>' : `<button class="btn btn-ghost btn-sm" data-co-chan="${c.id}">Créer le salon Discord</button>`}`}<button class="btn btn-ghost btn-sm" data-co-edit="${c.id}">Modifier</button><button class="btn btn-quiet btn-sm" data-co-del="${c.id}">Supprimer</button></div></td></tr>`).join('')}
+        <td><div style="display:flex;gap:6px;flex-wrap:wrap">${c.internal ? '' : `<button class="btn btn-sm" data-co-sub="${c.id}">Abonnement</button><button class="btn btn-ghost btn-sm" data-co-conv="${c.id}">Convention</button>${c.channel_id ? `<span class="pill s-cloture" title="Salon Discord lié">Salon Discord</span><button class="btn btn-ghost btn-sm" data-co-head="${c.id}" title="Publie ou met à jour le message épinglé « Espace » avec les dossiers">En-tête du salon</button>` : `<button class="btn btn-ghost btn-sm" data-co-chan="${c.id}">Créer le salon Discord</button>`}`}<button class="btn btn-ghost btn-sm" data-co-edit="${c.id}">Modifier</button><button class="btn btn-quiet btn-sm" data-co-del="${c.id}">Supprimer</button></div></td></tr>`).join('')}
       </tbody></table></div>` : '<div class="empty"><h3>Aucune entreprise</h3><p>Ajoutez les entreprises clientes avec leur secteur d’activité (par exemple : PDM, Automobile, vente de véhicules).</p></div>'}`;
     const form = (c = {}) => `<div class="form" style="gap:16px">
       <div class="field"><label for="co-n">Nom de l’entreprise</label><input class="input" id="co-n" name="name" required maxlength="80" value="${esc(c.name || '')}" placeholder="Ex. : Premium Deluxe Motorsport"></div>
@@ -281,6 +281,9 @@ const loaders = {
       try { await api(`/admin/companies/${c.id}/channel`, { method: 'POST' }); toast(`Salon de ${c.name} créé.`); loaders.entreprises(); } catch (e) { toast(e.message, 'error'); }
     });
     // Abonnement activé par l'administration (payé au cabinet en main propre, ou offert) pour les représentants de l'entreprise
+    $$('[data-co-head]', p).forEach(b => b.onclick = () => withLoading(b, async () => {
+      try { const r = await api(`/admin/companies/${b.dataset.coHead}/header`, { method: 'POST' }); toast(r.results[0]?.ok ? 'En-tête du salon à jour (épinglé).' : 'Discord a refusé le message : vérifiez les droits du bot sur ce salon.', r.results[0]?.ok ? undefined : 'error'); } catch (e) { toast(e.message, 'error'); }
+    }));
     $$('[data-co-conv]', p).forEach(b => b.onclick = async () => { if (await conventionModal(+b.dataset.coConv)) toast('Convention envoyée : elle apparaît dans l’onglet Contrats.'); });
     $$('[data-co-sub]', p).forEach(b => b.onclick = async () => {
       const c = companies.find(x => x.id === +b.dataset.coSub);

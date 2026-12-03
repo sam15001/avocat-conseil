@@ -6,6 +6,8 @@ import { contractsPanel } from './contrats.mjs';
 const app = $('#app');
 let preDomain = null;
 const me = await requireRole(0, app);
+// Représentant d'une entreprise : ses dossiers, reconnus grâce à son compte Discord
+const companyData = me ? await api('/company/dossiers').catch(() => ({ companies: [] })) : { companies: [] };
 if (me) render();
 
 function render() {
@@ -18,6 +20,7 @@ function render() {
     nav: [
       { key: 'tableau', icon: 'home', label: 'Mon espace' },
       { key: 'dossiers', icon: 'folder', label: 'Mes dossiers' },
+      ...(companyData.companies.length ? [{ key: 'entreprise', icon: 'building', label: companyData.companies.length === 1 ? companyData.companies[0].name : 'Mes entreprises' }] : []),
       { key: 'nouvelle', icon: 'plusCircle', label: 'Nouvelle demande' },
       { key: 'rendez-vous', icon: 'calendar', label: 'Mes rendez-vous' },
       { key: 'contrats', icon: 'pen', label: 'Contrats' },
@@ -90,6 +93,26 @@ const loaders = {
     p.innerHTML = !cases.length ? `<div class="empty"><h3>Vous n'avez encore déposé aucune demande</h3><button class="btn" data-goto-tab="nouvelle">Déposer une demande</button></div>` : `
       <h2 style="font-size:1.6rem">En cours</h2>${open.length ? caseTable(open) : '<p class="muted">Aucun dossier en cours.</p>'}
       <h2 style="font-size:1.6rem;margin-top:48px">Historique</h2>${closed.length ? caseTable(closed) : '<p class="muted">Aucun dossier clôturé.</p>'}`;
+  },
+
+  async entreprise() {
+    const p = panel('entreprise');
+    p.innerHTML = '<span class="loader">Chargement</span>';
+    const { companies } = await api('/company/dossiers');
+    const D = n => `${String(Math.round(Number(n) || 0)).replace(/\B(?=(\d{3})+(?!\d))/g, '.')} $`;
+    p.innerHTML = companies.map(co => `
+      <div class="card co-head"><div><span class="eyebrow">Espace entreprise</span><h2 style="margin:4px 0 6px">${esc(co.name)}</h2>
+        <p class="muted" style="margin:0">Vous êtes reconnu comme représentant de ${esc(co.name)} grâce à votre compte Discord. Tous les représentants de l’entreprise voient ces dossiers.${co.channel ? ' Le suivi arrive aussi dans votre salon privé sur le Discord du cabinet.' : ''}</p></div>
+        <div class="co-stats"><div><b>${co.open}</b><small>en cours</small></div><div><b>${co.closed}</b><small>clôturé${co.closed > 1 ? 's' : ''}</small></div></div>
+        <button class="btn btn-sm" data-goto-tab="nouvelle">Nouvelle demande pour l’entreprise</button></div>
+      <div class="arch-list" style="margin:22px 0 44px">${co.cases.map(k => `<article class="arch-card">
+        <div class="arch-top"><span class="arch-date">${esc(fmtDate(k.updated_at))}</span>${statusPill(k.status)}${categoryPill(k.category)}</div>
+        <p class="arch-meta">${[k.domain, k.lawyer ? `avocat : ${k.lawyer}` : 'avocat en cours d’attribution'].filter(Boolean).map(esc).join(' · ')}</p>
+        <h3 class="arch-name" style="font-size:1.4rem">${esc(k.title)} <span>${esc(k.number)}</span></h3>
+        ${k.archive ? `<p class="arch-meta">${esc(k.archive.outcome)} · ${esc(k.archive.jurisdiction)}</p>
+          <div class="arch-foot"><div><small>💵 Amende</small><b>${k.archive.fine ? D(k.archive.fine) : 'Aucune'}</b></div><div><small>🔒 Prison</small><b>${esc(k.archive.prison || 'Aucune')}</b></div></div>` : '<div style="height:18px"></div>'}
+        <div class="arch-actions"><span class="muted">${k.mine ? 'Déposé par vous' : 'Dossier de l’entreprise'}${k.archive ? ` · code ${esc(k.archive.code)}` : ''}</span><a class="btn btn-ghost btn-sm" href="/dossier.html?n=${encodeURIComponent(k.number)}">Ouvrir le dossier</a></div>
+      </article>`).join('') || '<p class="muted">Aucun dossier pour cette entreprise pour le moment.</p>'}</div>`).join('');
   },
 
   async nouvelle() {

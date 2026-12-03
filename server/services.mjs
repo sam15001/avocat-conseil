@@ -62,6 +62,8 @@ export async function changeStatus(c, to, actor, message = null) {
       description: `Nouveau statut : **${STATUS_BY_KEY[to].label}**${message ? `\n\n${message}` : ''}${askReview ? '\n\nVotre avis nous aide à progresser : notez le cabinet en un clic.' : ''}`
     }, [['Voir mon dossier', `/dossier.html?n=${c.number}`]], askReview ? reviewButton(c.number) : []);
   }
+  // Dossier d'entreprise : l'étape arrive aussi dans son salon privé
+  await (await import('./company-cases.mjs')).caseToCompany(updated, { title: `🔄 ${STATUS_BY_KEY[to].label}`, description: `Le dossier passe au statut **${STATUS_BY_KEY[to].label}**.${message ? `\n\n${message}` : ''}`, color: isClosed(to) ? 0x8FA67A : 0xB08D57 }).catch(() => null);
   return updated;
 }
 
@@ -84,6 +86,7 @@ export async function assignCase(c, lawyerId, actor, { selfTake = false } = {}) 
   } else if (lawyer.discord_id) {
     await dm(lawyer.discord_id, { title: `Nouveau dossier attribué : ${c.number}`, description: `${c.title}\n\nAcceptez ou refusez la prise en charge depuis votre espace avocat.` }, [['Ouvrir le dossier', `/dossier.html?n=${c.number}`]]);
   }
+  await (await import('./company-cases.mjs')).caseToCompany(updated, { title: `👤 Avocat : ${lawyer.display_name}`, description: `Votre dossier est confié à **${lawyer.display_name}**.` }).catch(() => null);
   return { ...updated, lawyer_name: lawyer.display_name };
 }
 
@@ -192,5 +195,6 @@ export async function convoke(c, actor, { date, time, place, reason }) {
     [['Voir mon dossier', `/dossier.html?n=${c.number}`]]);
   const ping = /^\d{15,22}$/.test(c.client_discord_id || '') ? c.client_discord_id : null;
   await notify('convocations', embeds.convocation(v, c, c.client_name || c.company || '—', by), ping ? { content: `<@${ping}>`, mentions: [ping] } : {});
+  await (await import('./company-cases.mjs')).caseToCompany(c, { title: '📅 Convocation', description: `**${formatDateFr(date, time)}** — ${place}\n**Motif :** ${reason}\nConvoqué par ${by}.` }).catch(() => null);
   return { dm: !!sent?.ok };
 }
