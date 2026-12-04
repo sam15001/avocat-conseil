@@ -90,8 +90,10 @@ export async function contractsPanel(p) {
   const payFor = (t, solo) => {
     openPayment(formBox, pay, reload);
     if (solo) { const r = $('input[name=payas][value=solo]', formBox); if (r) { r.checked = true; r.dispatchEvent(new Event('change')); } }
-    const c = $(`[data-item="${t.k}"]`, formBox); if (c && !c.checked) { c.checked = true; c.dispatchEvent(new Event('change')); }
-    c?.closest('details')?.setAttribute('open', ''); show();
+    // Seul le modèle choisi est coché (l'accès, obligatoire, reste coché d'office)
+    $$('[data-item]:checked:not([disabled])', formBox).forEach(x => { if (x.dataset.item !== t.k) x.checked = false; });
+    const c = $(`[data-item="${t.k}"]`, formBox); if (c) { c.checked = true; c.dispatchEvent(new Event('change')); }
+    const fam = $(`[data-item="${t.k}"]`, formBox)?.closest('details'); $$('details[data-fam]', formBox).forEach(d => { d.open = d === fam; }); show();
   };
   const pick = k => {
     const t = tiles.find(x => x.k === k); if (!t) return;
@@ -99,8 +101,10 @@ export async function contractsPanel(p) {
     if (!t.work && t.ready) { openDocForm(formBox, ctx, reload, k, !t.co); return show(); }
     if (ctx.rights.staff || ctx.rights.offered) return toast('Ce modèle n’est pas disponible.', 'error');
     // À activer : un particulier paie l'acte seul ; une entreprise passe par l'accès au service
-    if (t.individual && !canNew) return payFor(t, true);
-    if (!ctx.companies.length) return needCompany(t);
+    // Représentant d'une entreprise (même sans accès encore payé) → paiement entreprise ; sinon particulier
+    const hasCo = ctx.companies.length || ctx.represents;
+    if (t.individual && !hasCo) return payFor(t, true);
+    if (!hasCo) return needCompany(t);
     payFor(t, false);
   };
   p.addEventListener('click', e => { const b = e.target.closest('[data-pick]'); if (b && p.contains(b)) pick(b.dataset.pick); });
@@ -453,7 +457,7 @@ function openPayment(box, pay, done) {
     const cf = $('#pf-c', f)?.closest('.field'); if (cf) cf.hidden = solo;
     $('#pf-items', f).innerHTML = (solo ? '' : pay.offers.filter(o => o.required).map(line).join(''))
       + fams.map(([k, label, list]) => { const n = list.filter(o => keep.has(o.key) || (!keep.size && o.key === 'CDI')).length;
-        return `<details class="pay-fam" data-fam="${k}" ${open.has(k) || (!open.size && k === (solo ? 'immobilier' : 'travail')) ? 'open' : ''}><summary>${esc(label)} <span class="muted">· ${list.length} modules${n ? ` · ${n} choisi${n > 1 ? 's' : ''}` : ''}</span></summary>${list.map(line).join('')}</details>`; }).join('');
+        return `<details class="pay-fam" data-fam="${k}" ${open.has(k) || list.some(o => keep.has(o.key)) || (!open.size && k === (solo ? 'immobilier' : 'travail')) ? 'open' : ''}><summary>${esc(label)} <span class="muted">· ${list.length} modules${n ? ` · ${n} choisi${n > 1 ? 's' : ''}` : ''}</span></summary>${list.map(line).join('')}</details>`; }).join('');
     $$('[data-item]', f).forEach(c => c.onchange = () => { drawItems(); });
     total();
   };
