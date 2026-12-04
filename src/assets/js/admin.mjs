@@ -524,7 +524,7 @@ const loaders = {
     p.innerHTML = '<span class="loader">Chargement</span>';
     const { contracts } = await api('/admin/contracts');
     const norm = v => String(v ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
-    const STATES = [['signature', 'En attente des signatures'], ['validation', 'À valider'], ['valide', 'Validés'], ['refuse', 'Refusés']];
+    const STATES = [['entreprise', 'À signer par l’entreprise'], ['signature', 'En attente des signatures'], ['validation', 'À valider'], ['valide', 'Validés'], ['refuse', 'Refusés']];
     const companies = [...new Set(contracts.map(c => c.company).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'fr'));
     const types = [...new Set(contracts.map(c => c.type).filter(Boolean))].sort();
     const pill = c => `<span class="pill s-${{ signature: 'attente', validation: 'attribue', valide: 'cloture', refuse: 'refuse' }[c.status] || 'recue'}">${esc(c.status_label || c.status)}</span>`;

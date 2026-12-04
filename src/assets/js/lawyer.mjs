@@ -1,6 +1,7 @@
 // Espace avocat
 import { api, $, $$, esc, toast, tabs, requireRole, statusPill, domainName, fmtDate, fmtDateTime, fmtDay, withLoading, confirmModal, modal, dashShell, discordBadge, kpiCard, sendToEmployee, dollars } from './app.mjs';
 import { conventionModal } from './convention.mjs';
+import { contractsPanel } from './contrats.mjs';
 import { renderAgenda } from './agenda.mjs';
 import { lawyerFields, bindPhoto, readLawyerForm } from './lawyer-form.mjs';
 import { WEEKDAYS, categoryPill } from './domains.mjs';
@@ -22,6 +23,7 @@ function render() {
       { key: 'historique', icon: 'history', label: 'Historique' },
       { key: 'disponibilites', icon: 'clock', label: 'Disponibilités' },
       { key: 'contrats', icon: 'pen', label: 'Contrats' },
+      { key: 'rediger', icon: 'pen', label: 'Rédiger un acte' },
       { key: 'paiements', icon: 'check', label: 'Paiements' },
       { key: 'remuneration', icon: 'coins', label: 'Ma rémunération' },
       { key: 'fiche', icon: 'user', label: 'Ma fiche' },
@@ -76,6 +78,12 @@ const loaders = {
       <p class="hint" style="margin-top:16px">Vos honoraires se saisissent dans chaque dossier (« Honoraires encaissés »). La semaine se clôt le dimanche à 12 h ; la direction verse ensuite les commissions.</p>`;
   },
   // Contrats et documents : valider ceux de mes clients (et des autres), relancer les salariés
+  // Rédiger pour une entreprise cliente : l'acte part ensuite à la signature de son représentant
+  async rediger() {
+    const p = panel('rediger');
+    p.innerHTML = `<p class="muted" style="margin-top:0;max-width:72ch">Préparez n’importe quel modèle pour une entreprise cliente. L’acte n’est pas signé par vous : il part au représentant de l’entreprise, qui le relit et le signe dans son espace client ; l’autre partie signe ensuite, puis l’acte revient en validation.</p><div id="rd-panel"></div>`;
+    await contractsPanel($('#rd-panel', p));
+  },
   async contrats() {
     const p = panel('contrats');
     p.innerHTML = '<span class="loader">Chargement</span>';

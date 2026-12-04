@@ -14,6 +14,7 @@ import { askCabinet, sendFinal, signButtons, filename } from '../contract-bot.mj
 import { dm, dmFile, channelFile } from '../discord.mjs';
 import { displayName } from '../services.mjs';
 import { draftRights } from '../payments.mjs';
+import { onBehalf, holdForCompany, newToken } from '../on-behalf.mjs';
 
 const GOLD = 0xB08D57;
 const SITE_URL = () => (process.env.SITE_URL || '').replace(/\/$/, '');
@@ -122,7 +123,9 @@ route('GET', '/api/contracts/context', async ({ user }) => {
   const mine = await companiesOf(user), companies = canDraftOnSite(user) ? mine : [];
   const cases = (await all('cases')).filter(k => k.client_id === user.id && !['cloture', 'refuse'].includes(k.status))
     .map(k => ({ number: k.number, company: k.client_kind === 'entreprise' ? k.company : null, title: k.title }));
-  return json({ access: canDraftOnSite(user), represents: mine.length, rights: draftRights(user), me_name: user.rp_name || displayName(user), companies: companies.map(c => ({ id: c.id, name: c.name, sector: c.sector, activity: c.activity, address: c.address })), cases });
+  return json({ access: canDraftOnSite(user), represents: mine.length, rights: draftRights(user), me_name: user.rp_name || displayName(user), companies: await Promise.all(companies.map(async c => ({ id: c.id, name: c.name, sector: c.sector, activity: c.activity, address: c.address,
+    // Membre du cabinet qui rédige pour une entreprise cliente : l'acte part à la signature de ses représentants
+    ...(user.role >= 1 && !c.internal && !c.rep_ids.includes(user.id) ? { on_behalf: true, reps: (await Promise.all(c.rep_ids.map(id => get('users', id)))).filter(Boolean).map(u => u.rp_name || displayName(u)) } : {}) }))), cases });
 }, { auth: 'user' });
 
 // Lit et contrôle le formulaire → données du contrat (le secteur vient du registre, jamais du formulaire)
@@ -202,6 +205,13 @@ route('POST', '/api/contracts', async ({ req, user }) => {
   const { co, case_number, data } = await readForm(req, user);
   const found = await findCaseForContract({ number: case_number, company: co.name, siteUserId: user.id, staff: user.role >= 1 });
   if (found.err) fail(400, found.err);
+  if (onBehalf(user, co)) {
+    let h = await createContract(data);
+    h = found.kase ? await attachToCase(h, found.kase, user.id) : await autoFile(h, user.id);
+    h = await holdForCompany(h, co, user);
+    await caseNote(h, `préparé par ${data.drafted_by} pour l’entreprise, en attente de la signature de son représentant`);
+    return json({ contract: contractSummary(h), sign_link: null, awaiting_company: true, case_number: h.case_id ? (await get('cases', h.case_id))?.number || null : null }, 201);
+  }
   let c = await createContract({ ...data, sign_token: crypto.randomBytes(18).toString('base64url') });
   c = found.kase ? await attachToCase(c, found.kase, user.id) : await autoFile(c, user.id);
   c = await signContract(c, 'employer', { name: data.employer_name, discord_id: user.discord_id || null });
@@ -220,14 +230,43 @@ route('POST', '/api/contracts', async ({ req, user }) => {
 // Mes contrats : comme représentant d'entreprise ou comme salarié
 route('GET', '/api/contracts/mine', async ({ user }) => {
   const mine = new Set((await companiesOf({ ...user, role: 0 })).map(c => c.id));
-  const list = (await listContracts()).filter(c => c.employer_user_id === user.id || mine.has(c.company_id) || c.employee_user_id === user.id || c.client_ids.includes(user.id)
+  const list = (await listContracts()).filter(c => c.employer_user_id === user.id || c.drafted_by_id === user.id || mine.has(c.company_id) || c.employee_user_id === user.id || c.client_ids.includes(user.id)
     || (user.discord_id && (c.employee_discord_id === user.discord_id || c.employer_discord_id === user.discord_id)));
   return json({ contracts: list.map(c => {
     const asEmployer = c.employer_user_id === user.id || mine.has(c.company_id) || (user.discord_id && c.employer_discord_id === user.discord_id) || c.client_ids.includes(user.id);
     return { ...contractSummary(c), role: asEmployer ? 'employeur' : 'salarie', start_date: c.start_date, can_delete: canDelete(c, user), can_edit: canEdit(c, user), has_discord: !!c.employee_discord_id,
       can_send: (user.role >= 1 || c.employer_user_id === user.id) && c.status === 'signature' && !c.signatures?.employee && needsCounter(c),
-      sign_link: asEmployer && c.status === 'signature' && !c.signatures?.employee && c.sign_token ? signLink(c) : null };
+      sign_link: asEmployer && c.status === 'signature' && !c.signatures?.employee && c.sign_token ? signLink(c) : null,
+      can_sign_company: c.status === 'entreprise' && mine.has(c.company_id), drafted_by: c.drafted_for_company ? c.drafted_by || null : null };
   }) });
+}, { auth: 'user' });
+
+// Acte préparé par le cabinet : le représentant de l'entreprise le signe (ou le refuse) depuis son espace client
+route('POST', '/api/contracts/:id/company-sign', async ({ req, params, user }) => {
+  const c = await getContract(int(params.id, 'id'));
+  const mine = new Set((await companiesOf({ ...user, role: 0 })).map(x => x.id));
+  if (!c || !mine.has(c.company_id)) fail(404, 'Contrat introuvable.');
+  if (c.status !== 'entreprise') fail(400, `Ce contrat est « ${contractStatus[c.status] || c.status} ».`);
+  const b = await readJson(req, 2000), name = user.rp_name || displayName(user);
+  if (b.action === 'refuse') {
+    const out = await refuseContract(c, { name });
+    await caseNote(out, `refusé pour l’entreprise par ${name}`);
+    return json({ contract: contractSummary(out) });
+  }
+  if (b.action !== 'sign') fail(400, 'Action inconnue.');
+  const title = str(b.title, 'Votre fonction', { optional: true, max: 60 }) || c.employer_title || 'Gérant';
+  const token = needsCounter(c) ? newToken() : null;
+  const patch = { employer_name: name, employer_title: title, employer_user_id: user.id, employer_discord_id: user.discord_id || null, sign_token: token };
+  await update('contracts', c.id, patch);
+  const s = await signContract({ ...c, ...patch }, 'employer', { name, discord_id: user.discord_id || null });
+  await caseNote(s, `signé pour l’entreprise par ${name}`);
+  if (s.status === 'validation') await askCabinet(s);
+  else if (s.employee_discord_id) {
+    await dmFile(s.employee_discord_id, { embeds: [{ color: GOLD, title: `${titleOf(s)} — ${s.ref}`,
+      description: `**${s.company}** vous adresse ${s.doc ? 'un document' : 'un contrat'} à signer.\n\nLisez-le, puis signez-le avec le bouton ci-dessous ou sur le site.`,
+      footer: { text: 'Dominion Law Firm - Avocat & Conseil · Signature électronique' } }], components: signButtons(s.id) }, filename(s), await contractPdf(s)).catch(() => null);
+  }
+  return json({ contract: contractSummary(s), sign_link: token ? signLink(s) : null });
 }, { auth: 'user' });
 
 // Suppression : la direction et les responsables, ou l'auteur tant que le contrat n'est pas validé par le cabinet

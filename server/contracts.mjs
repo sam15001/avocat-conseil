@@ -26,7 +26,7 @@ export const titleOf = c => docOf(c)?.titleOf?.(c.fields) || docOf(c)?.title || 
 export const partyName = c => c.doc ? (c.party?.name || '') : `${c.employee?.first_name || ''} ${c.employee?.last_name || ''}`.trim();
 // Le document attend-il la signature d'une autre partie (salarié, cocontractant) ?
 export const needsCounter = c => c.doc ? !!docOf(c)?.party?.countersign : true;
-export const contractStatus = { signature: 'En attente des signatures', validation: 'En attente de validation du cabinet', valide: 'Validé', refuse: 'Refusé' };
+export const contractStatus = { entreprise: 'À signer par l’entreprise', signature: 'En attente des signatures', validation: 'En attente de validation du cabinet', valide: 'Validé', refuse: 'Refusé' };
 
 const MONTHS = ['janvier', 'février', 'mars', 'avril', 'mai', 'juin', 'juillet', 'août', 'septembre', 'octobre', 'novembre', 'décembre'];
 export const dateFr = iso => { const [y, m, d] = String(iso).slice(0, 10).split('-'); return `${Number(d) === 1 ? '1er' : Number(d)} ${MONTHS[Number(m) - 1]} ${y}`; };

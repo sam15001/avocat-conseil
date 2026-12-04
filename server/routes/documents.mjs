@@ -12,6 +12,7 @@ import { askCabinet, signButtons, filename } from '../contract-bot.mjs';
 import { dmFile, channelFile } from '../discord.mjs';
 import { displayName } from '../services.mjs';
 import { draftRights } from '../payments.mjs';
+import { onBehalf, holdForCompany } from '../on-behalf.mjs';
 
 const GOLD = 0xB08D57;
 const SITE_URL = () => (process.env.SITE_URL || '').replace(/\/$/, '');
@@ -86,6 +87,14 @@ route('POST', '/api/documents', async ({ req, user }) => {
   const { co, case_number, d, data } = await readDoc(req, user);
   const found = data.individual && !case_number ? {} : await findCaseForContract({ number: case_number, company: co.name, siteUserId: user.id, staff: user.role >= 1 });
   if (found.err) fail(400, found.err);
+  // Rédigé par le cabinet pour une entreprise cliente : son représentant signe d'abord, depuis son espace client
+  if (onBehalf(user, co)) {
+    let h = await createContract(data);
+    h = found.kase ? await attachToCase(h, found.kase, user.id) : await autoFile(h, user.id);
+    h = await holdForCompany(h, co, user);
+    await caseNote(h, `préparé par ${data.drafted_by} pour l’entreprise, en attente de la signature de son représentant`);
+    return json({ contract: contractSummary(h), sign_link: null, awaiting_company: true, case_number: h.case_id ? (await get('cases', h.case_id))?.number || null : null }, 201);
+  }
   const counter = needsCounter(data);
   let c = await createContract({ ...data, ...(counter ? { sign_token: crypto.randomBytes(18).toString('base64url') } : {}) });
   c = found.kase ? await attachToCase(c, found.kase, user.id) : await autoFile(c, user.id);

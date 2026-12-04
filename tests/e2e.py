@@ -996,6 +996,30 @@ with sync_playwright() as p:
     check('Paiement « en mon nom » : pas d’accès B2B, actes immobiliers proposés', ow.locator('[data-item=acces]').count() == 0 and ow.locator('[data-item=bail_habitation]').count() == 1 and ow.locator('[data-item=CDI]').count() == 0)
     ow.screenshot(path=f'{SHOTS}/24c-paiement-particulier.png', full_page=True)
     ow_ctx.close()
+    print('\n[10g ter] Le cabinet rédige pour une entreprise cliente : son représentant signe ensuite')
+    st, actx = api(a1, '/contracts/context')
+    barc = [x for x in actx['companies'] if x['id'] == bar_id][0]
+    check('Avocat : entreprises clientes proposées « pour le compte de », avec leurs représentants', barc.get('on_behalf') is True and len(barc.get('reps', [])) >= 1, barc)
+    PS = {'doc': 'prestation_services', 'company_id': bar_id, 'employer_name': barc['reps'][0], 'employer_title': 'Gérant', 'party': {'name': 'Mia Lopez'}, 'clauses': [], 'extra_clauses': '',
+          'fields': {'prestations': 'Animation du vendredi soir', 'prix': '12.000', 'paiement': 'Chaque semaine', 'debut': '2026-12-11'}}
+    st, kob = api(a1, '/documents', 'POST', PS)
+    check('Acte préparé par l’avocat : pas signé par lui, en attente de l’entreprise, aucun lien pour l’autre partie', st == 201 and kob.get('awaiting_company') and kob['contract']['status'] == 'entreprise' and kob.get('sign_link') is None and not kob['contract']['signatures'].get('employer'), (st, kob))
+    mine_c = {x['id']: x for x in api(c, '/contracts/mine')[1]['contracts']}
+    row = mine_c.get(kob['contract']['id'], {})
+    check('Représentant : l’acte apparaît « À signer par l’entreprise » avec le nom de l’avocat', row.get('can_sign_company') and row.get('drafted_by') and row.get('status_label') == 'À signer par l’entreprise', row)
+    check('L’avocat ne peut pas signer à la place de l’entreprise', api(a1, f"/contracts/{kob['contract']['id']}/company-sign", 'POST', {'action': 'sign'})[0] == 404)
+    st, sob = api(c, f"/contracts/{kob['contract']['id']}/company-sign", 'POST', {'action': 'sign'})
+    check('Signature du représentant : signé à son nom, lien de signature créé pour l’autre partie', st == 200 and sob['contract']['status'] == 'signature' and 'signer-contrat.html?t=' in (sob.get('sign_link') or '') and sob['contract']['signatures'].get('employer'), (st, sob))
+    check('… une seconde signature est refusée', api(c, f"/contracts/{kob['contract']['id']}/company-sign", 'POST', {'action': 'sign'})[0] == 400)
+    st, kob3 = api(a1, '/documents', 'POST', PS)
+    st, rob = api(c, f"/contracts/{kob3['contract']['id']}/company-sign", 'POST', {'action': 'refuse'})
+    check('Le représentant peut refuser l’acte préparé', st == 200 and rob['contract']['status'] == 'refuse', (st, rob))
+    a1.goto(BASE + '/espace-avocat.html'); a1.wait_for_selector('[data-tab=rediger]'); a1.click('[data-tab=rediger]'); a1.wait_for_selector('#rd-panel [data-pick=prestation_services]')
+    a1.click('#rd-panel [data-pick=prestation_services]'); a1.wait_for_selector('#df'); a1.select_option('#df-co', str(bar_id)); a1.wait_for_timeout(200)
+    check('Espace avocat › Rédiger : formulaire « pour le compte de », bouton « Envoyer à l’entreprise »', a1.is_visible('#df-behalf') and 'Représentant qui signera' in a1.inner_text('label[for=df-en]') and 'Envoyer à l’entreprise' in a1.inner_text('#df-send'), a1.inner_text('#df-send'))
+    a1.screenshot(path=f'{SHOTS}/24f-avocat-redige.png', full_page=True)
+    c.goto(BASE + '/espace-client.html#contrats'); c.wait_for_selector('.doc-row')
+    c.screenshot(path=f'{SHOTS}/24g-entreprise-signe.png', full_page=True)
     for who, shot in (('citoyen4', '24d-bibliotheque-mobile'), ('citoyen3', '24e-contrats-mobile')):
         m_ctx, m = login(browser, who, mobile=True)
         m.goto(BASE + '/espace-client.html#contrats'); m.wait_for_selector('#lib-grid .lib-tile')
@@ -1065,6 +1089,9 @@ with sync_playwright() as p:
     mock('/mock/messages', 'DELETE')
     RI = {'doc': 'reglement_interieur', 'company_id': seeded['Vanilla Unicorn']['id'], 'fields': {'horaires': 'Ouverture de 20 h à 4 h.', 'tenue': 'Tenue correcte exigée.',
           'interdits': 'Consommer de l’alcool pendant le service\nUtiliser son téléphone en salle', 'sanctions': 'Rappel à l’ordre\nAvertissement\nLicenciement', 'effet': date.today().isoformat()}}
+    # La direction rédige ici comme représentante de l'entreprise (sinon l'acte attendrait la signature d'un représentant)
+    vu = [x for x in api(r, '/admin/companies')[1]['companies'] if x['id'] == seeded['Vanilla Unicorn']['id']][0]
+    api(r, f"/admin/companies/{vu['id']}", 'PUT', {'name': vu['name'], 'sector': vu['sector'], 'activity': vu.get('activity') or '', 'address': vu.get('address') or '', 'rep_ids': list({*vu.get('rep_ids', []), api(d, '/me')[1]['user']['id']})})
     st, dri = api(d, '/documents', 'POST', RI)
     check('Règlement intérieur (sans autre signataire) : directement en validation, sans lien', st == 201 and dri['contract']['status'] == 'validation' and dri['sign_link'] is None, (st, dri))
     check('… le cabinet reçoit le bouton « Valider »', any('cvalid:' in json.dumps(x) and dri['contract']['ref'] in json.dumps(x) for x in messages(CH['requests'])))

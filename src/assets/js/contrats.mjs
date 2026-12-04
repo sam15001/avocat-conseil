@@ -8,9 +8,21 @@ const STD_MAX = 3;
 const tierPill = premium => premium ? '<span class="pill tier-premium">Premium</span>' : '<span class="pill tier-std">Standard</span>';
 
 const TYPES = { CDI: 'CDI — durée indéterminée', CDD: 'CDD — durée déterminée', CTT: 'CTT — travail temporaire' };
-const STATUS = { signature: ['En attente de signature', 's-attente'], validation: ['À valider par le cabinet', 's-attribue'], valide: ['Validé', 's-cloture'], refuse: ['Refusé', 's-refuse'] };
+const STATUS = { entreprise: ['À signer par l’entreprise', 's-attente_docs'], signature: ['En attente de signature', 's-attente'], validation: ['À valider par le cabinet', 's-attribue'], valide: ['Validé', 's-cloture'], refuse: ['Refusé', 's-refuse'] };
 const pill = c => { const [l, k] = STATUS[c.status] || [c.status_label, 's-recue']; return `<span class="pill ${k}">${esc(l)}</span>`; };
 const today = () => new Date().toISOString().slice(0, 10);
+// Membre du cabinet qui prépare l'acte d'une entreprise cliente : son représentant le signe ensuite depuis son espace client
+function behalf(f, co, ids) {
+  const on = !!co?.on_behalf, en = $(ids.en, f), lab = en && f.querySelector(`label[for="${en.id}"]`), note = $(ids.note, f);
+  if (lab) lab.textContent = on ? 'Représentant qui signera pour l’entreprise' : 'Signataire pour l’entreprise';
+  if (en && on && (!en.dataset.touched)) en.value = co.reps?.[0] || '';
+  if (en) en.oninput = () => { en.dataset.touched = '1'; };
+  if (note) { note.hidden = !on; note.innerHTML = on ? (co.reps?.length ? `Vous préparez cet acte pour <b>${esc(co.name)}</b>. Il part d’abord à son représentant (${co.reps.map(esc).join(', ')}), qui le relit et le signe dans son espace client ; l’autre partie reçoit ensuite son lien de signature.`
+    : `<b>${esc(co.name)}</b> n’a aucun représentant enregistré : ajoutez-en un dans Administration › Entreprises, sinon personne ne pourra signer l’acte pour elle.`) : ''; }
+  const ok = $(ids.ok, f)?.closest('label');
+  if (ok) ok.lastChild.textContent = on ? ' J’ai relu l’acte : je l’envoie à l’entreprise pour signature.' : ok.dataset.text || ok.lastChild.textContent;
+  return on;
+}
 // « Envoyer au salarié », « Envoyer au locataire », « Renvoyer à l’acquéreur »…
 const sendLabel = c => { const who = (c.doc && c.party_label ? c.party_label : 'Le salarié').replace(/^Le /, 'au ').replace(/^La /, 'à la ').replace(/^L’/, 'à l’'); return `${c.has_discord ? 'Renvoyer' : 'Envoyer'} ${who}`; };
 
@@ -107,7 +119,8 @@ export async function contractsPanel(p) {
     if (!hasCo) return needCompany(t);
     payFor(t, false);
   };
-  p.addEventListener('click', e => { const b = e.target.closest('[data-pick]'); if (b && p.contains(b)) pick(b.dataset.pick); });
+  // onclick (et non addEventListener) : le panneau est redessiné à chaque rechargement, un seul écouteur à la fois
+  p.onclick = e => { const b = e.target.closest('[data-pick]'); if (b && p.contains(b)) pick(b.dataset.pick); };
 
   // Mes documents
   $('#docs-more', p)?.addEventListener('click', e => { $$('.doc-row[hidden]', p).forEach(r => { r.hidden = false; }); e.currentTarget.remove(); });
@@ -121,6 +134,18 @@ export async function contractsPanel(p) {
   $$('[data-edit-ct]', p).forEach(b => b.onclick = () => openEdit(+b.dataset.editCt));
   { const m = new URLSearchParams(location.search).get('modifier'); if (m && ctx.access) openEdit(+m); }
   $$('[data-send]', p).forEach(b => b.onclick = async () => { if (await sendToEmployee(contracts.find(x => x.id === +b.dataset.send))) reload(); });
+  $$('[data-csign]', p).forEach(b => b.onclick = async () => {
+    if (!await confirmModal(`Signer ${b.dataset.ref} pour ${b.dataset.co} ?`, `Vous signez électroniquement, en votre nom (${ctx.me_name}), comme représentant de l’entreprise. Relisez le PDF avant de signer : l’autre partie recevra ensuite son lien de signature.`, { confirm: 'Signer' })) return;
+    try {
+      const r = await api(`/contracts/${b.dataset.csign}/company-sign`, { method: 'POST', body: { action: 'sign' } });
+      toast('Signé pour l’entreprise.'); await reload();
+      if (r.sign_link) { formBox.innerHTML = ''; const nb = document.getElementById('ct-form'); if (nb) { nb.innerHTML = `<div class="card cf-done"><h3 style="margin-top:0">${esc(r.contract.ref)} signé pour l’entreprise</h3><p>Envoyez ce lien à <b>${esc(r.contract.employee_name)}</b> : il relit le document et le signe en recopiant son nom.</p><div class="cf-link"><input class="input" readonly value="${esc(r.sign_link)}" aria-label="Lien de signature"><button class="btn" data-copy="${esc(r.sign_link)}">Copier le lien</button></div></div>`; $('[data-copy]', nb).onclick = () => copy(r.sign_link); nb.scrollIntoView({ behavior: 'smooth' }); } }
+    } catch (e) { toast(e.message, 'error'); }
+  });
+  $$('[data-crefuse]', p).forEach(b => b.onclick = async () => {
+    if (!await confirmModal(`Refuser ${b.dataset.ref} ?`, 'L’acte ne sera pas signé et ne vaudra rien. Le cabinet est prévenu ; écrivez-lui si une correction suffit.', { confirm: 'Refuser', danger: true })) return;
+    try { await api(`/contracts/${b.dataset.crefuse}/company-sign`, { method: 'POST', body: { action: 'refuse' } }); toast('Acte refusé.'); reload(); } catch (e) { toast(e.message, 'error'); }
+  });
   $$('[data-del-ct]', p).forEach(b => b.onclick = async () => {
     if (!await confirmModal(`Supprimer le contrat ${b.dataset.ref} ?`, 'Il disparaît définitivement du site, pour vous comme pour l’autre partie. Le lien de signature ne fonctionnera plus.', { confirm: 'Supprimer', danger: true })) return;
     try { await api(`/contracts/${b.dataset.delCt}`, { method: 'DELETE' }); toast('Contrat supprimé.'); reload(); } catch (e) { toast(e.message, 'error'); }
@@ -141,9 +166,10 @@ function docRow(c, hidden) {
   return `<article class="doc-row"${hidden ? ' hidden' : ''}>
     <div class="doc-main"><p class="doc-type">${esc(c.type)}${c.tier === 'premium' ? ' ' + tierPill(true) : ''}</p>
       <p class="doc-meta"><b>${esc(c.ref)}</b> · ${fmtDate(c.created_at)}</p>
-      <p class="doc-who">${who || '<span class="muted">—</span>'}${c.role === 'salarie' ? ' <span class="muted">(vous)</span>' : ''}</p></div>
+      <p class="doc-who">${who || '<span class="muted">—</span>'}${c.role === 'salarie' ? ' <span class="muted">(vous)</span>' : ''}</p>
+      ${c.drafted_by && c.status === 'entreprise' ? `<p class="doc-meta">Préparé par le cabinet (${esc(c.drafted_by)}) : relisez le PDF, puis signez.</p>` : ''}</div>
     <div class="doc-state">${pill(c)}</div>
-    <div class="doc-actions">${c.can_send ? `<button class="btn btn-sm" data-send="${c.id}">${sendLabel(c)}</button>` : ''}${c.sign_link ? `<button class="btn btn-ghost btn-sm" data-copy="${esc(c.sign_link)}">Copier le lien</button>` : ''}<a class="btn btn-ghost btn-sm" href="/api/contracts/${c.id}/pdf" target="_blank" rel="noopener">PDF</a>${c.can_edit ? `<button class="btn btn-ghost btn-sm" data-edit-ct="${c.id}">Modifier</button>` : ''}${c.can_delete ? `<button class="btn btn-quiet btn-sm" data-del-ct="${c.id}" data-ref="${esc(c.ref)}">Supprimer</button>` : ''}</div>
+    <div class="doc-actions">${c.can_sign_company ? `<button class="btn btn-sm" data-csign="${c.id}" data-ref="${esc(c.ref)}" data-co="${esc(c.company)}">Signer pour l’entreprise</button><button class="btn btn-quiet btn-sm" data-crefuse="${c.id}" data-ref="${esc(c.ref)}">Refuser</button>` : ''}${c.can_send ? `<button class="btn btn-sm" data-send="${c.id}">${sendLabel(c)}</button>` : ''}${c.sign_link ? `<button class="btn btn-ghost btn-sm" data-copy="${esc(c.sign_link)}">Copier le lien</button>` : ''}<a class="btn btn-ghost btn-sm" href="/api/contracts/${c.id}/pdf" target="_blank" rel="noopener">PDF</a>${c.can_edit ? `<button class="btn btn-ghost btn-sm" data-edit-ct="${c.id}">Modifier</button>` : ''}${c.can_delete ? `<button class="btn btn-quiet btn-sm" data-del-ct="${c.id}" data-ref="${esc(c.ref)}">Supprimer</button>` : ''}</div>
   </article>`;
 }
 
@@ -167,7 +193,7 @@ function openForm(box, ctx, done, edit = null) {
         <div class="field" id="cf-dur" ${firstType === 'CDI' ? 'hidden' : ''}><label for="cf-d">Durée</label><input class="input" id="cf-d" name="duration" maxlength="60" placeholder="Ex. : 3 mois"></div>
         <div class="field"><label for="cf-en">Signataire pour l’entreprise (employeur)</label><input class="input" id="cf-en" name="employer_name" maxlength="80" value="${esc(ctx.me_name || '')}" placeholder="Ex. : Tony Castellano"></div>
         <div class="field"><label for="cf-et">Sa fonction dans l’entreprise</label><input class="input" id="cf-et" name="employer_title" maxlength="60" value="Gérant"></div>
-      </div>
+      </div><p class="hint cf-behalf" id="cf-behalf" hidden></p>
     </fieldset>
 
     <fieldset class="cf-step"><legend><span class="n">2</span>Le salarié</legend>
@@ -216,7 +242,7 @@ function openForm(box, ctx, done, edit = null) {
 
     ${edit ? `<p class="cf-warn">Le contrat garde sa référence ${esc(edit.ref)}, mais les signatures sont annulées : vous re-signez pour l’entreprise, puis le salarié signe la nouvelle version${edit.status === 'valide' ? ' et un avocat la valide à nouveau' : ''}.</p>` : ''}
     <label class="check"><input type="checkbox" id="cf-ok" required> J’ai relu le contrat et je le signe électroniquement pour l’entreprise.</label>
-    <div class="cf-actions"><button type="button" class="btn btn-ghost" id="cf-prev">Aperçu du contrat (PDF)</button><button type="submit" class="btn">${edit ? 'Enregistrer et renvoyer au salarié' : 'Signer et envoyer au salarié'}</button></div>
+    <div class="cf-actions"><button type="button" class="btn btn-ghost" id="cf-prev">Aperçu du contrat (PDF)</button><button type="submit" class="btn" id="cf-send">${edit ? 'Enregistrer et renvoyer au salarié' : 'Signer et envoyer au salarié'}</button></div>
     <p class="hint" style="margin:0">Après votre signature, le salarié signe en ligne, puis un avocat du cabinet valide le contrat. Chacun reçoit ensuite la version définitive.</p>
   </form>`;
   const f = $('#cf', box);
@@ -262,6 +288,8 @@ function openForm(box, ctx, done, edit = null) {
       : `Le salarié aura ${age} ans : moins de 21 ans, il ne pourra ni vendre ni servir d’alcool ou de tabac (Code pénal, art. 430-3 et 430-4). Une clause est ajoutée d’office.`;
   };
   const renderCompany = () => {
+    const okl = $('#cf-ok', f).closest('label'); okl.dataset.text ||= okl.lastChild.textContent;
+    if (!edit) $('#cf-send', f).textContent = behalf(f, st.company, { en: '#cf-en', note: '#cf-behalf', ok: '#cf-ok' }) ? 'Envoyer à l’entreprise pour signature' : 'Signer et envoyer au salarié';
     const s = sector();
     $('#cf-sector', f).innerHTML = st.company ? `<span class="pill">${esc(s?.label || 'Autre activité')}</span> <span class="muted">${esc(st.company.activity || s?.example || '')}</span>${s?.note ? `<p class="cf-note">${esc(s.note)}</p>` : ''}` : '';
     if (!$('#cf-wp', f).value || $('#cf-wp', f).dataset.auto) { $('#cf-wp', f).value = st.company?.address || ''; $('#cf-wp', f).dataset.auto = '1'; }
@@ -366,6 +394,11 @@ function openForm(box, ctx, done, edit = null) {
     const btn = f.querySelector('[type=submit]'); btn.disabled = true;
     try {
       const r = await api(edit ? `/contracts/${edit.id}` : '/contracts', { method: edit ? 'PUT' : 'POST', body: body() });
+      if (r.awaiting_company) {
+        box.innerHTML = `<div class="card cf-done"><h3 style="margin-top:0">Contrat ${esc(r.contract.ref)} envoyé à ${esc(r.contract.company)}</h3>
+          <p>Son représentant le reçoit dans son espace client (onglet Contrats) et par message privé Discord. Dès qu’il l’a signé, le salarié reçoit son lien, puis le contrat revient au cabinet pour validation.</p></div>`;
+        toast('Envoyé à l’entreprise pour signature.'); const keep = box.innerHTML; await done(); const nb = document.getElementById('ct-form'); if (nb) nb.innerHTML = keep; return;
+      }
       box.innerHTML = `<div class="card cf-done"><h3 style="margin-top:0">Contrat ${esc(r.contract.ref)} ${edit ? 'modifié et re-signé' : 'signé'} pour l’entreprise</h3>
         <p>Envoyez ce lien à <b>${esc(r.contract.employee_name)}</b> : il ouvre le lien (sans compte ni Discord), relit le contrat et le signe en recopiant son prénom et son nom.${r.dm ? ' Il l’a aussi reçu en message privé Discord.' : r.dm === false ? ' <span class="muted">(Message privé Discord impossible : envoyez-lui le lien.)</span>' : ''}</p>
         <div class="cf-link"><input class="input" readonly value="${esc(r.sign_link)}" aria-label="Lien de signature"><button class="btn" data-copy="${esc(r.sign_link)}">Copier le lien</button></div>
@@ -508,7 +541,7 @@ function openDocForm(box, ctx, done, preselect = null, solo = false) {
         <div class="field"><label for="df-co">Entreprise</label><select class="input" id="df-co" name="company_id">${ctx.companies.length > 1 ? '<option value="">Choisir l’entreprise…</option>' : ''}${ctx.companies.map(c => `<option value="${c.id}">${esc(c.name)}</option>`).join('')}</select></div>
         <div class="field"><label for="df-en">Signataire pour l’entreprise</label><input class="input" id="df-en" maxlength="80" value="${esc(ctx.me_name || '')}" placeholder="Ex. : Tony Castellano"></div>
         <div class="field"><label for="df-et">Sa fonction dans l’entreprise</label><input class="input" id="df-et" name="employer_title" maxlength="60" value="Gérant"></div>
-      </div>`}
+      </div><p class="hint cf-behalf" id="df-behalf" hidden></p>`}
       <div class="field"><label for="df-doc">Document</label><select class="input" id="df-doc">${fams.map(([k, l, list]) => `<optgroup label="${esc(l)}">${list.map(d => `<option value="${d.key}" ${M[d.key]?.active ? '' : 'disabled'} ${d === first ? 'selected' : ''}>${esc(d.title)}${M[d.key]?.active ? (M[d.key].premium ? ' · Premium' : '') : ' · module non souscrit'}</option>`).join('')}</optgroup>`).join('')}</select>
         <div id="df-info" class="cf-sector"></div></div>
     </fieldset>
@@ -561,8 +594,10 @@ function openDocForm(box, ctx, done, preselect = null, solo = false) {
         <textarea class="input" data-dclt="${c.id}" rows="3" maxlength="900" hidden>${esc(c.text)}</textarea></div>`).join('')}</div>
       <div class="field${pr ? '' : ' off'}"><label for="df-x">Clause libre (facultatif)</label><textarea class="input" id="df-x" maxlength="1500" rows="3" ${pr ? 'placeholder="Une clause par ligne"' : 'disabled placeholder="Réservée à la formule Premium (3 semaines)"'}></textarea></div>`;
     $$('[data-dcl]', f).forEach(c => c.onchange = () => { $(`[data-dclt="${c.dataset.dcl}"]`, f).hidden = !c.checked; });
-    $('#df-send', f).textContent = pt?.countersign ? `Signer et envoyer ${pt.kind === 'salarie' ? 'au salarié' : 'à l’autre partie'}` : 'Signer et envoyer au cabinet';
-    $('#df-after', f).textContent = pt?.countersign ? 'Après votre signature, l’autre partie signe en ligne, puis un avocat du cabinet valide le document.' : 'Après votre signature, un avocat du cabinet valide le document. Vous recevez ensuite la version définitive.';
+    const okl = $('#df-ok', f).closest('label'); okl.dataset.text ||= okl.lastChild.textContent;
+    const ob = behalf(f, co, { en: '#df-en', note: '#df-behalf', ok: '#df-ok' });
+    $('#df-send', f).textContent = ob ? 'Envoyer à l’entreprise pour signature' : pt?.countersign ? `Signer et envoyer ${pt.kind === 'salarie' ? 'au salarié' : 'à l’autre partie'}` : 'Signer et envoyer au cabinet';
+    $('#df-after', f).textContent = ob ? 'L’entreprise relit et signe l’acte dans son espace client, puis l’autre partie signe en ligne, puis un avocat du cabinet le valide.' : pt?.countersign ? 'Après votre signature, l’autre partie signe en ligne, puis un avocat du cabinet valide le document.' : 'Après votre signature, un avocat du cabinet valide le document. Vous recevez ensuite la version définitive.';
   };
   $('#df-doc', f).onchange = render; if (!solo) $('#df-co', f).onchange = render;
   bindMoney(f);
@@ -601,13 +636,16 @@ function openDocForm(box, ctx, done, preselect = null, solo = false) {
     try {
       const r = await api('/documents', { method: 'POST', body: body() });
       const c = r.contract;
-      box.innerHTML = `<div class="card cf-done"><h3 style="margin-top:0">${esc(c.type_label)} ${esc(c.ref)} signé ${solo ? 'en votre nom' : 'pour l’entreprise'}</h3>
+      box.innerHTML = r.awaiting_company ? `<div class="card cf-done"><h3 style="margin-top:0">${esc(c.type_label)} ${esc(c.ref)} envoyé à ${esc(c.company)}</h3>
+        <p>Son représentant le reçoit dans son espace client (onglet Contrats) et par message privé Discord. Dès qu’il l’a signé, l’autre partie reçoit son lien, puis l’acte revient au cabinet pour validation.</p>
+        ${r.case_number ? `<p class="muted">Joint au dossier ${esc(r.case_number)}.</p>` : ''}</div>`
+        : `<div class="card cf-done"><h3 style="margin-top:0">${esc(c.type_label)} ${esc(c.ref)} signé ${solo ? 'en votre nom' : 'pour l’entreprise'}</h3>
         ${r.sign_link ? `<p>Envoyez ce lien à <b>${esc(c.employee_name)}</b> : il ouvre le lien (sans compte ni Discord), relit le document et le signe en recopiant son nom.${r.dm ? ' Il l’a aussi reçu en message privé Discord.' : r.dm === false ? ' <span class="muted">(Message privé Discord impossible : envoyez-lui le lien.)</span>' : ''}</p>
         <div class="cf-link"><input class="input" readonly value="${esc(r.sign_link)}" aria-label="Lien de signature"><button class="btn" data-copy="${esc(r.sign_link)}">Copier le lien</button></div>`
         : '<p>Le document part directement en validation auprès d’un avocat du cabinet.</p>'}
         ${r.case_number ? `<p class="muted">Joint au dossier ${esc(r.case_number)}.</p>` : ''}
         <p class="muted" style="margin-bottom:0">Vous suivez son état dans « Mes contrats et documents ».</p></div>`;
-      toast('Document signé et envoyé.');
+      toast(r.awaiting_company ? 'Envoyé à l’entreprise pour signature.' : 'Document signé et envoyé.');
       const keep = box.innerHTML; await done(); const nb = document.getElementById('ct-form');
       if (nb) { nb.innerHTML = keep; $('[data-copy]', nb)?.addEventListener('click', ev => copy(ev.target.dataset.copy)); }
     } catch (err) { toast(err.message, 'error'); btn.disabled = false; }
