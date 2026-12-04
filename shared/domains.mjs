@@ -164,7 +164,17 @@ export const DOC_MODULES = [
     ['Recouvrement de loyers impayés', 12900, '/ acte', 'Mise en demeure, négociation d’un échéancier et suivi du paiement.'],
     ['Litige locatif ou immobilier', 19900, '/ acte', 'Dépôt de garantie, dégradations, vices, occupation sans droit : défense de vos intérêts.'],
     ['Procédure de libération des lieux devant le juge', 29900, '/ acte', 'Saisine du juge pour obtenir le départ d’un occupant : aucune expulsion sans décision de justice.']] },
-  { domain: 'civil', group: 'Rédaction d\'actes · Actes entre particuliers', items: [['Reconnaissance de dette', 9900], ['Protocole transactionnel', 24900]] },
+  { domain: 'civil', group: 'Rédaction d\'actes · Actes entre particuliers', items: [['Reconnaissance de dette', 9900], ['Protocole transactionnel', 24900],
+    ['Acte de vente de véhicule', 9900], ['Contrat de location de véhicule', 7900], ['Contrat de vente d\'un bien', 6900], ['Contrat de prêt d\'argent', 9900],
+    ['Procuration', 6900], ['Contrat de dépôt et de garde', 6900], ['Attestation sur l\'honneur', 3900], ['Mise en demeure (courrier)', 5900]] },
+  { domain: 'affaires', group: 'Modules documentaires · Prestataires et partenaires', items: [
+    ['Contrat de prestataire indépendant', 19900], ['Accord de non-concurrence', 9900], ['Contrat de prestation de services', 19900], ['Contrat de partenariat', 24900],
+    ['Contrat de sponsoring', 14900], ['Contrat de franchise', 39900], ['Contrat de distribution', 29900], ['Contrat d\'agent commercial', 24900], ['Licence de marque', 24900],
+    ['Contrat de prestation événementielle', 14900], ['Contrat de transport et de livraison', 12900], ['Contrat d\'entretien et de maintenance', 12900],
+    ['Contrat de sécurité privée', 19900], ['Cession de fonds de commerce', 39900], ['Devis', 4900], ['Facture', 4900]] },
+  { domain: 'conseil', group: 'Rédaction d\'actes · Sur mesure', items: [
+    ['Contrat sur mesure', 29900, M, 'Tout contrat absent du catalogue : vous rédigez vos articles, un avocat les relit et valide l’acte.'],
+    ['Document sur mesure', 9900, M, 'Courrier, attestation ou acte unilatéral libre, relu et validé par un avocat.']] },
   // Grille tarifaire du cabinet (montants indicatifs, devis ferme à l'ouverture du dossier)
   { domain: 'conseil', group: 'Contrats de représentation continue · Particulier', items: [
     ['Représentation continue particulier — hebdomadaire', 49900, '/ semaine', 'Représentation juridique continue, tout inclus (supplément possible pour les très grosses affaires).'],

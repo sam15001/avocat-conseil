@@ -14,76 +14,138 @@ const today = () => new Date().toISOString().slice(0, 10);
 // « Envoyer au salarié », « Envoyer au locataire », « Renvoyer à l’acquéreur »…
 const sendLabel = c => { const who = (c.doc && c.party_label ? c.party_label : 'Le salarié').replace(/^Le /, 'au ').replace(/^La /, 'à la ').replace(/^L’/, 'à l’'); return `${c.has_discord ? 'Renvoyer' : 'Envoyer'} ${who}`; };
 
+// Contrats de travail présentés comme des modèles de la bibliothèque
+const WORK = [['CDI', 'Contrat à durée indéterminée (CDI)'], ['CDD', 'Contrat à durée déterminée (CDD)'], ['CTT', 'Contrat de travail temporaire (CTT)']];
+const POPULAR = ['CDI', 'bail_habitation', 'vente_vehicule', 'prestation_services', 'reconnaissance_dette', 'mise_en_demeure', 'nda', 'contrat_sur_mesure'];
+const norm = s => String(s || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '');
+const SHOWN = 6;
+
 export async function contractsPanel(p) {
   p.innerHTML = '<span class="loader">Chargement</span>';
   const [ctx, { contracts }, pay] = await Promise.all([api('/contracts/context'), api('/contracts/mine'), api('/payments')]);
-  const canNew = ctx.access && ctx.companies.length;
-  const M = ctx.rights.modules || {};
-  const canWork = canNew && ['CDI', 'CDD', 'CTT'].some(k => M[k]?.active), canDoc = canNew && DOCS.some(d => M[d.key]?.active);
-  const SOLO = ctx.rights.solo || {}, canSolo = DOCS.some(d => d.individual && SOLO[d.key]?.active);
-  p.innerHTML = `${subscriptionCard(pay)}
-    <div class="card"><div class="card-head"><h3>Mes contrats et documents</h3><div style="display:flex;gap:8px;flex-wrap:wrap">${canWork ? '<button class="btn" id="ct-new">Contrat de travail</button>' : ''}${canDoc ? '<button class="btn btn-ghost" id="doc-new">Autre document</button>' : ''}${canSolo ? '<button class="btn btn-ghost" id="solo-new">Acte en mon nom (immobilier, particuliers)</button>' : ''}</div></div>
-      ${contracts.length ? `<div class="table-wrap"><table class="data stack"><thead><tr><th>Référence</th><th>Au nom de</th><th>Destinataire</th><th>État</th><th></th></tr></thead><tbody>
-      ${contracts.map(c => `<tr><td data-label="Référence"><b>${esc(c.ref)}</b>${c.tier === 'premium' ? ' ' + tierPill(true) : ''}<br><span class="muted" style="font-size:.82rem">${esc(c.type)} · ${fmtDate(c.created_at)}</span></td>
-        <td data-label="Au nom de">${esc(c.company)}${c.sector_label ? `<br><span class="muted" style="font-size:.82rem">${esc(c.sector_label)}</span>` : ''}</td>
-        <td data-label="Destinataire">${c.employee_name ? esc(c.employee_name) : '<span class="muted">—</span>'}${c.position || c.role === 'salarie' ? `<br><span class="muted" style="font-size:.82rem">${esc(c.position || '')}${c.role === 'salarie' ? ' · vous' : ''}</span>` : ''}</td>
-        <td data-label="État">${pill(c)}</td>
-        <td><div style="display:flex;gap:6px;flex-wrap:wrap">${c.can_send ? `<button class="btn btn-sm" data-send="${c.id}">${sendLabel(c)}</button>` : ''}${c.sign_link ? `<button class="btn btn-ghost btn-sm" data-copy="${esc(c.sign_link)}">Copier le lien de signature</button>` : ''}<a class="btn btn-ghost btn-sm" href="/api/contracts/${c.id}/pdf" target="_blank" rel="noopener">PDF</a>${c.can_edit ? `<button class="btn btn-ghost btn-sm" data-edit-ct="${c.id}">Modifier</button>` : ''}${c.can_delete ? `<button class="btn btn-quiet btn-sm" data-del-ct="${c.id}" data-ref="${esc(c.ref)}">Supprimer</button>` : ''}</div></td></tr>`).join('')}
-      </tbody></table></div>` : `<p class="muted" style="margin:0">Aucun contrat pour le moment.</p>`}
-    </div>
-    ${!ctx.access ? ''
-    : !ctx.companies.length ? `<div class="card"><h3 style="margin-top:0">Aucune entreprise enregistrée</h3>
-      <p class="muted" style="margin:0">Pour rédiger des contrats et documents, le cabinet doit d’abord enregistrer votre entreprise et son secteur d’activité, avec vous comme représentant. Contactez votre avocat ou écrivez-nous.</p></div>` : ''}
+  const canNew = !!(ctx.access && ctx.companies.length);
+  const M = ctx.rights.modules || {}, SOLO = ctx.rights.solo || {};
+  // Chaque modèle : peut-on le rédiger maintenant, et à quel titre (entreprise ou en son nom propre)
+  const tiles = [
+    ...WORK.map(([k, title]) => ({ k, title, fam: 'travail', work: true, co: canNew && !!M[k]?.active, solo: false, individual: false })),
+    ...DOCS.map(d => ({ k: d.key, title: d.title, fam: d.family, work: false, co: canNew && !!M[d.key]?.active, solo: !!d.individual && !!SOLO[d.key]?.active, individual: !!d.individual, service: d.service }))
+  ];
+  tiles.forEach(t => { t.ready = t.co || t.solo; t.hay = norm(`${t.title} ${t.service || ''} ${FAMILIES[t.fam] || ''}`); });
+  const ready = tiles.filter(t => t.ready);
+  const weekPrice = k => pay.prices?.[k]?.semaine;
+  const famChips = Object.entries(FAMILIES).filter(([k]) => tiles.some(t => t.fam === k));
+
+  p.innerHTML = `<section class="card lib" aria-labelledby="lib-title">
+      <div class="lib-head"><div><p class="lib-eyebrow">Bibliothèque d’actes · ${tiles.length} modèles</p><h3 id="lib-title">Que voulez-vous rédiger ?</h3>
+        <p class="muted">Rédigé en ligne en quelques minutes, signé électroniquement par les parties, validé par un avocat du cabinet.</p></div></div>
+      <label class="lib-search"><span class="sr-only">Rechercher un modèle</span><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+        <input type="search" id="lib-q" placeholder="Bail, vente de véhicule, licenciement, devis…" autocomplete="off"></label>
+      <div class="lib-chips" role="tablist" aria-label="Catégories">
+        <button type="button" role="tab" data-cat="pop" aria-selected="true">Populaires</button>
+        ${ready.length ? `<button type="button" role="tab" data-cat="ready" aria-selected="false">Mes modules <span>${ready.length}</span></button>` : ''}
+        ${famChips.map(([k, l]) => `<button type="button" role="tab" data-cat="${k}" aria-selected="false">${esc(l)}</button>`).join('')}
+        <button type="button" role="tab" data-cat="all" aria-selected="false">Tout</button>
+      </div>
+      <div class="lib-grid" id="lib-grid"></div>
+      <p class="lib-foot muted">Votre acte n’existe pas dans la liste ? Choisissez <button type="button" class="linklike" data-pick="contrat_sur_mesure">Contrat sur mesure</button> : vous écrivez vos articles, un avocat les relit et valide l’acte.</p>
+    </section>
     <div id="ct-form"></div>
+    <section class="card" aria-labelledby="docs-title">
+      <div class="card-head"><h3 id="docs-title">Mes contrats et documents${contracts.length ? ` <span class="muted" style="font-family:var(--sans);font-size:.9rem;font-weight:400">${contracts.length}</span>` : ''}</h3></div>
+      ${contracts.length ? `<div class="doc-list">${contracts.map((c, i) => docRow(c, i >= SHOWN)).join('')}</div>
+        ${contracts.length > SHOWN ? `<button class="btn btn-ghost btn-sm" id="docs-more" style="margin-top:14px">Afficher les ${contracts.length - SHOWN} autres</button>` : ''}`
+      : '<p class="muted" style="margin:0">Aucun contrat pour le moment : choisissez un modèle dans la bibliothèque.</p>'}
+    </section>
+    ${subscriptionCard(pay)}
     ${pay.payments.length ? paymentsCard(pay) : ''}`;
-  $('#pay-new', p)?.addEventListener('click', () => { openPayment($('#ct-form', p), pay, () => contractsPanel(p)); $('#ct-form', p).scrollIntoView({ behavior: 'smooth' }); });
-  $$('[data-pay-cancel]', p).forEach(b => b.onclick = async () => { try { await api(`/payments/${b.dataset.payCancel}`, { method: 'DELETE' }); toast('Déclaration annulée.'); contractsPanel(p); } catch (e) { toast(e.message, 'error'); } });
+
+  // Bibliothèque : recherche, catégories, tuiles
+  const grid = $('#lib-grid', p);
+  let cat = 'pop';
+  const tile = t => {
+    const wp = weekPrice(t.k);
+    return `<button type="button" class="lib-tile${t.ready ? ' is-ready' : ''}" data-pick="${t.k}">
+      <span class="lib-fam">${esc(FAMILIES[t.fam] || '')}</span><b>${esc(t.title)}</b>
+      <span class="lib-state">${t.ready ? '<i class="dot"></i>Prêt à rédiger' : `Activer${wp ? ` · ${fmtDots(wp)} $ / sem.` : ''}`}${t.individual ? '<em>Particuliers</em>' : ''}</span></button>`;
+  };
+  const draw = () => {
+    const q = norm($('#lib-q', p).value.trim());
+    let list = q ? tiles.filter(t => q.split(/\s+/).every(w => t.hay.includes(w)))
+      : cat === 'pop' ? POPULAR.map(k => tiles.find(t => t.k === k)).filter(Boolean)
+      : cat === 'ready' ? ready : cat === 'all' ? tiles : tiles.filter(t => t.fam === cat);
+    grid.innerHTML = list.length ? list.map(tile).join('') : `<p class="muted lib-empty">Aucun modèle ne correspond. Essayez un autre mot, ou choisissez <button type="button" class="linklike" data-pick="contrat_sur_mesure">Contrat sur mesure</button>.</p>`;
+  };
+  $$('[data-cat]', p).forEach(b => b.onclick = () => { cat = b.dataset.cat; $('#lib-q', p).value = ''; $$('[data-cat]', p).forEach(x => x.setAttribute('aria-selected', String(x === b))); draw(); });
+  let qt; $('#lib-q', p).oninput = () => { clearTimeout(qt); qt = setTimeout(draw, 120); };
+  draw();
+
+  const formBox = $('#ct-form', p), reload = () => contractsPanel(p);
+  const show = () => formBox.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  const needCompany = t => {
+    formBox.innerHTML = `<div class="card cf-guide"><div class="card-head" style="margin-bottom:8px"><h3>${esc(t.title)}</h3><button type="button" class="btn btn-quiet btn-sm" data-close>Fermer</button></div>
+      <p>Ce modèle se rédige au nom d’une entreprise. Le cabinet doit d’abord enregistrer votre entreprise et son secteur d’activité, avec vous comme représentant : c’est fait en quelques minutes.</p>
+      <div style="display:flex;gap:8px;flex-wrap:wrap"><a class="btn" href="/rendez-vous.html">Prendre rendez-vous</a><a class="btn btn-ghost" href="/contact.html">Écrire au cabinet</a></div></div>`;
+    $('[data-close]', formBox).onclick = () => { formBox.innerHTML = ''; }; show();
+  };
+  const payFor = (t, solo) => {
+    openPayment(formBox, pay, reload);
+    if (solo) { const r = $('input[name=payas][value=solo]', formBox); if (r) { r.checked = true; r.dispatchEvent(new Event('change')); } }
+    const c = $(`[data-item="${t.k}"]`, formBox); if (c && !c.checked) { c.checked = true; c.dispatchEvent(new Event('change')); }
+    c?.closest('details')?.setAttribute('open', ''); show();
+  };
+  const pick = k => {
+    const t = tiles.find(x => x.k === k); if (!t) return;
+    if (t.work && t.co) { openForm(formBox, ctx, reload); const r = $(`input[name=type][value="${k}"]`, formBox); if (r && !r.disabled) { r.checked = true; r.dispatchEvent(new Event('change', { bubbles: true })); } return show(); }
+    if (!t.work && t.ready) { openDocForm(formBox, ctx, reload, k, !t.co); return show(); }
+    if (ctx.rights.staff || ctx.rights.offered) return toast('Ce modèle n’est pas disponible.', 'error');
+    // À activer : un particulier paie l'acte seul ; une entreprise passe par l'accès au service
+    if (t.individual && !canNew) return payFor(t, true);
+    if (!ctx.companies.length) return needCompany(t);
+    payFor(t, false);
+  };
+  p.addEventListener('click', e => { const b = e.target.closest('[data-pick]'); if (b && p.contains(b)) pick(b.dataset.pick); });
+
+  // Mes documents
+  $('#docs-more', p)?.addEventListener('click', e => { $$('.doc-row[hidden]', p).forEach(r => { r.hidden = false; }); e.currentTarget.remove(); });
+  $('#pay-new', p)?.addEventListener('click', () => { openPayment(formBox, pay, reload); show(); });
+  $$('[data-pay-cancel]', p).forEach(b => b.onclick = async () => { try { await api(`/payments/${b.dataset.payCancel}`, { method: 'DELETE' }); toast('Déclaration annulée.'); reload(); } catch (e) { toast(e.message, 'error'); } });
   $$('[data-copy]', p).forEach(b => b.onclick = () => copy(b.dataset.copy));
   const openEdit = async id => {
-    try { const { contract } = await api(`/contracts/${id}/edit`); openForm($('#ct-form', p), ctx, () => contractsPanel(p), contract); $('#ct-form', p).scrollIntoView({ behavior: 'smooth' }); }
+    try { const { contract } = await api(`/contracts/${id}/edit`); openForm(formBox, ctx, reload, contract); show(); }
     catch (e) { toast(e.message, 'error'); }
   };
   $$('[data-edit-ct]', p).forEach(b => b.onclick = () => openEdit(+b.dataset.editCt));
   { const m = new URLSearchParams(location.search).get('modifier'); if (m && ctx.access) openEdit(+m); }
-  $$('[data-send]', p).forEach(b => b.onclick = async () => { if (await sendToEmployee(contracts.find(x => x.id === +b.dataset.send))) contractsPanel(p); });
+  $$('[data-send]', p).forEach(b => b.onclick = async () => { if (await sendToEmployee(contracts.find(x => x.id === +b.dataset.send))) reload(); });
   $$('[data-del-ct]', p).forEach(b => b.onclick = async () => {
-    if (!await confirmModal(`Supprimer le contrat ${b.dataset.ref} ?`, 'Il disparaît définitivement du site, pour vous comme pour le salarié. Le lien de signature ne fonctionnera plus.', { confirm: 'Supprimer', danger: true })) return;
-    try { await api(`/contracts/${b.dataset.delCt}`, { method: 'DELETE' }); toast('Contrat supprimé.'); contractsPanel(p); } catch (e) { toast(e.message, 'error'); }
+    if (!await confirmModal(`Supprimer le contrat ${b.dataset.ref} ?`, 'Il disparaît définitivement du site, pour vous comme pour l’autre partie. Le lien de signature ne fonctionnera plus.', { confirm: 'Supprimer', danger: true })) return;
+    try { await api(`/contracts/${b.dataset.delCt}`, { method: 'DELETE' }); toast('Contrat supprimé.'); reload(); } catch (e) { toast(e.message, 'error'); }
   });
-  $('#ct-new', p)?.addEventListener('click', () => { openForm($('#ct-form', p), ctx, () => contractsPanel(p)); $('#ct-form', p).scrollIntoView({ behavior: 'smooth' }); });
-  $('#doc-new', p)?.addEventListener('click', () => { openDocForm($('#ct-form', p), ctx, () => contractsPanel(p)); $('#ct-form', p).scrollIntoView({ behavior: 'smooth' }); });
-  $('#solo-new', p)?.addEventListener('click', () => { openDocForm($('#ct-form', p), ctx, () => contractsPanel(p), null, true); $('#ct-form', p).scrollIntoView({ behavior: 'smooth' }); });
-  // Liens directs (recherche « établir un contrat », « licencier »…) : le bon formulaire, ou ce qui manque pour y arriver
+
+  // Liens directs (recherche « établir un contrat », « bail »…) : le bon formulaire, ou ce qui manque pour y arriver
   const qs = new URLSearchParams(location.search), wantDoc = DOC_BY_KEY[qs.get('document')], wantWork = qs.get('contrat') === 'nouveau', wantPay = qs.get('payer') === '1';
   if (wantWork || wantDoc || wantPay) {
     history.replaceState(null, '', location.pathname + location.hash);
-    const what = wantDoc ? `« ${wantDoc.title} »` : 'un contrat de travail';
-    // Acte possible en son nom propre (immobilier, particuliers) : sans entreprise ni accès au service B2B
-    const soloWay = !!wantDoc?.individual && (SOLO[wantDoc.key]?.active || !(canNew && M[wantDoc.key]?.active));
-    const ready = wantDoc ? (soloWay ? SOLO[wantDoc.key]?.active : canNew && M[wantDoc.key]?.active) : canWork;
-    if (wantPay && !ctx.rights.offered && !ctx.rights.staff) $('#pay-new', p)?.click();
-    else if (ready) {
-      if (wantDoc) { openDocForm($('#ct-form', p), ctx, () => contractsPanel(p), wantDoc.key, soloWay); $('#ct-form', p).scrollIntoView({ behavior: 'smooth' }); }
-      else $('#ct-new', p).click();
-    } else {
-      const noCo = !ctx.companies.length && !soloWay;
-      const box = document.createElement('div');
-      box.className = 'card cf-guide';
-      box.innerHTML = `<h3 style="margin-top:0">Pour rédiger ${esc(what)}</h3><ol class="cf-steps">
-        ${soloWay ? '' : `<li class="${noCo ? 'todo' : 'ok'}"><b>Votre entreprise enregistrée au cabinet</b>${noCo ? '<br><span class="muted">Le cabinet doit vous déclarer représentant de votre entreprise. Prenez rendez-vous ou écrivez-nous : c’est fait en quelques minutes.</span>' : ''}</li>`}
-        ${soloWay ? '' : `<li class="${ctx.access ? 'ok' : 'todo'}"><b>L’accès au service de rédaction</b></li>`}
-        <li class="${wantDoc ? ((soloWay ? SOLO : M)[wantDoc.key]?.active ? 'ok' : 'todo') : (['CDI', 'CDD', 'CTT'].some(k => M[k]?.active) ? 'ok' : 'todo')}"><b>Le module ${wantDoc ? esc(wantDoc.service) : 'CDI, CDD ou CTT'}</b></li></ol>
-        <div style="display:flex;gap:8px;flex-wrap:wrap">${noCo ? '<a class="btn" href="/rendez-vous.html">Prendre rendez-vous</a><a class="btn btn-ghost" href="/contact.html">Écrire au cabinet</a>' : '<button class="btn" data-guide-pay>Activer en payant l’abonnement</button>'}</div>`;
-      p.prepend(box);
-      $('[data-guide-pay]', box)?.addEventListener('click', () => { $('#pay-new', p)?.click(); if (soloWay) { const r = $('input[name=payas][value=solo]', p); if (r && !r.checked) { r.checked = true; r.dispatchEvent(new Event('change')); } } const k = wantDoc?.key || 'CDI'; setTimeout(() => { const c = $(`[data-item="${k}"]`, p); if (c && !c.checked) { c.checked = true; c.dispatchEvent(new Event('change')); } }, 50); });
-      box.scrollIntoView({ behavior: 'smooth' });
-    }
+    if (wantPay && !ctx.rights.offered && !ctx.rights.staff) { openPayment(formBox, pay, reload); show(); }
+    else pick(wantDoc ? wantDoc.key : (WORK.find(([k]) => M[k]?.active)?.[0] || 'CDI'));
   }
 }
 
+// Une ligne de « Mes contrats et documents » : type, référence, parties, état, actions
+function docRow(c, hidden) {
+  const who = [c.company, c.employee_name].filter(Boolean).map(esc).join(' <span aria-hidden="true">→</span> ');
+  return `<article class="doc-row"${hidden ? ' hidden' : ''}>
+    <div class="doc-main"><p class="doc-type">${esc(c.type)}${c.tier === 'premium' ? ' ' + tierPill(true) : ''}</p>
+      <p class="doc-meta"><b>${esc(c.ref)}</b> · ${fmtDate(c.created_at)}</p>
+      <p class="doc-who">${who || '<span class="muted">—</span>'}${c.role === 'salarie' ? ' <span class="muted">(vous)</span>' : ''}</p></div>
+    <div class="doc-state">${pill(c)}</div>
+    <div class="doc-actions">${c.can_send ? `<button class="btn btn-sm" data-send="${c.id}">${sendLabel(c)}</button>` : ''}${c.sign_link ? `<button class="btn btn-ghost btn-sm" data-copy="${esc(c.sign_link)}">Copier le lien</button>` : ''}<a class="btn btn-ghost btn-sm" href="/api/contracts/${c.id}/pdf" target="_blank" rel="noopener">PDF</a>${c.can_edit ? `<button class="btn btn-ghost btn-sm" data-edit-ct="${c.id}">Modifier</button>` : ''}${c.can_delete ? `<button class="btn btn-quiet btn-sm" data-del-ct="${c.id}" data-ref="${esc(c.ref)}">Supprimer</button>` : ''}</div>
+  </article>`;
+}
+
 async function copy(text) {
-  try { await navigator.clipboard.writeText(text); toast('Lien copié : envoyez-le à votre salarié.'); }
-  catch { prompt('Copiez ce lien et envoyez-le à votre salarié :', text); }
+  try { await navigator.clipboard.writeText(text); toast('Lien copié : envoyez-le à l’autre partie.'); }
+  catch { prompt('Copiez ce lien et envoyez-le à l’autre partie :', text); }
 }
 
 function openForm(box, ctx, done, edit = null) {

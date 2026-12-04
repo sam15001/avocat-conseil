@@ -849,7 +849,7 @@ with sync_playwright() as p:
     check('/contrat Discord : entreprise reconnue dans le registre, secteur appliqué', kd['company'] == 'Bahama Mamas' and kd['sector_label'] == 'Restauration et bars (Bar et boîte de nuit)' and kd['source'] == 'discord', kd)
     check('… avec la clause légale alcool', '430-3' in pdf_text(r, f"/admin/contracts/{kd['id']}/pdf"))
     # Interface : générateur et onglet Entreprises
-    c.goto(BASE + '/espace-client.html#contrats'); c.wait_for_selector('#ct-new'); c.click('#ct-new'); c.wait_for_selector('#cf')
+    c.goto(BASE + '/espace-client.html#contrats'); c.wait_for_selector('[data-pick=CDI]'); c.click('[data-pick=CDI]'); c.wait_for_selector('#cf')
     c.select_option('#cf-co', str(bar_id)); c.wait_for_timeout(200)
     check('Générateur : postes du secteur proposés', 'Barman' in c.inner_text('#cf-pp') and c.input_value('#cf-p') == 'Serveur')
     check('Générateur : clause alcool affichée comme imposée', '430-3' in c.inner_text('#cf-req'))
@@ -880,7 +880,7 @@ with sync_playwright() as p:
     st, pay = api(j3, '/payments')
     check('Sans paiement : rédaction fermée, prix à la semaine déduits du catalogue (mensuel ÷ 4)', st == 200 and pay['rights']['access'] is False and pay['prices']['acces']['semaine'] == 25000
           and pay['prices']['acces']['3semaines'] == 75000 and pay['prices']['CDI']['semaine'] == 3700 and pay['prices']['CDI']['3semaines'] == 11100, pay.get('prices'))
-    check('60 modules proposés au paiement (contrats de travail, RH, rupture, commercial, sociétés, immobilier)', len([o for o in pay['offers'] if not o['required']]) == 60 and set(pay['families']) >= {'rh', 'rupture', 'commercial', 'societe', 'immobilier'}, len(pay['offers']))
+    check('86 modules proposés au paiement (contrats de travail, RH, rupture, commercial, sociétés, immobilier)', len([o for o in pay['offers'] if not o['required']]) == 86 and set(pay['families']) >= {'rh', 'rupture', 'commercial', 'societe', 'immobilier'}, len(pay['offers']))
     check('Ancienne formule « 1 mois » refusée', api(j3, '/payments', 'POST', {'period': 'mois', 'items': ['acces'], 'method': 'virement', 'proof': {'mime': 'image/png', 'data': PNG}})[0] == 400)
     check('Sans paiement : création de contrat refusée', api(j3, '/contracts', 'POST', {**base, 'company_id': bar_id})[0] == 403)
     P = {'period': 'semaine', 'items': ['acces', 'CDI'], 'method': 'virement', 'reference': 'VIR-001', 'proof': {'mime': 'image/png', 'data': PNG}}
@@ -969,14 +969,26 @@ with sync_playwright() as p:
     st, kvt = api(ow, '/documents', 'POST', vente)
     tv = flat(pdf_text(ow, f"/contracts/{kvt['contract']['id']}/pdf"))
     check('Acte de vente : prix à points, vendeur particulier, déclarations du vendeur', st == 201 and '1.250.000 $' in tv and 'LE VENDEUR' in tv and 'seul propriétaire' in tv, (st, tv[:800]))
+    st, pv2 = api(ow, '/payments', 'POST', {**P, 'items': ['contrat_sur_mesure']}); api(a1, f"/lawyer/payments/{pv2['payment']['id']}/decide", 'POST', {'decision': 'valide'})
+    st, ksm = api(ow, '/documents', 'POST', {'doc': 'contrat_sur_mesure', 'as': 'particulier', 'party': {'name': 'Lia Brooks'}, 'clauses': [], 'extra_clauses': '',
+        'fields': {'titre': 'Contrat de coaching sportif', 'objet': 'Séances de coaching à la salle de Vespucci.', 'articles': 'Séances\nTrois séances par semaine.\n\nPrix\nLe client paie chaque lundi.\n\nUne phrase sans titre.', 'prix': '1.500'}})
+    tsm = flat(pdf_text(ow, f"/contracts/{ksm['contract']['id']}/pdf"))
+    check('Contrat sur mesure : titre libre, articles découpés et numérotés, prix à points', st == 201 and 'Contrat de coaching sportif' in tsm and 'SÉANCES' in tsm.upper() and 'Trois séances par semaine' in tsm and '1.500 $' in tsm, (st, tsm[:900]))
     st, kcg = api(ow, '/documents', 'POST', {'doc': 'conge_bail', 'as': 'particulier', 'party': {'name': 'Sam Carter'}, 'clauses': [], 'extra_clauses': '',
         'fields': {'auteur': 'Le locataire donne congé au bailleur', 'logement': '4 Vespucci Canals', 'date': '2026-12-20', 'preavis': '72 heures'}})
     tc = flat(pdf_text(ow, f"/contracts/{kcg['contract']['id']}/pdf"))
     check('Congé donné par le locataire : rôles inversés, préavis, accusé de réception', st == 201 and 'le Locataire met fin au bail' in tc and 'LE LOCATAIRE' in tc and 'REÇU EN MAIN PROPRE' in tc, tc[:900])
-    ow.goto(BASE + '/espace-client.html#contrats'); ow.wait_for_selector('#solo-new')
-    check('Espace client : bouton « Acte en mon nom » pour le particulier', ow.locator('#solo-new').count() == 1 and ow.locator('#doc-new').count() == 0)
-    ow.click('#solo-new'); ow.wait_for_selector('#df')
-    check('Formulaire en nom propre : seuls les actes payés et autorisés, sans choix d’entreprise', ow.locator('#df-co').count() == 0 and ow.locator('#df-doc option:not([disabled])').count() == 4 and ow.locator('#df-doc optgroup').count() == 2, ow.locator('#df-doc option:not([disabled])').all_inner_texts())
+    ow.goto(BASE + '/espace-client.html#contrats'); ow.wait_for_selector('#lib-grid .lib-tile')
+    check('Bibliothèque : 86 modèles, catégories, « Mes modules » du particulier', ow.locator('[data-cat]').count() >= 10 and 'Bibliothèque d’actes · 86 modèles' in ow.text_content('.lib') and '5' in ow.inner_text('[data-cat=ready]'), ow.inner_text('.lib-head'))
+    ow.screenshot(path=f'{SHOTS}/24a-bibliotheque.png', full_page=True)
+    ow.click('[data-cat=ready]'); ow.wait_for_timeout(150)
+    check('… « Mes modules » : les 5 actes payés, prêts à rédiger', ow.locator('.lib-tile.is-ready').count() == 5 and ow.locator('.lib-tile').count() == 5)
+    ow.click('[data-cat=particuliers]'); ow.wait_for_timeout(150)
+    check('… catégorie « Actes entre particuliers » : vente de véhicule, prêt, procuration…', all(ow.locator(f'[data-pick={k}]').count() == 1 for k in ['vente_vehicule', 'pret_argent', 'procuration', 'attestation_honneur']))
+    ow.click('[data-pick=vente_vehicule]'); ow.wait_for_selector('#pf')
+    check('Modèle non payé (particulier) : paiement « en mon nom » ouvert, l’acte déjà coché', ow.is_checked('input[name=payas][value=solo]') and ow.is_checked('[data-item=vente_vehicule]') and ow.locator('[data-item=acces]').count() == 0)
+    ow.click('[data-cat=ready]'); ow.wait_for_timeout(100); ow.click('#lib-grid [data-pick=bail_habitation]'); ow.wait_for_selector('#df')
+    check('Formulaire en nom propre : seuls les actes payés et autorisés, sans choix d’entreprise', ow.locator('#df-co').count() == 0 and ow.locator('#df-doc option:not([disabled])').count() == 5 and ow.locator('#df-doc optgroup').count() == 4 and ow.input_value('#df-doc') == 'bail_habitation', ow.locator('#df-doc option:not([disabled])').all_inner_texts())
     check('… préavis proposé par défaut : 72 heures', ow.input_value('[data-f=preavis]') == '72 heures')
     ow.screenshot(path=f'{SHOTS}/24b-bail-particulier.png', full_page=True)
     ow.goto(BASE + '/espace-client.html#contrats'); ow.wait_for_selector('#pay-new'); ow.click('#pay-new'); ow.wait_for_selector('#pf')
@@ -984,6 +996,11 @@ with sync_playwright() as p:
     check('Paiement « en mon nom » : pas d’accès B2B, actes immobiliers proposés', ow.locator('[data-item=acces]').count() == 0 and ow.locator('[data-item=bail_habitation]').count() == 1 and ow.locator('[data-item=CDI]').count() == 0)
     ow.screenshot(path=f'{SHOTS}/24c-paiement-particulier.png', full_page=True)
     ow_ctx.close()
+    for who, shot in (('citoyen4', '24d-bibliotheque-mobile'), ('citoyen3', '24e-contrats-mobile')):
+        m_ctx, m = login(browser, who, mobile=True)
+        m.goto(BASE + '/espace-client.html#contrats'); m.wait_for_selector('#lib-grid .lib-tile')
+        check(f'Contrats sur téléphone ({who}) : aucune barre de défilement horizontale', m.evaluate('document.documentElement.scrollWidth <= window.innerWidth + 1'), m.evaluate('document.documentElement.scrollWidth'))
+        m.screenshot(path=f'{SHOTS}/{shot}.png', full_page=True); m_ctx.close()
     resp = interaction({'type': 2, 'data': {'name': 'contrat', 'options': copts}, 'member': member(JADE, [])})
     interaction({'type': 5, 'data': {'custom_id': resp['data']['custom_id'], 'components': fields({'formulaire': cddtxt.replace('LTD - F4L', 'Bahama Mamas'), 'clauses': ''})}, 'member': member(JADE, [])})
     check('/contrat Discord : module CDD non payé → refusé avec explication', 'module CDD' in followup().get('content', ''), followup())
@@ -1059,7 +1076,10 @@ with sync_playwright() as p:
     tok = dav['sign_link'].split('t=')[1]
     check('Document déjà signé : nouvelle signature impossible', api(j3, f'/contracts/sign/{tok}', 'POST', {'action': 'sign', 'name': 'Lucia Reyes'})[0] == 400)
     # Interface
-    j3.goto(BASE + '/espace-client.html#contrats'); j3.reload(); j3.wait_for_selector('#doc-new'); j3.click('#doc-new'); j3.wait_for_selector('#df')
+    j3.goto(BASE + '/espace-client.html#contrats'); j3.reload(); j3.wait_for_selector('#lib-q')
+    j3.fill('#lib-q', 'confidentialite'); j3.wait_for_timeout(300)
+    check('Bibliothèque : la recherche sans accents trouve l’accord de confidentialité, prêt à rédiger', j3.locator('[data-pick=nda].is-ready').count() == 1 and j3.locator('.lib-tile').count() <= 3, j3.locator('.lib-tile').all_inner_texts())
+    j3.click('[data-pick=nda]'); j3.wait_for_selector('#df')
     j3.select_option('#df-co', str(bar_id)); j3.select_option('#df-doc', 'nda'); j3.wait_for_timeout(100)
     check('Formulaire document : champs du NDA, clauses Premium cochables', j3.locator('[data-f]').count() == 3 and j3.locator('[data-dcl]:not([disabled])').count() == 6 and not j3.is_disabled('#df-x'))
     j3.select_option('#df-doc', 'avertissement'); j3.wait_for_timeout(100)
@@ -1080,7 +1100,7 @@ with sync_playwright() as p:
     tav2 = flat(pdf_text(d, f"/contracts/{kav['contract']['id']}/pdf")) if st == 201 else ''
     check('Direction : contrat d’un avocat du cabinet rédigé gratuitement (Premium), clause secret professionnel', st == 201 and kav['contract']['tier'] == 'premium' and 'Secret professionnel' in tav2 and 'Cabinet d’avocats' in tav2, (st, kav))
     check('Un avocat ne peut pas rédiger pour le cabinet', api(a1, '/contracts', 'POST', {**base, 'company_id': dom[0]['id']})[0] == 403)
-    d.goto(BASE + '/espace-client.html#contrats'); d.reload(); d.wait_for_selector('#ct-new'); d.click('#ct-new'); d.wait_for_selector('#cf')
+    d.goto(BASE + '/espace-client.html#contrats'); d.reload(); d.wait_for_selector('[data-pick=CDI]'); d.click('[data-pick=CDI]'); d.wait_for_selector('#cf')
     d.select_option('#cf-co', str(pdm_id)); d.select_option('#cf-sm', 'mixte'); d.wait_for_timeout(100)
     check('Formulaire : « Fixe + commissions » affiche le % et propose la base du secteur', d.is_visible('#cf-cr') and 'véhicule vendu' in d.input_value('#cf-cb') and d.inner_text('#cf-sa-l') == 'Salaire fixe ($)')
     d.fill('#cf-sa', '2000'); d.fill('#cf-cr', '8')
@@ -1136,7 +1156,7 @@ with sync_playwright() as p:
     check('Fiche client : bouton « Enregistrer un paiement / abonnement » et contrats attribués', 'Contrats et documents' in r.inner_text('.modal') and 'Abonné jusqu’au' in r.inner_text('.modal'))
     r.screenshot(path=f'{SHOTS}/38-fiche-client-abonnement.png')
     r.click('#cl-sub'); r.wait_for_selector('#sub-total')
-    check('Fiche client : la fenêtre d’abonnement s’ouvre', r.locator('[data-sub-item]').count() == 60)
+    check('Fiche client : la fenêtre d’abonnement s’ouvre', r.locator('[data-sub-item]').count() == 86)
     r.keyboard.press('Escape'); r.keyboard.press('Escape')
     ka = api(c, '/contracts', 'POST', {**base, 'employee': {**base['employee'], 'discord_id': ''}})[1]
     kb = api(c, '/contracts', 'POST', {**base, 'employee': {**base['employee'], 'discord_id': ''}})[1]
@@ -1468,7 +1488,7 @@ with sync_playwright() as p:
     sugg('établir un contrat'); q_.press('#hero-q', 'Enter'); q_.wait_for_timeout(1500)
     check('Entrée sur « établir un contrat » : directement au formulaire du contrat (connexion demandée si besoin)', 'contrat%3Dnouveau' in q_.url or 'contrat=nouveau' in q_.url, q_.url)
     j3.goto(BASE + '/espace-client.html?document=bail_commercial#contrats'); j3.wait_for_timeout(1500)
-    check('Lien direct vers un document non souscrit : étapes à suivre + bouton de paiement', j3.locator('.cf-guide').count() == 1 or j3.locator('#df').count() == 1)
+    check('Lien direct vers un document non souscrit : paiement ouvert avec le module coché (ou formulaire si souscrit)', j3.locator('#pf [data-item=bail_commercial]:checked').count() == 1 or j3.locator('#df').count() == 1)
     a1id = api(a1, '/me')[1]['user']['id']
     api(r, f'/admin/clients/{cid}/referent', 'PUT', {'lawyer_id': a1id, 'transfer': False})
     st, lc = api(a1, '/lawyer/contracts')

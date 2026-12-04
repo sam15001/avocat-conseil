@@ -5,7 +5,8 @@
 
 export const FAMILIES = {
   travail: 'Contrats de travail', rh: 'Documents RH', rupture: 'Rupture du contrat de travail',
-  commercial: 'Activité commerciale', societe: 'Vie sociale et corporative', immobilier: 'Actes immobiliers'
+  commercial: 'Activité commerciale', societe: 'Vie sociale et corporative', immobilier: 'Actes immobiliers',
+  particuliers: 'Actes entre particuliers', sur_mesure: 'Sur mesure'
 };
 
 const MONTHS = ['janvier', 'février', 'mars', 'avril', 'mai', 'juin', 'juillet', 'août', 'septembre', 'octobre', 'novembre', 'décembre'];
@@ -155,6 +156,159 @@ const IMMO_DOCS = [
         ['Rémunération', [`L’Agence perçoit : ${f.remuneration}. Aucune autre somme n’est due par le Mandant.`]],
         ['Durée et exclusivité', [`Le mandat est conclu pour ${f.duree}. ${f.exclusif === 'Exclusif' ? 'Il est exclusif : pendant sa durée, le Mandant ne confie pas le bien à un autre intermédiaire.' : 'Il n’est pas exclusif.'} Chaque partie peut y mettre fin par écrit avec un préavis de 48 heures.`]],
         ['Fonds reçus', ['Les sommes reçues par l’Agence pour le compte du Mandant lui sont reversées sans délai et ne peuvent être utilisées à d’autres fins.']], LITIGES]; } }
+];
+
+// ── Catalogue élargi : prestataires, partenariats, distribution, événementiel, actes entre particuliers et documents sur mesure.
+// Aucun article de LégiFrat n'est cité : ce sont des clauses librement convenues entre les parties.
+const roleIs = (f, re) => re.test(String(f?.role || ''));
+const pay2 = f => f.paiement?.startsWith('En plusieurs') && f.echeancier ? ['Échéancier :', ...bullets(f.echeancier), 'Toute échéance impayée rend immédiatement exigible le solde.'] : [];
+// Texte libre découpé en articles : paragraphes séparés par une ligne vide ; un paragraphe de plusieurs lignes prend sa première ligne pour titre
+const freeArticles = (txt, fallback = 'Disposition') => String(txt || '').split(/\n\s*\n/).map(p => p.split('\n').map(x => x.trim()).filter(Boolean)).filter(p => p.length)
+  .map(p => p.length > 1 && p[0].length <= 80 ? [p[0].replace(/\s*:\s*$/, ''), p.slice(1)] : [fallback, p]);
+const ARTICLES_HELP = 'Un article par paragraphe : la première ligne est son titre, les lignes suivantes son contenu. Séparez les articles par une ligne vide.';
+
+const EXTRA_DOCS = [
+  // Travail
+  { key: 'freelance', family: 'travail', service: 'Contrat de prestataire indépendant', title: 'Contrat de prestataire indépendant', party: TIERS('LE PRESTATAIRE', 'Le prestataire'),
+    fields: [TA('missions', 'Missions confiées (une par ligne)'), M('remuneration', 'Rémunération ($)'), S('base', 'Base de la rémunération', ['Par semaine', 'Par mission', 'Forfait global']),
+      D('debut', 'Début'), T('duree', 'Durée', { placeholder: 'Ex. : 4 semaines' }), S('preavis', 'Préavis de résiliation', PREAVIS, { value: '7 jours' })],
+    body: (f, c) => [['Parties', parties(c, 'le Client', 'le Prestataire')], ['Missions', bullets(f.missions)],
+      ['Indépendance', ['Le Prestataire exerce en toute indépendance, sans lien de subordination : il organise librement son travail, utilise ses propres moyens et peut travailler pour d’autres clients.']],
+      ['Rémunération', [`Le Prestataire perçoit ${$$(f.remuneration)} ${f.base.toLowerCase()}, sur facture. Il déclare lui-même ses revenus et acquitte ses propres impôts.`]],
+      ['Durée et résiliation', [`Le contrat commence le ${dFr(f.debut)} pour ${f.duree}. Chaque partie peut y mettre fin par écrit avec un préavis de ${f.preavis}.`]],
+      ['Confidentialité', ['Le Prestataire garde confidentielles les informations du Client dont il a connaissance, pendant le contrat et après sa fin.']], LITIGES] },
+  { key: 'non_concurrence', family: 'rh', service: 'Accord de non-concurrence', title: 'Accord de non-concurrence', party: TIERS('LA PERSONNE ENGAGÉE', 'La personne engagée'),
+    fields: [T('activite', 'Activité interdite'), T('zone', 'Zone', { placeholder: 'Ex. : Los Santos et Blaine County' }), T('duree', 'Durée de l’engagement'), opt(M('contrepartie', 'Contrepartie financière ($)')), opt(M('penalite', 'Pénalité en cas de violation ($)'))],
+    body: (f, c) => [['Parties', parties(c, 'l’Entreprise', 'la Personne engagée')],
+      ['Engagement', [`La Personne engagée s’interdit d’exercer, directement ou par personne interposée, l’activité suivante : ${f.activite}, dans la zone suivante : ${f.zone}, pendant ${f.duree}.`]],
+      ['Contrepartie', [Number(f.contrepartie) > 0 ? `En contrepartie, l’Entreprise verse ${$$(f.contrepartie)} à la Personne engagée.` : 'Les parties déclarent que l’engagement est consenti sans contrepartie financière distincte.']],
+      ['Violation', [Number(f.penalite) > 0 ? `Toute violation entraîne le paiement d’une pénalité de ${$$(f.penalite)}, sans préjudice de dommages et intérêts.` : 'Toute violation ouvre droit à réparation du préjudice subi.']], LITIGES] },
+
+  // Activité commerciale
+  { key: 'prestation_services', individual: true, selfLabel: () => 'LE PRESTATAIRE', family: 'commercial', service: 'Contrat de prestation de services', title: 'Contrat de prestation de services', party: TIERS('LE CLIENT', 'Le client'),
+    fields: [TA('prestations', 'Prestations (une par ligne)'), M('prix', 'Prix ($)'), S('paiement', 'Paiement', ['À la commande', 'À la livraison', '50 % à la commande, solde à la livraison', 'Chaque semaine']),
+      D('debut', 'Début'), opt(T('delai', 'Délai d’exécution')), opt(T('duree', 'Durée (prestation continue)'))],
+    body: (f, c) => [['Parties', parties(c, 'le Prestataire', 'le Client')], ['Prestations', bullets(f.prestations)],
+      ['Exécution', [`Les prestations commencent le ${dFr(f.debut)}${f.delai ? ` et sont réalisées dans un délai de ${f.delai}` : ''}${f.duree ? `, pour une durée de ${f.duree}` : ''}. Le Prestataire les exécute avec soin et informe le Client de toute difficulté.`]],
+      ['Prix', [`Le prix est de ${$$(f.prix)}, payable ${f.paiement.toLowerCase()}. Tout travail supplémentaire fait l’objet d’un accord écrit.`]],
+      ['Réception', ['Le Client vérifie la prestation à sa remise et signale par écrit toute réserve dans les 48 heures ; à défaut, la prestation est réputée acceptée.']], LITIGES] },
+  { key: 'partenariat', family: 'commercial', service: 'Contrat de partenariat', title: 'Contrat de partenariat', party: TIERS('LE PARTENAIRE', 'Le partenaire'),
+    fields: [TA('objet', 'Objet du partenariat'), TA('apports_a', 'Engagements de votre entreprise (un par ligne)'), TA('apports_b', 'Engagements du partenaire (un par ligne)'), T('partage', 'Partage des recettes ou des coûts'), T('duree', 'Durée')],
+    body: (f, c) => [['Parties', parties(c, 'l’Entreprise', 'le Partenaire')], ['Objet', [f.objet]], ['Engagements de l’Entreprise', bullets(f.apports_a)], ['Engagements du Partenaire', bullets(f.apports_b)],
+      ['Partage', [f.partage]], ['Durée', [`Le partenariat est conclu pour ${f.duree}. Chaque partie peut y mettre fin par écrit avec un préavis de 7 jours. Il ne crée aucune société entre les parties.`]], LITIGES] },
+  { key: 'sponsoring', individual: true, selfLabel: f => roleIs(f, /sponsoris/i) ? 'LE SPONSORISÉ' : 'LE SPONSOR', family: 'commercial', service: 'Contrat de sponsoring', title: 'Contrat de sponsoring', party: TIERS('L’AUTRE PARTIE', 'L’autre partie'),
+    fields: [S('role', 'Vous signez en tant que', ['Sponsor (vous financez)', 'Sponsorisé (vous êtes financé)']), T('objet', 'Événement, équipe ou personne sponsorisée'), TA('visibilite', 'Contreparties de visibilité (une par ligne)'), M('montant', 'Montant ($)'), T('versement', 'Modalités de versement'), T('duree', 'Durée')],
+    body: (f, c) => { const [A, B] = roleIs(f, /sponsoris/i) ? ['le Sponsorisé', 'le Sponsor'] : ['le Sponsor', 'le Sponsorisé'];
+      return [['Parties', parties(c, A, B)], ['Objet', [`Le Sponsor soutient financièrement : ${f.objet}.`]], ['Contreparties', bullets(f.visibilite)],
+        ['Montant', [`Le Sponsor verse ${$$(f.montant)}, ${f.versement}.`]], ['Durée et image', [`Le contrat est conclu pour ${f.duree}. Chaque partie s’abstient de tout comportement qui nuirait à l’image de l’autre ; un manquement grave permet la résiliation immédiate.`]], LITIGES]; } },
+  { key: 'franchise', family: 'commercial', service: 'Contrat de franchise', title: 'Contrat de franchise', party: TIERS('LE FRANCHISÉ', 'Le franchisé'),
+    fields: [T('enseigne', 'Enseigne'), T('territoire', 'Territoire'), M('droit', 'Droit d’entrée ($)'), T('redevance', 'Redevance', { placeholder: 'Ex. : 5 % du chiffre d’affaires par semaine' }), TA('savoir', 'Savoir-faire et assistance transmis (un par ligne)'), T('duree', 'Durée')],
+    body: (f, c) => [['Parties', parties(c, 'le Franchiseur', 'le Franchisé')], ['Objet', [`Le Franchiseur autorise le Franchisé à exploiter l’enseigne « ${f.enseigne} » sur le territoire suivant : ${f.territoire}.`]],
+      ['Savoir-faire et assistance', bullets(f.savoir)], ['Conditions financières', [`Droit d’entrée : ${$$(f.droit)}, payé à la signature. Redevance : ${f.redevance}.`]],
+      ['Obligations du Franchisé', ['Le Franchisé respecte les normes de l’enseigne, sa présentation et ses prix conseillés, et ne divulgue pas le savoir-faire transmis.']],
+      ['Durée', [`Le contrat est conclu pour ${f.duree}. À sa fin, le Franchisé cesse d’utiliser l’enseigne et ses signes distinctifs.`]], LITIGES] },
+  { key: 'distribution', family: 'commercial', service: 'Contrat de distribution', title: 'Contrat de distribution', party: TIERS('LE DISTRIBUTEUR', 'Le distributeur'),
+    fields: [TA('produits', 'Produits distribués (un par ligne)'), T('territoire', 'Territoire'), S('exclusif', 'Exclusivité', ['Non exclusif', 'Exclusif sur le territoire']), T('conditions', 'Prix ou remise accordée au distributeur'), opt(T('objectifs', 'Objectifs de vente')), T('duree', 'Durée')],
+    body: (f, c) => [['Parties', parties(c, 'le Fournisseur', 'le Distributeur')], ['Produits', bullets(f.produits)],
+      ['Territoire', [`Le Distributeur revend les produits sur le territoire suivant : ${f.territoire}, à titre ${f.exclusif === 'Non exclusif' ? 'non exclusif' : 'exclusif'}.`]],
+      ['Conditions commerciales', [f.conditions, ...(f.objectifs ? [`Objectifs : ${f.objectifs}.`] : [])]],
+      ['Durée', [`Le contrat est conclu pour ${f.duree}. Chaque partie peut y mettre fin par écrit avec un préavis de 7 jours.`]], LITIGES] },
+  { key: 'agent_commercial', family: 'commercial', service: 'Contrat d\'agent commercial', title: 'Contrat d’agent commercial', party: TIERS('L’AGENT COMMERCIAL', 'L’agent commercial'),
+    fields: [TA('produits', 'Produits ou services à vendre'), T('secteur', 'Secteur confié'), T('commission', 'Commission', { placeholder: 'Ex. : 10 % des ventes conclues' }), T('duree', 'Durée')],
+    body: (f, c) => [['Parties', parties(c, 'le Mandant', 'l’Agent')], ['Mission', [`L’Agent négocie et conclut des ventes au nom et pour le compte du Mandant sur le secteur suivant : ${f.secteur}.`, ...bullets(f.produits)]],
+      ['Commission', [`L’Agent perçoit ${f.commission}, versée chaque semaine sur relevé des ventes. Il ne perçoit aucune autre rémunération.`]],
+      ['Loyauté', ['L’Agent respecte les prix et conditions fixés par le Mandant et l’informe de l’état du marché. Les fonds encaissés sont reversés sans délai.']],
+      ['Durée', [`Le contrat est conclu pour ${f.duree}. Chaque partie peut y mettre fin par écrit avec un préavis de 7 jours.`]], LITIGES] },
+  { key: 'licence_marque', family: 'commercial', service: 'Licence de marque', title: 'Licence de marque', party: TIERS('LE LICENCIÉ', 'Le licencié'),
+    fields: [T('marque', 'Marque, nom ou logo'), TA('usages', 'Usages autorisés (un par ligne)'), T('territoire', 'Territoire'), T('redevance', 'Redevance'), T('duree', 'Durée')],
+    body: (f, c) => [['Parties', parties(c, 'le Concédant', 'le Licencié')], ['Objet', [`Le Concédant autorise le Licencié à utiliser « ${f.marque} » sur le territoire suivant : ${f.territoire}, pour les seuls usages suivants :`, ...bullets(f.usages)]],
+      ['Redevance', [f.redevance]], ['Qualité', ['Le Licencié respecte la présentation de la marque et soumet au Concédant tout nouveau support avant diffusion.']],
+      ['Durée', [`La licence est consentie pour ${f.duree}. Elle n’est ni exclusive ni cessible, sauf accord écrit. À son terme, tout usage cesse.`]], LITIGES] },
+  { key: 'evenementiel', individual: true, selfLabel: f => roleIs(f, /client/i) ? 'LE CLIENT' : 'LE PRESTATAIRE', family: 'commercial', service: 'Contrat de prestation événementielle', title: 'Contrat de prestation événementielle', party: TIERS('L’AUTRE PARTIE', 'L’autre partie'),
+    fields: [S('role', 'Vous signez en tant que', ['Prestataire (vous organisez)', 'Client (vous commandez)']), T('evenement', 'Événement'), D('date', 'Date'), T('lieu', 'Lieu'), TA('prestations', 'Prestations (une par ligne)'),
+      M('prix', 'Prix total ($)'), opt(M('acompte', 'Acompte ($)')), S('annulation', 'En cas d’annulation par le client', ['Acompte conservé à moins de 48 h de l’événement', 'Acompte toujours remboursé', 'Aucun remboursement'])],
+    body: (f, c) => { const [A, B] = roleIs(f, /client/i) ? ['le Client', 'le Prestataire'] : ['le Prestataire', 'le Client'];
+      return [['Parties', parties(c, A, B)], ['Événement', [`${f.evenement}, le ${dFr(f.date)} à ${f.lieu}.`]], ['Prestations', bullets(f.prestations)],
+        ['Prix', [`Le prix total est de ${$$(f.prix)}.${Number(f.acompte) > 0 ? ` Un acompte de ${$$(f.acompte)} est versé à la signature, le solde le jour de l’événement.` : ' Il est payé le jour de l’événement.'}`]],
+        ['Annulation', [`${f.annulation}. Si le Prestataire annule, il rembourse l’intégralité des sommes reçues.`]],
+        ['Sécurité et responsabilité', ['Le Client répond des dégradations causées par ses invités. Le Prestataire peut refuser l’entrée ou faire sortir toute personne au comportement dangereux.']], LITIGES]; } },
+  { key: 'transport', family: 'commercial', service: 'Contrat de transport et de livraison', title: 'Contrat de transport', party: TIERS('LE TRANSPORTEUR', 'Le transporteur'),
+    fields: [TA('marchandises', 'Marchandises transportées'), T('depart', 'Lieu de prise en charge'), T('arrivee', 'Lieu de livraison'), D('date', 'Date'), M('prix', 'Prix ($)'), opt(M('valeur', 'Valeur déclarée ($)'))],
+    body: (f, c) => [['Parties', parties(c, 'le Donneur d’ordre', 'le Transporteur')], ['Marchandises', bullets(f.marchandises)],
+      ['Trajet', [`Prise en charge à ${f.depart} et livraison à ${f.arrivee}, le ${dFr(f.date)}.`]], ['Prix', [`Le prix du transport est de ${$$(f.prix)}, payé à la livraison.`]],
+      ['Responsabilité', [`Le Transporteur répond de la perte ou de l’avarie des marchandises jusqu’à leur remise${Number(f.valeur) > 0 ? `, dans la limite de la valeur déclarée de ${$$(f.valeur)}` : ''}. Le destinataire signale toute réserve à la réception.`]], LITIGES] },
+  { key: 'maintenance', family: 'commercial', service: 'Contrat d\'entretien et de maintenance', title: 'Contrat d’entretien et de maintenance', party: TIERS('LE PRESTATAIRE', 'Le prestataire'),
+    fields: [TA('equipements', 'Équipements ou locaux concernés'), T('frequence', 'Fréquence des interventions'), T('delai', 'Délai d’intervention en cas de panne'), M('prix', 'Prix par semaine ($)'), T('duree', 'Durée')],
+    body: (f, c) => [['Parties', parties(c, 'le Client', 'le Prestataire')], ['Objet', bullets(f.equipements)],
+      ['Interventions', [`Interventions préventives : ${f.frequence}. En cas de panne, le Prestataire intervient dans un délai de ${f.delai}.`]],
+      ['Prix', [`Le prix est de ${$$(f.prix)} par semaine. Les pièces remplacées sont facturées à part, sur devis accepté.`]], ['Durée', [`Le contrat est conclu pour ${f.duree}, résiliable par écrit avec un préavis de 7 jours.`]], LITIGES] },
+  { key: 'securite', family: 'commercial', service: 'Contrat de sécurité privée', title: 'Contrat de sécurité privée', party: TIERS('LA SOCIÉTÉ DE SÉCURITÉ', 'La société de sécurité'),
+    fields: [T('site', 'Site à protéger'), TA('missions', 'Missions (une par ligne)'), N('effectif', 'Nombre d’agents', { min: 1, max: 50 }), T('horaires', 'Horaires'), M('prix', 'Prix par semaine ($)'), T('duree', 'Durée')],
+    body: (f, c) => [['Parties', parties(c, 'le Client', 'la Société de sécurité')], ['Site et missions', [`Site : ${f.site}. Effectif : ${f.effectif} agent(s). Horaires : ${f.horaires}.`, ...bullets(f.missions)]],
+      ['Cadre', ['Les agents agissent dans le strict respect de la loi : ils ne disposent d’aucun pouvoir de police et remettent toute personne interpellée en flagrant délit aux forces de l’ordre.']],
+      ['Prix', [`Le prix est de ${$$(f.prix)} par semaine.`]], ['Durée', [`Le contrat est conclu pour ${f.duree}, résiliable par écrit avec un préavis de 7 jours.`]], LITIGES] },
+  { key: 'cession_fonds', family: 'commercial', service: 'Cession de fonds de commerce', title: 'Acte de cession de fonds de commerce', party: TIERS('LE CESSIONNAIRE', 'Le cessionnaire'),
+    fields: [T('fonds', 'Fonds cédé (nom et adresse)'), TA('elements', 'Éléments cédés (un par ligne : enseigne, clientèle, matériel, stock…)'), M('prix', 'Prix ($)'), D('date', 'Date de prise de possession'), opt(T('non_concurrence', 'Non-concurrence du cédant'))],
+    body: (f, c) => [['Parties', parties(c, 'le Cédant', 'le Cessionnaire')], ['Objet', [`Le Cédant cède au Cessionnaire le fonds suivant : ${f.fonds}, comprenant :`, ...bullets(f.elements)]],
+      ['Prix', [`Le prix est de ${$$(f.prix)}, payé à la signature.`]], ['Prise de possession', [`Le Cessionnaire prend possession du fonds le ${dFr(f.date)}. Les dettes nées avant cette date restent à la charge du Cédant.`]],
+      ...(f.non_concurrence ? [['Non-concurrence', [f.non_concurrence]]] : []), COPIES, LITIGES] },
+  { key: 'devis', individual: true, selfLabel: () => 'L’ÉMETTEUR', family: 'commercial', service: 'Devis', title: 'Devis', party: TIERS('LE CLIENT', 'Le client — bon pour accord'),
+    fields: [TA('lignes', 'Lignes (une par ligne : désignation — quantité — prix)'), M('total', 'Total ($)'), T('validite', 'Validité du devis', { placeholder: 'Ex. : 7 jours' }), opt(T('delai', 'Délai de réalisation')), opt(TA('conditions', 'Conditions particulières'))],
+    body: (f, c) => [['Émetteur et client', [`Émis par ${ent(c)}, à l’attention de ${tiers(c)}.`]], ['Détail', bullets(f.lignes)], ['Total', [`Total : ${$$(f.total)}.${f.delai ? ` Délai de réalisation : ${f.delai}.` : ''}`]],
+      ...(f.conditions ? [['Conditions', bullets(f.conditions)]] : []), ['Validité', [`Le devis est valable ${f.validite}. Signé par le client, il vaut commande ferme.`]]] },
+  { key: 'facture', individual: true, selfLabel: () => 'L’ÉMETTEUR', family: 'commercial', service: 'Facture', title: 'Facture', party: { kind: 'tiers', label: 'LE CLIENT', who: 'Le client', countersign: false },
+    fields: [D('date', 'Date'), TA('lignes', 'Lignes (une par ligne : désignation — quantité — prix)'), M('total', 'Total à payer ($)'), opt(D('echeance', 'Échéance')), opt(T('commande', 'Référence de commande ou de devis'))],
+    body: (f, c) => [['Facture', [`Émise le ${dFr(f.date)} par ${ent(c)}, à ${tiers(c)}.${f.commande ? ` Référence : ${f.commande}.` : ''}`]], ['Détail', bullets(f.lignes)],
+      ['Montant', [`Total à payer : ${$$(f.total)}${f.echeance ? `, au plus tard le ${dFr(f.echeance)}` : ', à réception'}.`]]] },
+
+  // Actes entre particuliers (aussi utilisables par une entreprise)
+  { key: 'vente_vehicule', individual: true, selfLabel: () => 'LE VENDEUR', family: 'particuliers', service: 'Acte de vente de véhicule', title: 'Acte de vente de véhicule', party: TIERS('L’ACHETEUR', 'L’acheteur'),
+    fields: [T('modele', 'Marque et modèle'), T('plaque', 'Plaque d’immatriculation'), opt(T('couleur', 'Couleur')), S('etat', 'État', ['Neuf', 'Très bon état', 'Bon état', 'Usagé', 'Pour pièces']), opt(TA('defauts', 'Défauts connus (un par ligne)')),
+      M('prix', 'Prix ($)'), S('paiement', 'Paiement', ['Comptant, à la signature', 'En plusieurs versements']), opt(TA('echeancier', 'Échéancier (si plusieurs versements)')), D('remise', 'Remise du véhicule')],
+    body: (f, c) => [['Parties', parties(c, 'le Vendeur', 'l’Acheteur')],
+      ['Véhicule', [`${f.modele}${f.couleur ? `, ${f.couleur}` : ''}, immatriculé ${f.plaque}, vendu en l’état suivant : ${f.etat.toLowerCase()}.`, ...(f.defauts ? ['Défauts déclarés par le Vendeur :', ...bullets(f.defauts)] : ['Le Vendeur déclare ne connaître aucun défaut caché.'])]],
+      ['Prix', [`Le prix est de ${$$(f.prix)}, payé ${f.paiement.toLowerCase()}.`, ...pay2(f)]],
+      ['Remise et propriété', [`Le véhicule, ses clés et ses documents sont remis le ${dFr(f.remise)}. La propriété et les risques passent à l’Acheteur à cette date ; les parties accomplissent ensemble le changement de propriétaire.`]],
+      ['Déclarations', ['Le Vendeur déclare être propriétaire du véhicule, qu’il n’est ni volé, ni gagé, ni saisi. Les amendes antérieures à la remise restent à sa charge.']], COPIES, LITIGES] },
+  { key: 'location_vehicule', individual: true, selfLabel: () => 'LE LOUEUR', family: 'particuliers', service: 'Contrat de location de véhicule', title: 'Contrat de location de véhicule', party: TIERS('LE LOCATAIRE', 'Le locataire'),
+    fields: [T('vehicule', 'Véhicule (marque et modèle)'), T('plaque', 'Plaque d’immatriculation'), D('debut', 'Début'), D('fin', 'Restitution'), M('prix', 'Prix total ($)'), opt(M('caution', 'Caution ($)')), opt(T('usage', 'Usage autorisé'))],
+    body: (f, c) => [['Parties', parties(c, 'le Loueur', 'le Locataire')], ['Véhicule', [`${f.vehicule}, immatriculé ${f.plaque}${f.usage ? `, pour l’usage suivant : ${f.usage}` : ''}.`]],
+      ['Durée et prix', [`Location du ${dFr(f.debut)} au ${dFr(f.fin)}, pour ${$$(f.prix)}.${Number(f.caution) > 0 ? ` Une caution de ${$$(f.caution)} est versée et restituée au retour du véhicule en bon état.` : ''}`]],
+      ['Obligations du Locataire', ['Le Locataire conduit prudemment, ne prête pas le véhicule et le restitue à la date prévue, dans l’état où il l’a reçu. Amendes, dégâts et frais de fourrière pendant la location sont à sa charge.']], LITIGES] },
+  { key: 'vente_bien', individual: true, selfLabel: () => 'LE VENDEUR', family: 'particuliers', service: 'Contrat de vente d\'un bien', title: 'Contrat de vente', party: TIERS('L’ACHETEUR', 'L’acheteur'),
+    fields: [TA('bien', 'Bien vendu (description)'), T('etat', 'État'), M('prix', 'Prix ($)'), S('paiement', 'Paiement', ['Comptant, à la signature', 'En plusieurs versements']), opt(TA('echeancier', 'Échéancier (si plusieurs versements)')), D('remise', 'Remise du bien')],
+    body: (f, c) => [['Parties', parties(c, 'le Vendeur', 'l’Acheteur')], ['Bien vendu', [...bullets(f.bien), `État : ${f.etat}.`]], ['Prix', [`Le prix est de ${$$(f.prix)}, payé ${f.paiement.toLowerCase()}.`, ...pay2(f)]],
+      ['Remise', [`Le bien est remis le ${dFr(f.remise)}. Le Vendeur déclare en être propriétaire et ne connaître aucun défaut caché.`]], LITIGES] },
+  { key: 'pret_argent', individual: true, selfLabel: () => 'LE PRÊTEUR', family: 'particuliers', service: 'Contrat de prêt d\'argent', title: 'Contrat de prêt', party: TIERS('L’EMPRUNTEUR', 'L’emprunteur'),
+    fields: [M('montant', 'Montant prêté ($)'), D('versement', 'Date du versement'), S('interets', 'Intérêts', ['Sans intérêt', 'Avec intérêts']), opt(T('taux', 'Intérêts convenus', { placeholder: 'Ex. : 5 % du montant au total' })), TA('echeancier', 'Remboursement (une échéance par ligne)'), opt(T('garantie', 'Garantie donnée'))],
+    body: (f, c) => [['Parties', parties(c, 'le Prêteur', 'l’Emprunteur')], ['Prêt', [`Le Prêteur prête à l’Emprunteur la somme de ${$$(f.montant)}, versée le ${dFr(f.versement)}.`]],
+      ['Intérêts', [f.interets === 'Avec intérêts' && f.taux ? `Le prêt porte intérêts : ${f.taux}.` : 'Le prêt est consenti sans intérêt.']], ['Remboursement', bullets(f.echeancier)],
+      ['Défaut de paiement', ['Une échéance impayée après mise en demeure restée sans effet pendant 48 heures rend immédiatement exigible la totalité des sommes restant dues.', ...(f.garantie ? [`Garantie : ${f.garantie}.`] : [])]], LITIGES] },
+  { key: 'procuration', individual: true, selfLabel: () => 'LE MANDANT', family: 'particuliers', service: 'Procuration', title: 'Procuration', party: TIERS('LE MANDATAIRE', 'Le mandataire'),
+    fields: [TA('objet', 'Pouvoirs donnés (un par ligne)'), T('duree', 'Durée'), opt(TA('limites', 'Limites (un par ligne)'))],
+    body: (f, c) => [['Parties', parties(c, 'le Mandant', 'le Mandataire')], ['Pouvoirs', ['Le Mandant donne pouvoir au Mandataire, qui l’accepte, d’agir en son nom pour :', ...bullets(f.objet)]],
+      ...(f.limites ? [['Limites', bullets(f.limites)]] : []), ['Durée', [`La procuration est donnée pour ${f.duree}. Le Mandant peut la révoquer à tout moment par écrit. Le Mandataire rend compte de ses actes.`]]] },
+  { key: 'depot_garde', individual: true, selfLabel: () => 'LE DÉPOSANT', family: 'particuliers', service: 'Contrat de dépôt et de garde', title: 'Contrat de dépôt', party: TIERS('LE DÉPOSITAIRE', 'Le dépositaire'),
+    fields: [TA('bien', 'Bien confié (description)'), opt(M('valeur', 'Valeur déclarée ($)')), D('debut', 'Début'), T('fin', 'Fin du dépôt'), opt(M('prix', 'Prix de la garde ($)'))],
+    body: (f, c) => [['Parties', parties(c, 'le Déposant', 'le Dépositaire')], ['Bien confié', [...bullets(f.bien), ...(Number(f.valeur) > 0 ? [`Valeur déclarée : ${$$(f.valeur)}.`] : [])]],
+      ['Garde', [`Le Dépositaire garde le bien du ${dFr(f.debut)} jusqu’à : ${f.fin}. Il ne l’utilise pas et le restitue à première demande, dans l’état où il l’a reçu.`, Number(f.prix) > 0 ? `La garde est rémunérée ${$$(f.prix)}.` : 'La garde est gratuite.']], LITIGES] },
+  { key: 'attestation_honneur', individual: true, selfLabel: () => 'LE DÉCLARANT', family: 'particuliers', service: 'Attestation sur l\'honneur', title: 'Attestation sur l’honneur', party: null,
+    fields: [TA('declaration', 'Ce que vous attestez'), D('date', 'Fait le'), opt(T('lieu', 'Fait à'))],
+    body: (f, c) => [['Déclaration', [`Je soussigné(e) ${ent(c)}, atteste sur l’honneur :`, ...bullets(f.declaration)]],
+      ['Engagement', [`Fait${f.lieu ? ` à ${f.lieu}` : ''} le ${dFr(f.date)}, pour servir et valoir ce que de droit. Je sais qu’une fausse attestation engage ma responsabilité.`]]] },
+  { key: 'mise_en_demeure', individual: true, selfLabel: () => 'L’EXPÉDITEUR', family: 'particuliers', service: 'Mise en demeure (courrier)', title: 'Mise en demeure', party: { ...TIERS('LE DESTINATAIRE', 'Le destinataire'), ack: true },
+    fields: [TA('faits', 'Les faits (un par ligne)'), TA('demande', 'Ce que vous exigez'), S('delai', 'Délai accordé', ['24 heures', '48 heures', '72 heures', '7 jours']), D('date', 'Date')],
+    body: (f, c) => [['Expéditeur et destinataire', [`De ${ent(c)}, à ${tiers(c)}.`]], ['Faits', bullets(f.faits)],
+      ['Mise en demeure', [`Je vous mets en demeure, dans un délai de ${f.delai} à compter du ${dFr(f.date)}, de : ${f.demande}`]], ['À défaut', ['Sans réponse satisfaisante dans ce délai, je saisirai la juridiction compétente, avec l’assistance du cabinet Dominion Law Firm.']]] },
+
+  // Sur mesure : tout autre contrat ou document, relu et validé par un avocat
+  { key: 'contrat_sur_mesure', individual: true, selfLabel: () => 'PREMIÈRE PARTIE', family: 'sur_mesure', service: 'Contrat sur mesure', title: 'Contrat sur mesure', titleOf: f => f?.titre || null, party: TIERS('L’AUTRE PARTIE', 'L’autre partie'),
+    fields: [T('titre', 'Titre du contrat', { placeholder: 'Ex. : Contrat de coaching sportif' }), TA('objet', 'Objet du contrat'), TA('articles', 'Articles', { placeholder: ARTICLES_HELP, maxLength: 8000 }), opt(M('prix', 'Prix ($)')), opt(T('duree', 'Durée'))],
+    body: (f, c) => [['Parties', parties(c, c.individual ? 'la Première partie' : 'l’Entreprise', 'l’Autre partie')], ['Objet', [f.objet]], ...freeArticles(f.articles),
+      ...(Number(f.prix) > 0 || f.duree ? [['Prix et durée', [...(Number(f.prix) > 0 ? [`Prix convenu : ${$$(f.prix)}.`] : []), ...(f.duree ? [`Durée : ${f.duree}.`] : [])]]] : []), LITIGES] },
+  { key: 'document_sur_mesure', individual: true, selfLabel: () => 'L’AUTEUR', family: 'sur_mesure', service: 'Document sur mesure', title: 'Document sur mesure', titleOf: f => f?.titre || null, party: { kind: 'tiers', label: 'LE DESTINATAIRE', who: 'Le destinataire', countersign: false },
+    fields: [T('titre', 'Titre du document', { placeholder: 'Ex. : Lettre de réclamation, attestation, courrier officiel' }), TA('contenu', 'Contenu', { placeholder: ARTICLES_HELP, maxLength: 8000 })],
+    body: (f, c) => [['Auteur et destinataire', [`De ${ent(c)}, à ${tiers(c)}.`]], ...freeArticles(f.contenu, 'Contenu')] }
 ];
 
 export const DOCS = [
@@ -375,7 +529,8 @@ export const DOCS = [
 ,
   // ── Actes immobiliers : signés par une entreprise (agence, société propriétaire) ou par un particulier en son nom propre.
   // Aucun article de LégiFrat n'est cité ici : les règles (préavis, impayés, restitution) sont des clauses fixées par les parties.
-  ...IMMO_DOCS
+  ...IMMO_DOCS,
+  ...EXTRA_DOCS
 ];
 
 // ── Documents du cabinet lui-même (hors catalogue des clients) : convention entre Dominion Law Firm et une entreprise cliente.
@@ -429,6 +584,7 @@ export const DOC_BY_KEY = Object.fromEntries([...DOCS, ...CABINET_DOCS].map(d =>
 export const PREMIUM_CLAUSES = {
   travail: [P_RH, P_CONF, P_REF], rh: [P_RH, P_CONF, P_REF], rupture: [P_CONF, P_MED, P_REF],
   commercial: [P_CONF, P_PEN, P_RES, P_MED, P_ARCH, P_REF], societe: [P_CONF, P_MED, P_ARCH, P_REF],
-  immobilier: [P_PEN, P_MED, P_CONF, P_ARCH, P_REF]
+  immobilier: [P_PEN, P_MED, P_CONF, P_ARCH, P_REF],
+  particuliers: [P_PEN, P_MED, P_CONF, P_ARCH, P_REF], sur_mesure: [P_CONF, P_PEN, P_RES, P_MED, P_ARCH, P_REF]
 };
 export const DOC_KEYS = DOCS.map(d => d.key);

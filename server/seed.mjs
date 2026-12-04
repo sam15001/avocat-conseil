@@ -71,10 +71,11 @@ async function seedCompanies() {
 //  v3 : retire les références à la législation ajoutées par la v2 (4 novembre 2026).
 //  v4 : modules documentaires tarifés, service B2B et grille tarifaire du cabinet.
 //  v5 : actes immobiliers complets (bail d'habitation, vente, état des lieux…) et honoraires du droit immobilier.
+//  v6 : catalogue élargi (prestataires, partenaires, particuliers, sur mesure) : toute ligne absente est ajoutée.
 // Ce que le cabinet a déjà modifié (prix, texte) n'est jamais écrasé.
 async function upgradeCatalog() {
   let from = 0;
-  const r = await rtdb.txn('meta/catalog_v', v => { from = Number(v) || 0; return from >= 5 ? undefined : 5; });
+  const r = await rtdb.txn('meta/catalog_v', v => { from = Number(v) || 0; return from >= 6 ? undefined : 6; });
   if (!r.committed) return;
   const services = await all('services');
   const key = (d, n) => `${d}|${String(n).toLowerCase()}`;
@@ -115,10 +116,10 @@ async function upgradeCatalog() {
     }
     patch['counters/services'] = next;
   }
-  if (from < 5) {
+  if (from < 6) {
     // Ajoute seulement les lignes absentes : un prix déjà modifié par le cabinet n'est jamais touché
     let next = Math.max(Number(await rtdb.get('counters/services')) || 0, Number(patch['counters/services']) || 0, ...services.map(x => Number(x.id) || 0));
-    const groups = new Set(['Rédaction d\'actes · Actes immobiliers', 'Honoraires · Droit immobilier']);
+    const groups = new Set(DOC_MODULES.map(g => g.group));
     const t = new Date().toISOString();
     for (const row of seedServiceRows().filter(x => groups.has(x.group))) {
       if (byKey.has(key(row.domain, row.name))) continue;

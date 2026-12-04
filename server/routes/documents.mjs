@@ -29,7 +29,7 @@ function fieldValue(f, raw) {
       return Math.round(n);
     }
     case 'select': return f.options.includes(v) ? v : fail(400, `${f.label} : choix invalide.`);
-    case 'textarea': return str(v, f.label, { max: 2000 });
+    case 'textarea': return str(v, f.label, { max: f.maxLength || 2000 });
     default: return str(v, f.label, { max: 200 });
   }
 }
