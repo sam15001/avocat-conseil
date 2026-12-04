@@ -253,7 +253,9 @@ export async function contractPdf(c) {
     sig(0, 'POUR LE CABINET', c.employer_name, c.employer_title || 'Associé', S.employer, 'En attente de la signature du cabinet');
     sig(1, clean(d.party.label).slice(0, 40), partyName(c), c.party?.title || 'Représentant', S.employee, 'En attente de signature en ligne');
   } else {
-  sig(0, "POUR L'ENTREPRISE", c.employer_name, c.employer_title || (d ? 'Représentant' : 'Employeur'), S.employer, via);
+  // Acte signé en son nom propre (particulier) : la qualité du signataire tient lieu de « pour l'entreprise »
+  if (c.individual) sig(0, clean(d?.selfLabel?.(c.fields) || 'PREMIÈRE PARTIE').slice(0, 40), c.employer_name, 'En son nom propre', S.employer, via);
+  else sig(0, "POUR L'ENTREPRISE", c.employer_name, c.employer_title || (d ? 'Représentant' : 'Employeur'), S.employer, via);
   if (cols === 3) {
     const pt = d?.party, label = pt ? (pt.ack ? `${pt.label} — REÇU EN MAIN PROPRE` : pt.label) : 'LE SALARIÉ';
     sig(1, clean(label).slice(0, 40), partyName(c), d ? (c.party?.title || (pt.kind === 'salarie' ? 'Salarié' : '')) : (postsOf(c).length > 1 ? postsOf(c).map(p => p.title).join(' / ') : c.position).slice(0, 60), S.employee, via);

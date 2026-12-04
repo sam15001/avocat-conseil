@@ -2,7 +2,7 @@
 import { route } from '../router.mjs';
 import { json, readJson, str, int, fail } from '../http.mjs';
 import { all, get, insert, update, remove, now, putBlob, delBlob } from '../store.mjs';
-import { OFFERS, OFFER_BY_KEY, PERIODS, FAMILIES, TIER_FEATURES, offerPrice, extendSub } from '../../shared/offers.mjs';
+import { OFFERS, OFFER_BY_KEY, PERIODS, FAMILIES, TIER_FEATURES, SOLO_KEYS, offerPrice, extendSub } from '../../shared/offers.mjs';
 import { draftRights, decidePayment, paymentView, proofOf, itemsLabel, money, settlePaymentMessage } from '../payments.mjs';
 import { companiesOf } from '../companies.mjs';
 import { sendFile, dm } from '../discord.mjs';
@@ -21,7 +21,7 @@ route('GET', '/api/payments', async ({ user }) => {
   const prices = Object.fromEntries(OFFERS.map(o => [o.key, Object.fromEntries(Object.keys(PERIODS).map(p => [p, offerPrice(services, o.key, p)]))]));
   const mine = (await all('payments')).filter(p => p.user_id === user.id).sort((a, b) => String(b.created_at).localeCompare(String(a.created_at)))
     .map(p => paymentView({ ...p, items: Array.isArray(p.items) ? p.items : Object.values(p.items || {}) }));
-  return json({ offers: OFFERS.map(o => ({ key: o.key, label: o.label, short: o.short, family: o.family || null, required: !!o.required })), families: FAMILIES, features: TIER_FEATURES, periods: PERIODS, prices, methods: METHODS,
+  return json({ offers: OFFERS.map(o => ({ key: o.key, label: o.label, short: o.short, family: o.family || null, required: !!o.required, individual: !!o.individual })), families: FAMILIES, features: TIER_FEATURES, periods: PERIODS, prices, methods: METHODS,
     rights: draftRights(user), payments: mine, companies: (await companiesOf({ ...user, role: 0 })).map(c => ({ id: c.id, name: c.name })) });
 }, { auth: 'user' });
 
@@ -32,9 +32,11 @@ route('POST', '/api/payments', async ({ req, user }) => {
   if (!items.length) fail(400, 'Choisissez au moins une formule.');
   const rights = draftRights(user);
   const acc = rights.subs.acces;
-  if (!items.includes('acces') && !acc.active) fail(400, 'L’accès au service de rédaction est obligatoire : ajoutez-le à votre paiement.');
+  // Actes rédigés en son nom propre (particulier) : l'accès au service B2B n'est pas demandé
+  const soloOnly = !b.company_id && items.every(k => SOLO_KEYS.includes(k));
+  if (!soloOnly && !items.includes('acces') && !acc.active) fail(400, 'L’accès au service de rédaction est obligatoire : ajoutez-le à votre paiement.');
   // Les modules ne servent qu'avec l'accès : il doit couvrir toute la durée payée (1 jour de tolérance)
-  if (!items.includes('acces') && Date.parse(acc.until) < Date.now() + (PERIODS[period].days - 1) * 864e5)
+  if (!soloOnly && !items.includes('acces') && Date.parse(acc.until) < Date.now() + (PERIODS[period].days - 1) * 864e5)
     fail(400, `Votre accès au service expire le ${new Date(acc.until).toLocaleDateString('fr-FR', { timeZone: 'Europe/Paris' })}, avant la fin de cette formule : ajoutez l’accès à votre paiement.`);
   const services = await all('services');
   const prices = items.map(k => offerPrice(services, k, period));

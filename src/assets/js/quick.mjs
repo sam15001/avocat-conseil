@@ -32,12 +32,12 @@ const SYN = { licenciement_faute: 'licencier virer renvoyer faute grave', licenc
   rupture_conv: 'rupture conventionnelle quitter accord depart', demission: 'demission demissionner partir', avertissement: 'avertir sanction blame recadrer',
   mise_a_pied: 'sanction suspendre suspension', certificat: 'certificat fin contrat', attestation: 'attestation employeur preuve emploi', solde: 'solde tout compte paie fin',
   reglement_interieur: 'reglement interieur regles entreprise', promotion: 'promotion promouvoir augmentation poste', avenant_travail: 'avenant modifier contrat augmentation salaire horaires',
-  promesse: 'promesse embauche', nda: 'confidentialite secret nda', bail_commercial: 'bail local louer location immeuble', location_biens: 'louer location materiel vehicule',
+  promesse: 'promesse embauche', nda: 'confidentialite secret nda', bail_commercial: 'bail contrat location local commercial boutique louer immeuble', bail_habitation: 'bail contrat location louer logement appartement maison locataire proprietaire', etat_des_lieux: 'etat lieux entree sortie constat', quittance_loyer: 'quittance loyer recu paye', avenant_bail: 'avenant bail modifier loyer', conge_bail: 'conge preavis quitter partir fin bail resilier', mise_en_demeure_loyer: 'loyer impaye impayes locataire paie pas relance', resiliation_impaye: 'resilier bail impaye expulser expulsion locataire', promesse_vente: 'compromis promesse vente acheter maison', vente_immobiliere: 'vendre acheter maison appartement propriete achat vente immobilier', mandat_immobilier: 'mandat agence immobiliere gestion locative vendre louer', location_biens: 'louer location materiel vehicule',
   reconnaissance_dette: 'dette preter pret doit argent', mise_en_demeure_b2b: 'impaye payer facture relance', statuts: 'statuts creer creation monter lancer ouvrir societe entreprise corporation',
   cession: 'vendre parts actions cession', pacte: 'associes actionnaires pacte', dissolution: 'fermer dissoudre fermeture entreprise', cgv: 'conditions generales vente',
   vente_marchandises: 'vendre marchandises vente', sous_traitance: 'sous traitant prestataire', accident: 'accident blessure travail', alternance: 'alternant apprenti alternance', stage: 'stagiaire stage' };
 
-export const ACTIONS = [...BASE, ...DOCS.map(d => ({ title: d.title, text: `${FAMILIES[d.family]} · rédigé en ligne, conforme au secteur de votre entreprise.`,
+export const ACTIONS = [...BASE, ...DOCS.map(d => ({ title: d.title, text: d.individual && d.family === 'immobilier' ? `${FAMILIES[d.family]} · rédigé en ligne, par un particulier ou une entreprise.` : `${FAMILIES[d.family]} · rédigé en ligne, conforme au secteur de votre entreprise.`,
   url: `${ESP}?document=${d.key}#contrats`, keys: `rediger etablir faire ${d.title} ${d.service} ${SYN[d.key] || ''} ${['rh', 'rupture'].includes(d.family) ? 'salarie employe' : ''}`, hint: 'Document' }))]
   .map(a => ({ ...a, hay: norm(`${a.title} ${a.keys}`) }));
 

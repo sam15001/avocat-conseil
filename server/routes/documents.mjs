@@ -35,12 +35,17 @@ function fieldValue(f, raw) {
 }
 
 async function readDoc(req, user) {
-  if (!canDraftOnSite(user)) fail(403, 'La rédaction est réservée aux entreprises abonnées au service documentaire du cabinet : déclarez votre paiement dans l’onglet Contrats.');
   const b = await readJson(req, 80000);
   const d = DOC_BY_KEY[b.doc] || fail(400, 'Document inconnu.');
-  const mod = draftRights(user).modules[d.key];
+  // En son nom propre : actes immobiliers et actes entre particuliers, sans entreprise ni accès au service B2B
+  const solo = b.as === 'particulier';
+  if (solo && !d.individual) fail(400, 'Ce document se rédige au nom d’une entreprise.');
+  if (!solo && !canDraftOnSite(user)) fail(403, 'La rédaction est réservée aux entreprises abonnées au service documentaire du cabinet : déclarez votre paiement dans l’onglet Contrats.');
+  const R = draftRights(user), mod = solo ? R.solo[d.key] : R.modules[d.key];
   if (!mod?.active) fail(403, `Le module « ${d.service} » n’est pas souscrit ou a expiré : déclarez un paiement dans l’onglet Contrats.`);
-  const co = (await companiesOf(user)).find(c => c.id === Number(b.company_id)) || fail(403, 'Choisissez une entreprise dont vous êtes représentant auprès du cabinet.');
+  const co = solo ? { id: null, name: user.rp_name || displayName(user), sector: null, activity: null,
+    address: str(b.address, 'Votre adresse', { optional: true, max: 120 }) || null }
+    : (await companiesOf(user)).find(c => c.id === Number(b.company_id)) || fail(403, 'Choisissez une entreprise dont vous êtes représentant auprès du cabinet.');
   const src = b.fields || {};
   const fields = Object.fromEntries(d.fields.map(f => [f.k, fieldValue(f, src[f.k])]));
   // L'autre partie (salarié ou cocontractant)
@@ -59,11 +64,11 @@ async function readDoc(req, user) {
   if (!mod.premium && (picked.length || extra)) fail(403, 'Les clauses supplémentaires et la clause libre sont réservées à la formule Premium (module payé pour 3 semaines).');
   const known = new Map((PREMIUM_CLAUSES[d.family] || []).map(k => [k.id, k]));
   const clause_list = picked.map(k => { const base = known.get(k.id) || fail(400, 'Clause inconnue pour ce document.'); return { title: base.title, text: str(k.text ?? base.text, base.title, { max: 900 }) }; });
-  const employer_name = str(b.employer_name, 'Signataire pour l’entreprise', { optional: true, max: 80 }) || user.rp_name || displayName(user);
+  const employer_name = solo ? co.name : str(b.employer_name, 'Signataire pour l’entreprise', { optional: true, max: 80 }) || user.rp_name || displayName(user);
   return { co, case_number: String(b.case_number || '').trim() || null, d, data: {
     doc: d.key, type: 'DOC', family: d.family, tier: mod.premium ? 'premium' : 'standard',
-    company: co.name, company_id: co.id, sector: co.sector, activity: co.activity || null, company_address: co.address || null,
-    employer_title: str(b.employer_title, 'Votre fonction', { optional: true, max: 60 }) || 'Gérant',
+    company: co.name, company_id: co.id, sector: co.sector, activity: co.activity || null, company_address: co.address || null, individual: solo || undefined,
+    employer_title: solo ? null : str(b.employer_title, 'Votre fonction', { optional: true, max: 60 }) || 'Gérant',
     employer_name, drafted_by: user.rp_name || displayName(user), employer_user_id: user.id, employer_discord_id: user.discord_id || null,
     fields, party, employee: { first_name: party?.name || '', last_name: '' }, employee_discord_id: party?.discord_id || null,
     position: titleOf({ doc: d.key }), missions: [],
@@ -79,13 +84,13 @@ route('POST', '/api/documents/preview', async ({ req, user }) => {
 
 route('POST', '/api/documents', async ({ req, user }) => {
   const { co, case_number, d, data } = await readDoc(req, user);
-  const found = await findCaseForContract({ number: case_number, company: co.name, siteUserId: user.id, staff: user.role >= 1 });
+  const found = data.individual && !case_number ? {} : await findCaseForContract({ number: case_number, company: co.name, siteUserId: user.id, staff: user.role >= 1 });
   if (found.err) fail(400, found.err);
   const counter = needsCounter(data);
   let c = await createContract({ ...data, ...(counter ? { sign_token: crypto.randomBytes(18).toString('base64url') } : {}) });
   c = found.kase ? await attachToCase(c, found.kase, user.id) : await autoFile(c, user.id);
   c = await signContract(c, 'employer', { name: data.employer_name, discord_id: user.discord_id || null });
-  await caseNote(c, `rédigé sur le site${data.drafted_by && data.drafted_by !== data.employer_name ? ` par ${data.drafted_by}` : ''} et signé par ${data.employer_name} (entreprise)`);
+  await caseNote(c, `rédigé sur le site${data.drafted_by && data.drafted_by !== data.employer_name ? ` par ${data.drafted_by}` : ''} et signé par ${data.employer_name} (${data.individual ? 'en son nom propre' : 'entreprise'})`);
   const pdf = await contractPdf(c);
   let dm = null;
   if (c.status === 'validation') await askCabinet(c);
@@ -94,7 +99,7 @@ route('POST', '/api/documents', async ({ req, user }) => {
       description: `**${c.company}** vous adresse le document « ${d.title} » : vous signez **${d.party.ack ? 'pour accuser réception' : `en tant que ${d.party.who.toLowerCase()}`}**.\n\nLisez le document joint, puis signez-le avec le bouton ci-dessous ou sur le site : ${signLink(c)}`,
       footer: { text: 'Dominion Law Firm - Avocat & Conseil · Signature électronique' } }], components: signButtons(c.id) }, filename(c), pdf);
     await channelFile('requests', { embeds: [{ color: GOLD, title: `Document rédigé sur le site — ${c.ref}`,
-      description: `${d.title} · ${FAMILIES[d.family]}${c.tier === 'premium' ? ' · Premium' : ''}\n**Entreprise :** ${c.company} · ${sectorLabel(c.sector, c.activity)}\n**Signé par :** ${c.employer_name}\n**${d.party.who} :** ${c.party.name}\nEn attente de sa signature.` }] }, filename(c), pdf);
+      description: `${d.title} · ${FAMILIES[d.family]}${c.tier === 'premium' ? ' · Premium' : ''}\n${c.individual ? `**Particulier :** ${c.company}` : `**Entreprise :** ${c.company} · ${sectorLabel(c.sector, c.activity)}`}\n**Signé par :** ${c.employer_name}\n**${d.party.who} :** ${c.party.name}\nEn attente de sa signature.` }] }, filename(c), pdf);
   }
   return json({ contract: contractSummary(c), sign_link: counter ? signLink(c) : null, dm: dm ? !!dm.ok : null, case_number: c.case_id ? (await get('cases', c.case_id))?.number || null : null }, 201);
 }, { auth: 'user' });

@@ -18,10 +18,12 @@ const WORK = [['CDI', 'Contrat à Durée Indéterminée (CDI)'], ['CDD', 'Contra
 export const OFFERS = [
   { key: 'acces', label: 'Accès au service de rédaction', short: 'Accès', service: 'Accès au service de rédaction — formule mensuelle', required: true },
   ...WORK.map(([key, service]) => ({ key, label: `Module ${service}`, short: key, service, family: 'travail' })),
-  ...DOCS.map(d => ({ key: d.key, label: `Module ${d.service}`, short: d.title, service: d.service, family: d.family }))
+  ...DOCS.map(d => ({ key: d.key, label: `Module ${d.service}`, short: d.title, service: d.service, family: d.family, individual: !!d.individual }))
 ];
 export const OFFER_BY_KEY = Object.fromEntries(OFFERS.map(o => [o.key, o]));
 export const MODULE_KEYS = OFFERS.filter(o => !o.required).map(o => o.key);
+// Actes qu'un particulier peut rédiger en son nom propre (immobilier, actes entre particuliers) : sans l'accès au service B2B
+export const SOLO_KEYS = OFFERS.filter(o => o.individual).map(o => o.key);
 export { FAMILIES };
 
 // Prix d'une semaine d'après une prestation du catalogue { price, price_unit }

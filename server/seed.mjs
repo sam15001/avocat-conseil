@@ -70,10 +70,11 @@ async function seedCompanies() {
 // Mises à jour du catalogue sur une base déjà en ligne (exécutées une seule fois chacune).
 //  v3 : retire les références à la législation ajoutées par la v2 (4 novembre 2026).
 //  v4 : modules documentaires tarifés, service B2B et grille tarifaire du cabinet.
+//  v5 : actes immobiliers complets (bail d'habitation, vente, état des lieux…) et honoraires du droit immobilier.
 // Ce que le cabinet a déjà modifié (prix, texte) n'est jamais écrasé.
 async function upgradeCatalog() {
   let from = 0;
-  const r = await rtdb.txn('meta/catalog_v', v => { from = Number(v) || 0; return from >= 4 ? undefined : 4; });
+  const r = await rtdb.txn('meta/catalog_v', v => { from = Number(v) || 0; return from >= 5 ? undefined : 5; });
   if (!r.committed) return;
   const services = await all('services');
   const key = (d, n) => `${d}|${String(n).toLowerCase()}`;
@@ -107,6 +108,20 @@ async function upgradeCatalog() {
         }
         continue;
       }
+      const id = ++next;
+      patch[`tables/services/${id}`] = { id, domain: row.domain, group_name: row.group, name: row.name, description: row.description || null,
+        price: row.price, price_unit: row.unit || null, sort_order: 500 + row.sort, active: true, created_at: t };
+      byKey.set(key(row.domain, row.name), { id });
+    }
+    patch['counters/services'] = next;
+  }
+  if (from < 5) {
+    // Ajoute seulement les lignes absentes : un prix déjà modifié par le cabinet n'est jamais touché
+    let next = Math.max(Number(await rtdb.get('counters/services')) || 0, Number(patch['counters/services']) || 0, ...services.map(x => Number(x.id) || 0));
+    const groups = new Set(['Rédaction d\'actes · Actes immobiliers', 'Honoraires · Droit immobilier']);
+    const t = new Date().toISOString();
+    for (const row of seedServiceRows().filter(x => groups.has(x.group))) {
+      if (byKey.has(key(row.domain, row.name))) continue;
       const id = ++next;
       patch[`tables/services/${id}`] = { id, domain: row.domain, group_name: row.group, name: row.name, description: row.description || null,
         price: row.price, price_unit: row.unit || null, sort_order: 500 + row.sort, active: true, created_at: t };

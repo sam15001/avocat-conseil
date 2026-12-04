@@ -1,6 +1,6 @@
 // Paiements du service documentaire : déclaration par le client avec une preuve, décision d'un avocat, abonnements.
 import { all, get, update, now, getBlob } from './store.mjs';
-import { OFFERS, OFFER_BY_KEY, MODULE_KEYS, periodInfo, subState, extendSub } from '../shared/offers.mjs';
+import { OFFERS, OFFER_BY_KEY, MODULE_KEYS, SOLO_KEYS, periodInfo, subState, extendSub } from '../shared/offers.mjs';
 import { fail } from './http.mjs';
 import { dm, discordFetch } from './discord.mjs';
 import { getSettings } from './config.mjs';
@@ -18,7 +18,9 @@ export function draftRights(user) {
     const on = all || (access && subs[k].active);
     return [k, { active: on, premium: all || (on && subs[k].premium) }];
   }));
-  return { subs, offered: !!user?.documents_access && (user?.role ?? 0) < 1, staff: (user?.role ?? 0) >= 1, access, modules,
+  // En son nom propre (particulier) : le module suffit, l'accès au service B2B n'est pas demandé
+  const solo = Object.fromEntries(SOLO_KEYS.map(k => { const on = all || subs[k].active; return [k, { active: on, premium: all || (on && subs[k].premium) }]; }));
+  return { subs, offered: !!user?.documents_access && (user?.role ?? 0) < 1, staff: (user?.role ?? 0) >= 1, access, modules, solo,
     types: Object.fromEntries(['CDI', 'CDD', 'CTT'].map(t => [t, modules[t].active])) };
 }
 

@@ -120,8 +120,8 @@ route('POST', '/api/admin/contracts/:id/validate', async ({ params, user }) => {
 // ── Espace client : ce dont le générateur a besoin
 route('GET', '/api/contracts/context', async ({ user }) => {
   const companies = canDraftOnSite(user) ? await companiesOf(user) : [];
-  const cases = (await all('cases')).filter(k => k.client_id === user.id && k.client_kind === 'entreprise' && !['cloture', 'refuse'].includes(k.status))
-    .map(k => ({ number: k.number, company: k.company, title: k.title }));
+  const cases = (await all('cases')).filter(k => k.client_id === user.id && !['cloture', 'refuse'].includes(k.status))
+    .map(k => ({ number: k.number, company: k.client_kind === 'entreprise' ? k.company : null, title: k.title }));
   return json({ access: canDraftOnSite(user), rights: draftRights(user), me_name: user.rp_name || displayName(user), companies: companies.map(c => ({ id: c.id, name: c.name, sector: c.sector, activity: c.activity, address: c.address })), cases });
 }, { auth: 'user' });
 

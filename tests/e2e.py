@@ -880,7 +880,7 @@ with sync_playwright() as p:
     st, pay = api(j3, '/payments')
     check('Sans paiement : rédaction fermée, prix à la semaine déduits du catalogue (mensuel ÷ 4)', st == 200 and pay['rights']['access'] is False and pay['prices']['acces']['semaine'] == 25000
           and pay['prices']['acces']['3semaines'] == 75000 and pay['prices']['CDI']['semaine'] == 3700 and pay['prices']['CDI']['3semaines'] == 11100, pay.get('prices'))
-    check('50 modules proposés au paiement (contrats de travail, RH, rupture, commercial, sociétés)', len([o for o in pay['offers'] if not o['required']]) == 50 and set(pay['families']) >= {'rh', 'rupture', 'commercial', 'societe'}, len(pay['offers']))
+    check('60 modules proposés au paiement (contrats de travail, RH, rupture, commercial, sociétés, immobilier)', len([o for o in pay['offers'] if not o['required']]) == 60 and set(pay['families']) >= {'rh', 'rupture', 'commercial', 'societe', 'immobilier'}, len(pay['offers']))
     check('Ancienne formule « 1 mois » refusée', api(j3, '/payments', 'POST', {'period': 'mois', 'items': ['acces'], 'method': 'virement', 'proof': {'mime': 'image/png', 'data': PNG}})[0] == 400)
     check('Sans paiement : création de contrat refusée', api(j3, '/contracts', 'POST', {**base, 'company_id': bar_id})[0] == 403)
     P = {'period': 'semaine', 'items': ['acces', 'CDI'], 'method': 'virement', 'reference': 'VIR-001', 'proof': {'mime': 'image/png', 'data': PNG}}
@@ -941,6 +941,49 @@ with sync_playwright() as p:
     check('Premium : clause modifiée, clause libre, fiche de poste en annexe, mention Premium', st == 201 and 'Texte adapté par le client' in tpre and 'Prime de 300 $' in tpre and 'FICHE DE POSTE' in tpre and 'ÉDITION PREMIUM' in tpre, tpre[-1200:])
     st, p4 = api(j3, '/payments', 'POST', {**P, 'items': ['CDD']})
     check('Accès actif : module seul accepté ; le client peut annuler une déclaration en attente', st == 201 and api(j3, f"/payments/{p4['payment']['id']}", 'DELETE')[0] == 200)
+
+    print('\n[10g bis] Actes immobiliers en son nom propre (particulier, sans entreprise ni accès B2B)')
+    ow_ctx, ow = login(browser, 'citoyen4')
+    st, pw = api(ow, '/payments')
+    imm = [o['key'] for o in pw['offers'] if o['family'] == 'immobilier']
+    check('11 actes immobiliers proposés, tous ouverts aux particuliers', len(imm) == 11 and all(o['individual'] for o in pw['offers'] if o['family'] == 'immobilier'), imm)
+    check('Prix du bail d’habitation : 19 900 / mois → 5 000 $ la semaine', pw['prices']['bail_habitation']['semaine'] == 5000, pw['prices']['bail_habitation'])
+    check('Particulier : bail d’habitation payable seul, sans l’accès B2B', api(ow, '/payments', 'POST', {**P, 'items': ['CDI']})[0] == 400)
+    st, pb = api(ow, '/payments', 'POST', {**P, 'items': ['bail_habitation', 'etat_des_lieux', 'vente_immobiliere', 'conge_bail']})
+    check('… paiement accepté (5 000 + 2 000 + 8 700 + 1 700 $)', st == 201 and pb['payment']['amount'] == 5000 + 2000 + 8700 + 1700, (st, pb))
+    api(a1, f"/lawyer/payments/{pb['payment']['id']}/decide", 'POST', {'decision': 'valide'})
+    st, octx = api(ow, '/contracts/context')
+    check('Validé : modules ouverts en nom propre, pas d’accès entreprise', octx['rights']['solo']['bail_habitation']['active'] and not octx['access'] and not octx['rights']['modules']['bail_habitation']['active'], octx['rights']['solo'].get('bail_habitation'))
+    bail = {'doc': 'bail_habitation', 'as': 'particulier', 'address': '12 Grove Street', 'party': {'name': 'Sam Carter', 'discord_id': ''},
+            'fields': {'logement': '4 Vespucci Canals, appartement 2', 'nature': 'Appartement', 'meuble': 'Meublé', 'designation': 'Salon\nChambre\nSalle de bain\nPlace de parking',
+                       'loyer': '2.500', 'depot': '2500', 'debut': '2026-12-07', 'duree': '4 semaines, renouvelable', 'preavis': '72 heures', 'grace': '48 heures'}, 'clauses': [], 'extra_clauses': ''}
+    check('Acte réservé aux entreprises refusé en nom propre', api(ow, '/documents', 'POST', {**bail, 'doc': 'nda'})[0] == 400)
+    check('Module non payé refusé (mandat immobilier)', api(ow, '/documents', 'POST', {**bail, 'doc': 'mandat_immobilier'})[0] == 403)
+    st, kb = api(ow, '/documents', 'POST', bail)
+    check('Bail d’habitation rédigé et signé par le particulier, lien de signature pour le locataire', st == 201 and 'signer-contrat.html?t=' in (kb.get('sign_link') or ''), (st, kb))
+    tb = flat(pdf_text(ow, f"/contracts/{kb['contract']['id']}/pdf"))
+    check('PDF du bail : bailleur en nom propre, locataire, loyer à points, préavis, pas d’expulsion sans juge', all(x in tb for x in ['Owen Price, domicilié(e) à 12 Grove Street', 'Sam Carter', '2.500 $ par semaine', 'préavis de 72 heures', 'décision de justice', 'LE BAILLEUR', 'En son nom propre']), tb[:1500])
+    check('… aucun article inventé du « Code de la propriété immobilière »', 'propriété immobilière' not in tb and '610-' not in tb and '210-' not in tb, tb)
+    vente = {'doc': 'vente_immobiliere', 'as': 'particulier', 'party': {'name': 'Mia Lopez'}, 'clauses': [], 'extra_clauses': '',
+             'fields': {'nature': 'Maison', 'bien': '3 Mirror Park Boulevard', 'designation': '3 chambres\nGarage', 'prix': '1.250.000', 'paiement': 'Comptant, à la signature', 'jouissance': '2026-12-10', 'occupation': 'Libre de toute occupation'}}
+    st, kvt = api(ow, '/documents', 'POST', vente)
+    tv = flat(pdf_text(ow, f"/contracts/{kvt['contract']['id']}/pdf"))
+    check('Acte de vente : prix à points, vendeur particulier, déclarations du vendeur', st == 201 and '1.250.000 $' in tv and 'LE VENDEUR' in tv and 'seul propriétaire' in tv, (st, tv[:800]))
+    st, kcg = api(ow, '/documents', 'POST', {'doc': 'conge_bail', 'as': 'particulier', 'party': {'name': 'Sam Carter'}, 'clauses': [], 'extra_clauses': '',
+        'fields': {'auteur': 'Le locataire donne congé au bailleur', 'logement': '4 Vespucci Canals', 'date': '2026-12-20', 'preavis': '72 heures'}})
+    tc = flat(pdf_text(ow, f"/contracts/{kcg['contract']['id']}/pdf"))
+    check('Congé donné par le locataire : rôles inversés, préavis, accusé de réception', st == 201 and 'le Locataire met fin au bail' in tc and 'LE LOCATAIRE' in tc and 'REÇU EN MAIN PROPRE' in tc, tc[:900])
+    ow.goto(BASE + '/espace-client.html#contrats'); ow.wait_for_selector('#solo-new')
+    check('Espace client : bouton « Acte en mon nom » pour le particulier', ow.locator('#solo-new').count() == 1 and ow.locator('#doc-new').count() == 0)
+    ow.click('#solo-new'); ow.wait_for_selector('#df')
+    check('Formulaire en nom propre : seuls les actes payés et autorisés, sans choix d’entreprise', ow.locator('#df-co').count() == 0 and ow.locator('#df-doc option:not([disabled])').count() == 4 and ow.locator('#df-doc optgroup').count() == 2, ow.locator('#df-doc option:not([disabled])').all_inner_texts())
+    check('… préavis proposé par défaut : 72 heures', ow.input_value('[data-f=preavis]') == '72 heures')
+    ow.screenshot(path=f'{SHOTS}/24b-bail-particulier.png', full_page=True)
+    ow.goto(BASE + '/espace-client.html#contrats'); ow.wait_for_selector('#pay-new'); ow.click('#pay-new'); ow.wait_for_selector('#pf')
+    ow.check('input[name=payas][value=solo]'); ow.wait_for_timeout(200)
+    check('Paiement « en mon nom » : pas d’accès B2B, actes immobiliers proposés', ow.locator('[data-item=acces]').count() == 0 and ow.locator('[data-item=bail_habitation]').count() == 1 and ow.locator('[data-item=CDI]').count() == 0)
+    ow.screenshot(path=f'{SHOTS}/24c-paiement-particulier.png', full_page=True)
+    ow_ctx.close()
     resp = interaction({'type': 2, 'data': {'name': 'contrat', 'options': copts}, 'member': member(JADE, [])})
     interaction({'type': 5, 'data': {'custom_id': resp['data']['custom_id'], 'components': fields({'formulaire': cddtxt.replace('LTD - F4L', 'Bahama Mamas'), 'clauses': ''})}, 'member': member(JADE, [])})
     check('/contrat Discord : module CDD non payé → refusé avec explication', 'module CDD' in followup().get('content', ''), followup())
@@ -1088,12 +1131,12 @@ with sync_playwright() as p:
     r.click(f"[data-assign='{k1['contract']['id']}']"); r.wait_for_selector('#as-q'); r.fill('#as-q', 'jade'); r.wait_for_selector('[data-as]')
     r.click('[data-as]'); r.screenshot(path=f'{SHOTS}/37-attribuer-contrat.png'); r.click('.modal-foot button[type=submit]'); r.wait_for_timeout(800)
     check('Interface : contrat attribué depuis l’administration', any(x['id'] == k1['contract']['id'] for x in api(j3, '/contracts/mine')[1]['contracts']))
-    r.goto(BASE + '/administration.html#clients'); r.reload(); r.wait_for_selector('#client-q'); r.fill('#client-q', 'jade'); r.wait_for_selector('[data-client]')
-    r.click('[data-client]'); r.wait_for_selector('#cl-sub')
+    r.goto(BASE + '/administration.html#clients'); r.reload(); r.wait_for_selector('#client-q'); r.fill('#client-q', 'jade'); r.wait_for_selector('tr:has-text("Jade") [data-client]')
+    r.click('tr:has-text("Jade") [data-client]'); r.wait_for_selector('#cl-sub')
     check('Fiche client : bouton « Enregistrer un paiement / abonnement » et contrats attribués', 'Contrats et documents' in r.inner_text('.modal') and 'Abonné jusqu’au' in r.inner_text('.modal'))
     r.screenshot(path=f'{SHOTS}/38-fiche-client-abonnement.png')
     r.click('#cl-sub'); r.wait_for_selector('#sub-total')
-    check('Fiche client : la fenêtre d’abonnement s’ouvre', r.locator('[data-sub-item]').count() == 50)
+    check('Fiche client : la fenêtre d’abonnement s’ouvre', r.locator('[data-sub-item]').count() == 60)
     r.keyboard.press('Escape'); r.keyboard.press('Escape')
     ka = api(c, '/contracts', 'POST', {**base, 'employee': {**base['employee'], 'discord_id': ''}})[1]
     kb = api(c, '/contracts', 'POST', {**base, 'employee': {**base['employee'], 'discord_id': ''}})[1]
@@ -1417,7 +1460,9 @@ with sync_playwright() as p:
         return [t.split('\n') for t in q_.locator('.quick-item').all_inner_texts()]
     check('« établir un contrat » → Rédiger un contrat de travail en premier', sugg('établir un contrat')[0][1] == 'Rédiger un contrat de travail')
     check('« licencier un salarié » → lettres de licenciement en premier', 'licenciement' in sugg('licencier un salarié')[0][1].lower())
-    check('« contrat de bail » → Bail commercial', sugg('contrat de bail')[0][1] == 'Bail commercial')
+    check('« contrat de bail » → un bail en premier', sugg('contrat de bail')[0][1] in ('Bail d’habitation', 'Bail commercial'), sugg('contrat de bail'))
+    check('« locataire ne paie pas son loyer » → mise en demeure ou résiliation pour impayés', 'impayés' in ' '.join(x[1] for x in sugg('locataire impayé loyer')[:2]).lower() or 'loyers' in sugg('locataire impayé loyer')[0][1].lower(), sugg('locataire impayé loyer'))
+    check('« vendre ma maison » → acte ou promesse de vente', 'vente' in sugg('vendre ma maison')[0][1].lower(), sugg('vendre ma maison'))
     check('« garde à vue » → urgence pénale', 'garde à vue' in sugg('garde à vue')[0][1])
     q_.screenshot(path=f'{SHOTS}/42-recherche-acces-direct.png')
     sugg('établir un contrat'); q_.press('#hero-q', 'Enter'); q_.wait_for_timeout(1500)

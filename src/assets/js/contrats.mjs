@@ -11,6 +11,8 @@ const TYPES = { CDI: 'CDI — durée indéterminée', CDD: 'CDD — durée déte
 const STATUS = { signature: ['En attente de signature', 's-attente'], validation: ['À valider par le cabinet', 's-attribue'], valide: ['Validé', 's-cloture'], refuse: ['Refusé', 's-refuse'] };
 const pill = c => { const [l, k] = STATUS[c.status] || [c.status_label, 's-recue']; return `<span class="pill ${k}">${esc(l)}</span>`; };
 const today = () => new Date().toISOString().slice(0, 10);
+// « Envoyer au salarié », « Envoyer au locataire », « Renvoyer à l’acquéreur »…
+const sendLabel = c => { const who = (c.doc && c.party_label ? c.party_label : 'Le salarié').replace(/^Le /, 'au ').replace(/^La /, 'à la ').replace(/^L’/, 'à l’'); return `${c.has_discord ? 'Renvoyer' : 'Envoyer'} ${who}`; };
 
 export async function contractsPanel(p) {
   p.innerHTML = '<span class="loader">Chargement</span>';
@@ -18,14 +20,15 @@ export async function contractsPanel(p) {
   const canNew = ctx.access && ctx.companies.length;
   const M = ctx.rights.modules || {};
   const canWork = canNew && ['CDI', 'CDD', 'CTT'].some(k => M[k]?.active), canDoc = canNew && DOCS.some(d => M[d.key]?.active);
+  const SOLO = ctx.rights.solo || {}, canSolo = DOCS.some(d => d.individual && SOLO[d.key]?.active);
   p.innerHTML = `${subscriptionCard(pay)}
-    <div class="card"><div class="card-head"><h3>Mes contrats et documents</h3><div style="display:flex;gap:8px;flex-wrap:wrap">${canWork ? '<button class="btn" id="ct-new">Contrat de travail</button>' : ''}${canDoc ? '<button class="btn btn-ghost" id="doc-new">Autre document</button>' : ''}</div></div>
-      ${contracts.length ? `<div class="table-wrap"><table class="data stack"><thead><tr><th>Référence</th><th>Entreprise</th><th>Destinataire</th><th>État</th><th></th></tr></thead><tbody>
+    <div class="card"><div class="card-head"><h3>Mes contrats et documents</h3><div style="display:flex;gap:8px;flex-wrap:wrap">${canWork ? '<button class="btn" id="ct-new">Contrat de travail</button>' : ''}${canDoc ? '<button class="btn btn-ghost" id="doc-new">Autre document</button>' : ''}${canSolo ? '<button class="btn btn-ghost" id="solo-new">Acte en mon nom (immobilier, particuliers)</button>' : ''}</div></div>
+      ${contracts.length ? `<div class="table-wrap"><table class="data stack"><thead><tr><th>Référence</th><th>Au nom de</th><th>Destinataire</th><th>État</th><th></th></tr></thead><tbody>
       ${contracts.map(c => `<tr><td data-label="Référence"><b>${esc(c.ref)}</b>${c.tier === 'premium' ? ' ' + tierPill(true) : ''}<br><span class="muted" style="font-size:.82rem">${esc(c.type)} · ${fmtDate(c.created_at)}</span></td>
-        <td data-label="Entreprise">${esc(c.company)}${c.sector_label ? `<br><span class="muted" style="font-size:.82rem">${esc(c.sector_label)}</span>` : ''}</td>
+        <td data-label="Au nom de">${esc(c.company)}${c.sector_label ? `<br><span class="muted" style="font-size:.82rem">${esc(c.sector_label)}</span>` : ''}</td>
         <td data-label="Destinataire">${c.employee_name ? esc(c.employee_name) : '<span class="muted">—</span>'}${c.position || c.role === 'salarie' ? `<br><span class="muted" style="font-size:.82rem">${esc(c.position || '')}${c.role === 'salarie' ? ' · vous' : ''}</span>` : ''}</td>
         <td data-label="État">${pill(c)}</td>
-        <td><div style="display:flex;gap:6px;flex-wrap:wrap">${c.can_send ? `<button class="btn btn-sm" data-send="${c.id}">${c.has_discord ? 'Renvoyer au salarié' : 'Envoyer au salarié'}</button>` : ''}${c.sign_link ? `<button class="btn btn-ghost btn-sm" data-copy="${esc(c.sign_link)}">Copier le lien de signature</button>` : ''}<a class="btn btn-ghost btn-sm" href="/api/contracts/${c.id}/pdf" target="_blank" rel="noopener">PDF</a>${c.can_edit ? `<button class="btn btn-ghost btn-sm" data-edit-ct="${c.id}">Modifier</button>` : ''}${c.can_delete ? `<button class="btn btn-quiet btn-sm" data-del-ct="${c.id}" data-ref="${esc(c.ref)}">Supprimer</button>` : ''}</div></td></tr>`).join('')}
+        <td><div style="display:flex;gap:6px;flex-wrap:wrap">${c.can_send ? `<button class="btn btn-sm" data-send="${c.id}">${sendLabel(c)}</button>` : ''}${c.sign_link ? `<button class="btn btn-ghost btn-sm" data-copy="${esc(c.sign_link)}">Copier le lien de signature</button>` : ''}<a class="btn btn-ghost btn-sm" href="/api/contracts/${c.id}/pdf" target="_blank" rel="noopener">PDF</a>${c.can_edit ? `<button class="btn btn-ghost btn-sm" data-edit-ct="${c.id}">Modifier</button>` : ''}${c.can_delete ? `<button class="btn btn-quiet btn-sm" data-del-ct="${c.id}" data-ref="${esc(c.ref)}">Supprimer</button>` : ''}</div></td></tr>`).join('')}
       </tbody></table></div>` : `<p class="muted" style="margin:0">Aucun contrat pour le moment.</p>`}
     </div>
     ${!ctx.access ? ''
@@ -49,27 +52,30 @@ export async function contractsPanel(p) {
   });
   $('#ct-new', p)?.addEventListener('click', () => { openForm($('#ct-form', p), ctx, () => contractsPanel(p)); $('#ct-form', p).scrollIntoView({ behavior: 'smooth' }); });
   $('#doc-new', p)?.addEventListener('click', () => { openDocForm($('#ct-form', p), ctx, () => contractsPanel(p)); $('#ct-form', p).scrollIntoView({ behavior: 'smooth' }); });
+  $('#solo-new', p)?.addEventListener('click', () => { openDocForm($('#ct-form', p), ctx, () => contractsPanel(p), null, true); $('#ct-form', p).scrollIntoView({ behavior: 'smooth' }); });
   // Liens directs (recherche « établir un contrat », « licencier »…) : le bon formulaire, ou ce qui manque pour y arriver
   const qs = new URLSearchParams(location.search), wantDoc = DOC_BY_KEY[qs.get('document')], wantWork = qs.get('contrat') === 'nouveau', wantPay = qs.get('payer') === '1';
   if (wantWork || wantDoc || wantPay) {
     history.replaceState(null, '', location.pathname + location.hash);
     const what = wantDoc ? `« ${wantDoc.title} »` : 'un contrat de travail';
-    const ready = wantDoc ? canNew && M[wantDoc.key]?.active : canWork;
+    // Acte possible en son nom propre (immobilier, particuliers) : sans entreprise ni accès au service B2B
+    const soloWay = !!wantDoc?.individual && (SOLO[wantDoc.key]?.active || !(canNew && M[wantDoc.key]?.active));
+    const ready = wantDoc ? (soloWay ? SOLO[wantDoc.key]?.active : canNew && M[wantDoc.key]?.active) : canWork;
     if (wantPay && !ctx.rights.offered && !ctx.rights.staff) $('#pay-new', p)?.click();
     else if (ready) {
-      if (wantDoc) { openDocForm($('#ct-form', p), ctx, () => contractsPanel(p), wantDoc.key); $('#ct-form', p).scrollIntoView({ behavior: 'smooth' }); }
+      if (wantDoc) { openDocForm($('#ct-form', p), ctx, () => contractsPanel(p), wantDoc.key, soloWay); $('#ct-form', p).scrollIntoView({ behavior: 'smooth' }); }
       else $('#ct-new', p).click();
     } else {
-      const noCo = !ctx.companies.length;
+      const noCo = !ctx.companies.length && !soloWay;
       const box = document.createElement('div');
       box.className = 'card cf-guide';
       box.innerHTML = `<h3 style="margin-top:0">Pour rédiger ${esc(what)}</h3><ol class="cf-steps">
-        <li class="${noCo ? 'todo' : 'ok'}"><b>Votre entreprise enregistrée au cabinet</b>${noCo ? '<br><span class="muted">Le cabinet doit vous déclarer représentant de votre entreprise. Prenez rendez-vous ou écrivez-nous : c’est fait en quelques minutes.</span>' : ''}</li>
-        <li class="${ctx.access ? 'ok' : 'todo'}"><b>L’accès au service de rédaction</b></li>
-        <li class="${wantDoc ? (M[wantDoc.key]?.active ? 'ok' : 'todo') : (['CDI', 'CDD', 'CTT'].some(k => M[k]?.active) ? 'ok' : 'todo')}"><b>Le module ${wantDoc ? esc(wantDoc.service) : 'CDI, CDD ou CTT'}</b></li></ol>
+        ${soloWay ? '' : `<li class="${noCo ? 'todo' : 'ok'}"><b>Votre entreprise enregistrée au cabinet</b>${noCo ? '<br><span class="muted">Le cabinet doit vous déclarer représentant de votre entreprise. Prenez rendez-vous ou écrivez-nous : c’est fait en quelques minutes.</span>' : ''}</li>`}
+        ${soloWay ? '' : `<li class="${ctx.access ? 'ok' : 'todo'}"><b>L’accès au service de rédaction</b></li>`}
+        <li class="${wantDoc ? ((soloWay ? SOLO : M)[wantDoc.key]?.active ? 'ok' : 'todo') : (['CDI', 'CDD', 'CTT'].some(k => M[k]?.active) ? 'ok' : 'todo')}"><b>Le module ${wantDoc ? esc(wantDoc.service) : 'CDI, CDD ou CTT'}</b></li></ol>
         <div style="display:flex;gap:8px;flex-wrap:wrap">${noCo ? '<a class="btn" href="/rendez-vous.html">Prendre rendez-vous</a><a class="btn btn-ghost" href="/contact.html">Écrire au cabinet</a>' : '<button class="btn" data-guide-pay>Activer en payant l’abonnement</button>'}</div>`;
       p.prepend(box);
-      $('[data-guide-pay]', box)?.addEventListener('click', () => { $('#pay-new', p)?.click(); const k = wantDoc?.key || 'CDI'; setTimeout(() => { const c = $(`[data-item="${k}"]`, p); if (c && !c.checked) { c.checked = true; c.dispatchEvent(new Event('change')); } }, 50); });
+      $('[data-guide-pay]', box)?.addEventListener('click', () => { $('#pay-new', p)?.click(); if (soloWay) { const r = $('input[name=payas][value=solo]', p); if (r && !r.checked) { r.checked = true; r.dispatchEvent(new Event('change')); } } const k = wantDoc?.key || 'CDI'; setTimeout(() => { const c = $(`[data-item="${k}"]`, p); if (c && !c.checked) { c.checked = true; c.dispatchEvent(new Event('change')); } }, 50); });
       box.scrollIntoView({ behavior: 'smooth' });
     }
   }
@@ -138,8 +144,8 @@ function openForm(box, ctx, done, edit = null) {
       <div class="field" id="cf-x-f"><label for="cf-x">Clause libre (facultatif)</label><textarea class="input" id="cf-x" name="extra_clauses" maxlength="1500" rows="3" placeholder="Une clause par ligne"></textarea></div>
     </fieldset>
 
-    ${ctx.cases.length ? `<fieldset class="cf-step"><legend><span class="n">6</span>Dossier du cabinet (facultatif)</legend>
-      <div class="field"><label for="cf-case">Joindre le contrat à un dossier</label><select class="input" id="cf-case" name="case_number"><option value="">Aucun dossier</option>${ctx.cases.map(k => `<option value="${esc(k.number)}" data-company="${esc(k.company)}">${esc(k.number)} — ${esc(k.company)} · ${esc(k.title)}</option>`).join('')}</select></div>
+    ${ctx.cases.some(k => k.company) ? `<fieldset class="cf-step"><legend><span class="n">6</span>Dossier du cabinet (facultatif)</legend>
+      <div class="field"><label for="cf-case">Joindre le contrat à un dossier</label><select class="input" id="cf-case" name="case_number"><option value="">Aucun dossier</option>${ctx.cases.filter(k => k.company).map(k => `<option value="${esc(k.number)}" data-company="${esc(k.company)}">${esc(k.number)} — ${esc(k.company)} · ${esc(k.title)}</option>`).join('')}</select></div>
     </fieldset>` : ''}
 
     ${edit ? `<p class="cf-warn">Le contrat garde sa référence ${esc(edit.ref)}, mais les signatures sont annulées : vous re-signez pour l’entreprise, puis le salarié signe la nouvelle version${edit.status === 'valide' ? ' et un avocat la valide à nouveau' : ''}.</p>` : ''}
@@ -320,9 +326,10 @@ function subscriptionCard(pay) {
   const acc = pay.offers.find(o => o.required), mods = pay.offers.filter(o => !o.required);
   const mine = mods.filter(o => R.subs[o.key]?.until);
   const rows = R.offered ? '<div class="sub-row"><span>Tous les modules</span><span><span class="pill s-cloture">Offert par le cabinet</span> <span class="pill tier-premium">Premium</span></span></div>'
-    : `<div class="sub-row"><span>${esc(acc.label)} <span class="muted">(obligatoire)</span></span><span>${R.subs[acc.key].active ? `<span class="pill s-cloture">Actif</span> <span class="muted">jusqu’au ${dayFr(R.subs[acc.key].until)}</span>` : state(R.subs[acc.key])}</span></div>
+    : `<div class="sub-row"><span>${esc(acc.label)} <span class="muted">(obligatoire pour les entreprises)</span></span><span>${R.subs[acc.key].active ? `<span class="pill s-cloture">Actif</span> <span class="muted">jusqu’au ${dayFr(R.subs[acc.key].until)}</span>` : state(R.subs[acc.key])}</span></div>
       ${mine.map(o => `<div class="sub-row"><span>${esc(o.label.replace(/^Module /, ''))}</span><span>${state(R.subs[o.key])}</span></div>`).join('')}
-      ${mine.length < mods.length ? `<p class="muted" style="margin:10px 0 0;font-size:.88rem">${mods.length - mine.length} autres modules disponibles : RH, rupture du contrat, activité commerciale, vie des sociétés.</p>` : ''}`;
+      ${mine.length < mods.length ? `<p class="muted" style="margin:10px 0 0;font-size:.88rem">${mods.length - mine.length} autres modules disponibles : RH, rupture du contrat, activité commerciale, vie des sociétés, actes immobiliers.</p>` : ''}
+      <p class="muted" style="margin:6px 0 0;font-size:.88rem">Particulier ? Les actes immobiliers (bail, état des lieux, vente…) et les actes entre particuliers se paient seuls, sans l’accès au service.</p>`;
   return `<div class="card"><div class="card-head"><h3>Mon abonnement au service de rédaction</h3>${R.offered ? '' : '<button class="btn" id="pay-new">Payer ou renouveler</button>'}</div>
     <div class="sub-rows">${rows}</div>
     ${pending.length ? `<p class="cf-note" style="margin-top:14px">${pending.length} paiement${pending.length > 1 ? 's' : ''} en attente de validation par un avocat du cabinet. Vous serez prévenu sur Discord.</p>` : ''}
@@ -344,6 +351,9 @@ function openPayment(box, pay, done) {
   box.innerHTML = `<form class="card form contract-form" id="pf" novalidate>
     <div class="card-head" style="margin-bottom:0"><h3>Déclarer un paiement</h3><button type="button" class="btn btn-quiet btn-sm" id="pf-close">Fermer</button></div>
     <fieldset class="cf-step"><legend><span class="n">1</span>Formule</legend>
+      <div class="field"><span class="label">Vous payez</span><div class="seg" role="radiogroup">
+        <label class="check"><input type="radio" name="payas" value="co" checked> Pour une entreprise (service de rédaction complet)</label>
+        <label class="check"><input type="radio" name="payas" value="solo"> En mon nom, comme particulier (actes immobiliers et entre particuliers)</label></div></div>
       <div class="tier-pick">${Object.entries(pay.periods).map(([k, v], i) => `<label class="tier-card${v.premium ? ' premium' : ''}"><input type="radio" name="period" value="${k}" ${i ? '' : 'checked'}>
         <span class="tier-name">${esc(v.tier)} <span class="muted">· ${esc(v.label)}</span></span>
         <ul>${pay.features[v.premium ? 'premium' : 'standard'].map(x => `<li>${esc(x)}</li>`).join('')}</ul></label>`).join('')}</div>
@@ -376,16 +386,19 @@ function openPayment(box, pay, done) {
       return `<label class="check pay-item${price == null ? ' off' : ''}"><input type="checkbox" data-item="${o.key}" ${on && price != null ? 'checked' : ''} ${locked || price == null ? 'disabled' : ''}>
         <span>${esc(o.label.replace(/^Module /, ''))}${locked ? ` <span class="muted">(obligatoire${short ? ' : votre accès expire avant la fin de la formule' : ''})</span>` : ''}${s.active ? ` <span class="muted">· actif jusqu’au ${dayFr(s.until)}, prolongé</span>` : ''}</span><b>${price == null ? 'Prix non fixé' : money(price)}</b></label>`;
     };
-    const fams = Object.entries(pay.families).map(([k, label]) => [k, label, pay.offers.filter(o => o.family === k)]).filter(x => x[2].length);
-    $('#pf-items', f).innerHTML = pay.offers.filter(o => o.required).map(line).join('')
+    const solo = $('input[name=payas]:checked', f)?.value === 'solo';
+    const fams = Object.entries(pay.families).map(([k, label]) => [k, label, pay.offers.filter(o => o.family === k && (!solo || o.individual))]).filter(x => x[2].length);
+    const cf = $('#pf-c', f)?.closest('.field'); if (cf) cf.hidden = solo;
+    $('#pf-items', f).innerHTML = (solo ? '' : pay.offers.filter(o => o.required).map(line).join(''))
       + fams.map(([k, label, list]) => { const n = list.filter(o => keep.has(o.key) || (!keep.size && o.key === 'CDI')).length;
-        return `<details class="pay-fam" data-fam="${k}" ${open.has(k) || (!open.size && k === 'travail') ? 'open' : ''}><summary>${esc(label)} <span class="muted">· ${list.length} modules${n ? ` · ${n} choisi${n > 1 ? 's' : ''}` : ''}</span></summary>${list.map(line).join('')}</details>`; }).join('');
+        return `<details class="pay-fam" data-fam="${k}" ${open.has(k) || (!open.size && k === (solo ? 'immobilier' : 'travail')) ? 'open' : ''}><summary>${esc(label)} <span class="muted">· ${list.length} modules${n ? ` · ${n} choisi${n > 1 ? 's' : ''}` : ''}</span></summary>${list.map(line).join('')}</details>`; }).join('');
     $$('[data-item]', f).forEach(c => c.onchange = () => { drawItems(); });
     total();
   };
   const items = () => $$('[data-item]', f).filter(c => c.checked).map(c => c.dataset.item);
   const total = () => { $('#pf-total', f).textContent = money(items().reduce((t, k) => t + (pay.prices[k][period()] || 0), 0)); };
   $$('input[name=period]', f).forEach(r => r.onchange = drawItems);
+  $$('input[name=payas]', f).forEach(r => r.onchange = () => { $$('[data-item]', f).forEach(c => { c.checked = false; }); drawItems(); });
   drawItems();
   const take = async file => {
     if (!file) return;
@@ -405,7 +418,7 @@ function openPayment(box, pay, done) {
     if (!proof) return toast('Ajoutez la preuve du paiement (capture).', 'error');
     const btn = f.querySelector('[type=submit]'); btn.disabled = true;
     try {
-      await api('/payments', { method: 'POST', body: { period: period(), items: items(), method: f.elements.method.value, reference: f.elements.reference.value, company_id: f.elements.company_id?.value || null, proof: { mime: proof.mime, data: proof.data } } });
+      await api('/payments', { method: 'POST', body: { period: period(), items: items(), method: f.elements.method.value, reference: f.elements.reference.value, company_id: $('input[name=payas]:checked', f)?.value === 'solo' ? null : f.elements.company_id?.value || null, proof: { mime: proof.mime, data: proof.data } } });
       toast('Paiement envoyé : un avocat va le vérifier.');
       document.removeEventListener('paste', onPaste);
       done();
@@ -414,39 +427,43 @@ function openPayment(box, pay, done) {
 }
 
 // ── Autres documents (RH, rupture, commercial, sociétés) : formulaire construit depuis le modèle du document
-function openDocForm(box, ctx, done, preselect = null) {
-  const M = ctx.rights.modules || {};
-  const fams = Object.entries(FAMILIES).map(([k, l]) => [k, l, DOCS.filter(d => d.family === k)]).filter(x => x[2].length);
+// solo : acte signé en son nom propre (particulier) — seuls les actes immobiliers et entre particuliers, sans entreprise
+function openDocForm(box, ctx, done, preselect = null, solo = false) {
+  const M = (solo ? ctx.rights.solo : ctx.rights.modules) || {};
+  const fams = Object.entries(FAMILIES).map(([k, l]) => [k, l, DOCS.filter(d => d.family === k && (!solo || d.individual))]).filter(x => x[2].length);
   const first = (preselect && M[preselect]?.active && DOC_BY_KEY[preselect]) || DOCS.find(d => M[d.key]?.active);
   box.innerHTML = `<form class="card form contract-form" id="df" novalidate>
     <div class="card-head" style="margin-bottom:0"><h3>Nouveau document</h3><button type="button" class="btn btn-quiet btn-sm" id="df-close">Fermer</button></div>
-    <fieldset class="cf-step"><legend><span class="n">1</span>Entreprise et document</legend>
-      <div class="cf-grid">
+    <fieldset class="cf-step"><legend><span class="n">1</span>${solo ? 'Vous et le document' : 'Entreprise et document'}</legend>
+      ${solo ? `<div class="cf-grid">
+        <div class="field"><span class="label">Vous signez en votre nom propre</span><p style="margin:6px 0 0"><b>${esc(ctx.me_name || '')}</b></p></div>
+        <div class="field"><label for="df-ad">Votre adresse <span class="muted" style="font-weight:400">(facultatif)</span></label><input class="input" id="df-ad" maxlength="120" placeholder="Ex. : 12 Grove Street"></div>
+      </div>` : `<div class="cf-grid">
         <div class="field"><label for="df-co">Entreprise</label><select class="input" id="df-co" name="company_id">${ctx.companies.length > 1 ? '<option value="">Choisir l’entreprise…</option>' : ''}${ctx.companies.map(c => `<option value="${c.id}">${esc(c.name)}</option>`).join('')}</select></div>
         <div class="field"><label for="df-en">Signataire pour l’entreprise</label><input class="input" id="df-en" maxlength="80" value="${esc(ctx.me_name || '')}" placeholder="Ex. : Tony Castellano"></div>
         <div class="field"><label for="df-et">Sa fonction dans l’entreprise</label><input class="input" id="df-et" name="employer_title" maxlength="60" value="Gérant"></div>
-      </div>
+      </div>`}
       <div class="field"><label for="df-doc">Document</label><select class="input" id="df-doc">${fams.map(([k, l, list]) => `<optgroup label="${esc(l)}">${list.map(d => `<option value="${d.key}" ${M[d.key]?.active ? '' : 'disabled'} ${d === first ? 'selected' : ''}>${esc(d.title)}${M[d.key]?.active ? (M[d.key].premium ? ' · Premium' : '') : ' · module non souscrit'}</option>`).join('')}</optgroup>`).join('')}</select>
         <div id="df-info" class="cf-sector"></div></div>
     </fieldset>
     <fieldset class="cf-step" id="df-party-s"><legend><span class="n">2</span><span id="df-party-t">L’autre partie</span></legend><div id="df-party"></div></fieldset>
     <fieldset class="cf-step"><legend><span class="n" id="df-n3">3</span>Contenu</legend><div class="cf-grid" id="df-fields"></div></fieldset>
     <fieldset class="cf-step"><legend><span class="n" id="df-n4">4</span>Clauses</legend><div id="df-clauses"></div></fieldset>
-    ${ctx.cases.length ? `<fieldset class="cf-step"><legend><span class="n" id="df-n5">5</span>Dossier du cabinet (facultatif)</legend>
-      <div class="field"><label for="df-case">Joindre le document à un dossier</label><select class="input" id="df-case" name="case_number"><option value="">Aucun dossier</option>${ctx.cases.map(k => `<option value="${esc(k.number)}">${esc(k.number)} — ${esc(k.company)} · ${esc(k.title)}</option>`).join('')}</select></div></fieldset>` : ''}
-    <label class="check"><input type="checkbox" id="df-ok"> J’ai relu le document et je le signe électroniquement pour l’entreprise.</label>
+    ${ctx.cases.some(k => solo ? !k.company : k.company) ? `<fieldset class="cf-step"><legend><span class="n" id="df-n5">5</span>Dossier du cabinet (facultatif)</legend>
+      <div class="field"><label for="df-case">Joindre le document à un dossier</label><select class="input" id="df-case" name="case_number"><option value="">Aucun dossier</option>${ctx.cases.filter(k => solo ? !k.company : k.company).map(k => `<option value="${esc(k.number)}">${esc(k.number)} — ${k.company ? `${esc(k.company)} · ` : ''}${esc(k.title)}</option>`).join('')}</select></div></fieldset>` : ''}
+    <label class="check"><input type="checkbox" id="df-ok"> J’ai relu le document et je le signe électroniquement ${solo ? 'en mon nom' : 'pour l’entreprise'}.</label>
     <div class="cf-actions"><button type="button" class="btn btn-ghost" id="df-prev">Aperçu (PDF)</button><button type="submit" class="btn" id="df-send">Signer et envoyer</button></div>
     <p class="hint" style="margin:0" id="df-after"></p>
   </form>`;
   const f = $('#df', box);
   $('#df-close', f).onclick = () => { box.innerHTML = ''; };
   const doc = () => DOC_BY_KEY[$('#df-doc', f).value];
-  const company = () => ctx.companies.find(c => c.id === +$('#df-co', f).value);
+  const company = () => solo ? null : ctx.companies.find(c => c.id === +$('#df-co', f).value);
   const input = fl => {
     const id = `df-f-${fl.k}`, req = fl.required ? '' : ' <span class="muted" style="font-weight:400">(facultatif)</span>';
     const attrs = `class="input" id="${id}" data-f="${fl.k}" ${fl.placeholder ? `placeholder="${esc(fl.placeholder)}"` : ''}`;
     const ctl = fl.type === 'textarea' ? `<textarea ${attrs} rows="3" maxlength="2000"></textarea>`
-      : fl.type === 'select' ? `<select ${attrs}>${fl.options.map(o => `<option>${esc(o)}</option>`).join('')}</select>`
+      : fl.type === 'select' ? `<select ${attrs}>${fl.required ? '' : '<option value="">—</option>'}${fl.options.map(o => `<option ${fl.value === o ? 'selected' : ''}>${esc(o)}</option>`).join('')}</select>`
       : fl.type === 'date' ? `<input ${attrs} type="date" value="${today()}">`
       : fl.type === 'money' ? `<input ${attrs} type="text" inputmode="numeric" data-money>`
       : fl.type === 'number' ? `<input ${attrs} type="number" step="1" ${fl.min != null ? `min="${fl.min}"` : 'min="0"'} ${fl.max != null ? `max="${fl.max}"` : ''}>`
@@ -481,20 +498,20 @@ function openDocForm(box, ctx, done, preselect = null) {
     $('#df-send', f).textContent = pt?.countersign ? `Signer et envoyer ${pt.kind === 'salarie' ? 'au salarié' : 'à l’autre partie'}` : 'Signer et envoyer au cabinet';
     $('#df-after', f).textContent = pt?.countersign ? 'Après votre signature, l’autre partie signe en ligne, puis un avocat du cabinet valide le document.' : 'Après votre signature, un avocat du cabinet valide le document. Vous recevez ensuite la version définitive.';
   };
-  $('#df-doc', f).onchange = render; $('#df-co', f).onchange = render;
+  $('#df-doc', f).onchange = render; if (!solo) $('#df-co', f).onchange = render;
   bindMoney(f);
   render();
 
   const body = () => {
     const d = doc(), val = id => $(id, f)?.value?.trim() || '';
-    return { doc: d.key, company_id: +$('#df-co', f).value, employer_title: val('#df-et'), employer_name: val('#df-en'), case_number: val('#df-case'),
+    return { doc: d.key, ...(solo ? { as: 'particulier', address: val('#df-ad') } : { company_id: +$('#df-co', f).value, employer_title: val('#df-et'), employer_name: val('#df-en') }), case_number: val('#df-case'),
       fields: Object.fromEntries($$('[data-f]', f).map(el => [el.dataset.f, el.matches('[data-money]') ? el.value.replace(/\./g, '') : el.value])),
       party: d.party ? { name: val('#df-pn'), title: val('#df-pt'), address: val('#df-pa'), discord_id: val('#df-pd') } : null,
       clauses: $$('[data-dcl]:checked', f).map(c => ({ id: c.dataset.dcl, text: $(`[data-dclt="${c.dataset.dcl}"]`, f).value })),
       extra_clauses: M[d.key]?.premium ? val('#df-x') : '' };
   };
   const check = () => {
-    if (!$('#df-co', f).value) { $('#df-co', f).focus(); toast('Choisissez l’entreprise.', 'error'); return false; }
+    if (!solo && !$('#df-co', f).value) { $('#df-co', f).focus(); toast('Choisissez l’entreprise.', 'error'); return false; }
     const d = doc();
     if (d.party && $('#df-pn', f).value.trim().length < 2) { $('#df-pn', f).focus(); toast('Indiquez le nom de l’autre partie.', 'error'); return false; }
     for (const fl of d.fields) { const el = $(`[data-f="${fl.k}"]`, f); if (fl.required && !el.value.trim()) { el.focus(); toast(`Complétez : ${fl.label}.`, 'error'); return false; } }
@@ -518,7 +535,7 @@ function openDocForm(box, ctx, done, preselect = null) {
     try {
       const r = await api('/documents', { method: 'POST', body: body() });
       const c = r.contract;
-      box.innerHTML = `<div class="card cf-done"><h3 style="margin-top:0">${esc(c.type_label)} ${esc(c.ref)} signé pour l’entreprise</h3>
+      box.innerHTML = `<div class="card cf-done"><h3 style="margin-top:0">${esc(c.type_label)} ${esc(c.ref)} signé ${solo ? 'en votre nom' : 'pour l’entreprise'}</h3>
         ${r.sign_link ? `<p>Envoyez ce lien à <b>${esc(c.employee_name)}</b> : il ouvre le lien (sans compte ni Discord), relit le document et le signe en recopiant son nom.${r.dm ? ' Il l’a aussi reçu en message privé Discord.' : r.dm === false ? ' <span class="muted">(Message privé Discord impossible : envoyez-lui le lien.)</span>' : ''}</p>
         <div class="cf-link"><input class="input" readonly value="${esc(r.sign_link)}" aria-label="Lien de signature"><button class="btn" data-copy="${esc(r.sign_link)}">Copier le lien</button></div>`
         : '<p>Le document part directement en validation auprès d’un avocat du cabinet.</p>'}

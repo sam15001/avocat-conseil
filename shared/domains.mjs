@@ -149,7 +149,21 @@ export const DOC_MODULES = [
   { domain: 'affaires', group: 'Modules documentaires · Rupture du contrat', items: [
     ['Lettre de licenciement économique', 19900], ['Lettre de licenciement pour faute', 22900], ['Rupture conventionnelle', 17900],
     ['Acceptation de démission', 4900], ['Notification WARN de licenciement collectif', 29900], ['Convocation à entretien préalable de licenciement', 14900]] },
-  { domain: 'immobilier', group: 'Rédaction d\'actes · Actes immobiliers', items: [['Bail commercial immobilier', 29900]] },
+  { domain: 'immobilier', group: 'Rédaction d\'actes · Actes immobiliers', items: [
+    ['Bail d\'habitation', 19900], ['Bail commercial immobilier', 29900], ['Avenant au bail', 7900], ['État des lieux', 7900], ['Quittance de loyer', 3900],
+    ['Congé et résiliation du bail', 6900], ['Mise en demeure pour loyers impayés', 7900], ['Résiliation du bail pour impayés', 9900],
+    ['Promesse de vente immobilière', 19900], ['Acte de vente immobilière', 34900], ['Mandat immobilier', 14900]] },
+  // Honoraires de l'avocat en droit immobilier (prestation réalisée par le cabinet, à l'acte)
+  { domain: 'immobilier', group: 'Honoraires · Droit immobilier', items: [
+    ['Consultation en droit immobilier', 4900, '', 'Premier rendez-vous : analyse de votre situation et conseils.'],
+    ['Rédaction d’un bail par l’avocat', 14900, '/ acte', 'Bail d’habitation ou commercial rédigé et relu par un avocat, adapté à votre bien.'],
+    ['Rédaction d’un acte de vente par l’avocat', 29900, '/ acte', 'Promesse et acte de vente rédigés par un avocat, vérification du vendeur et du bien.'],
+    ['Vérification d’un bien avant achat', 9900, '/ acte', 'Contrôle de la propriété du vendeur, des occupants et des charges déclarées.'],
+    ['Présence de l’avocat à la signature', 9900, '/ acte', 'Un avocat assiste les parties lors de la signature de l’acte.'],
+    ['État des lieux en présence de l’avocat', 7900, '/ acte', 'Constat contradictoire dressé avec un avocat du cabinet.'],
+    ['Recouvrement de loyers impayés', 12900, '/ acte', 'Mise en demeure, négociation d’un échéancier et suivi du paiement.'],
+    ['Litige locatif ou immobilier', 19900, '/ acte', 'Dépôt de garantie, dégradations, vices, occupation sans droit : défense de vos intérêts.'],
+    ['Procédure de libération des lieux devant le juge', 29900, '/ acte', 'Saisine du juge pour obtenir le départ d’un occupant : aucune expulsion sans décision de justice.']] },
   { domain: 'civil', group: 'Rédaction d\'actes · Actes entre particuliers', items: [['Reconnaissance de dette', 9900], ['Protocole transactionnel', 24900]] },
   // Grille tarifaire du cabinet (montants indicatifs, devis ferme à l'ouverture du dossier)
   { domain: 'conseil', group: 'Contrats de représentation continue · Particulier', items: [
@@ -173,7 +187,8 @@ export const DOC_MODULES = [
 export const DOC_TERMS = [
   ['Deux formules', 'Standard, 1 semaine : le document complet, les clauses imposées par la loi et 3 clauses proposées. Premium, 3 semaines : toutes les clauses modifiables, clause libre, clauses avancées, fiche de poste en annexe et mention « Édition Premium ».'],
   ['Tarification des modules', 'Prix d’une semaine = tarif mensuel affiché ÷ 4 (arrondi à 100 $). La formule Premium coûte 3 semaines.'],
-  ['Accès obligatoire', 'L’accès au service de rédaction est obligatoire et ne donne pas accès aux documents : chaque type de document est souscrit séparément.'],
+  ['Accès obligatoire', 'L’accès au service de rédaction est obligatoire pour les entreprises et ne donne pas accès aux documents : chaque type de document est souscrit séparément.'],
+  ['Particuliers', 'Les actes immobiliers (bail, état des lieux, quittance, congé, vente, mandat) et les actes entre particuliers se souscrivent seuls, en votre nom propre, sans l’accès au service.'],
   ['Rédaction illimitée', 'Sur la durée de l’abonnement actif.'],
   ['Corrections', 'Possibles dans les 15 minutes suivant la livraison de chaque document.'],
   ['Confidentialité absolue', 'Un salon privé dédié à votre entreprise, accessible uniquement à vos collaborateurs habilités et à votre avocat référent.'],
