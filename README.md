@@ -93,7 +93,7 @@ Rien à faire côté base : Firebase n'a pas de schéma, les nouveaux champs son
 
 | Variable | Où la trouver | Obligatoire |
 |---|---|---|
-| `SITE_URL` | Adresse Netlify, sans `/` final | Oui |
+| `SITE_URL` | Adresse du site (ex. `https://dominion-law-firm.vercel.app`), sans `/` final | Oui |
 | `SESSION_SECRET` | `node -e "console.log(require('crypto').randomBytes(48).toString('hex'))"` | Oui |
 | `FIREBASE_DATABASE_URL` | Firebase → Realtime Database → adresse en haut | Oui |
 | `FIREBASE_DATABASE_SECRET` | Paramètres → Comptes de service → Codes secrets de la base | Oui (ou les 2 suivantes) |
@@ -108,6 +108,7 @@ Rien à faire côté base : Firebase n'a pas de schéma, les nouveaux champs son
 | `DISCORD_ROLE_*` (3) | Identifiants des rôles | Modifiables dans l'admin |
 | `DISCORD_DM_CONFIRMATIONS` | `false` pour couper les messages privés | Non |
 | `CABINET_TIMEZONE` | ex. `Europe/Paris` | Non |
+| `CRON_SECRET` | Texte aléatoire (même commande que `SESSION_SECRET`) : protège `/api/cron/*` ; Vercel l'envoie seul à sa tâche quotidienne, cron-job.org l'envoie en en-tête `Authorization: Bearer …` | Recommandé |
 
 Le token du bot et le secret OAuth2 ne quittent jamais le serveur : aucun secret n'est présent dans le JavaScript du navigateur.
 

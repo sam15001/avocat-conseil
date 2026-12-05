@@ -996,6 +996,20 @@ with sync_playwright() as p:
     check('Paiement « en mon nom » : pas d’accès B2B, actes immobiliers proposés', ow.locator('[data-item=acces]').count() == 0 and ow.locator('[data-item=bail_habitation]').count() == 1 and ow.locator('[data-item=CDI]').count() == 0)
     ow.screenshot(path=f'{SHOTS}/24c-paiement-particulier.png', full_page=True)
     ow_ctx.close()
+    print('\n[10g quater] Représentant ajouté par son identifiant Discord, avant sa première connexion')
+    cos = api(r, '/admin/companies')[1]
+    yj = api(r, '/admin/companies', 'POST', {'name': 'Yellow Jack Inn', 'sector': 'restauration', 'activity': 'Bar', 'address': 'Sandy Shores', 'rep_ids': [], 'rep_new': [{'discord_id': '500000000000000010', 'name': 'Nina Vance'}]})
+    check('Entreprise créée avec un représentant jamais connecté (identifiant Discord)', yj[0] == 201 and len(yj[1]['company']['rep_ids']) == 1, yj)
+    row = [x for x in api(r, '/admin/companies')[1]['companies'] if x['name'] == 'Yellow Jack Inn'][0]
+    check('… affiché « jamais connecté » dans Administration › Entreprises', row['reps'] and row['reps'][0]['waiting'] and row['reps'][0]['name'] == 'Nina Vance', row['reps'])
+    check('Identifiant Discord invalide refusé', api(r, '/admin/companies', 'POST', {'name': 'Zzz Corp', 'sector': 'restauration', 'activity': 'Bar', 'rep_new': [{'discord_id': 'abc'}]})[0] == 400)
+    n_ctx, nn = login(browser, 'citoyen5')
+    st, nctx = api(nn, '/contracts/context')
+    check('À sa première connexion, il est déjà représentant de son entreprise (même compte)', nctx.get('represents') == 1 and api(nn, '/me')[1]['user']['id'] == yj[1]['company']['rep_ids'][0], (nctx.get('represents'), api(nn, '/me')[1]['user']['id']))
+    row = [x for x in api(r, '/admin/companies')[1]['companies'] if x['name'] == 'Yellow Jack Inn'][0]
+    check('… et n’est plus marqué « jamais connecté »', not row['reps'][0]['waiting'], row['reps'])
+    n_ctx.close()
+
     print('\n[10g ter] Le cabinet rédige pour une entreprise cliente : son représentant signe ensuite')
     st, actx = api(a1, '/contracts/context')
     barc = [x for x in actx['companies'] if x['id'] == bar_id][0]

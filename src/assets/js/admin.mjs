@@ -236,7 +236,7 @@ const loaders = {
       ${companies.length ? `<div class="table-wrap"><table class="data stack"><thead><tr><th>Entreprise</th><th>Secteur d’activité</th><th>Représentants</th><th>Contrats</th><th></th></tr></thead><tbody>
       ${companies.map(c => `<tr><td data-label="Entreprise"><b>${esc(c.name)}</b>${c.internal ? ' <span class="pill s-cloture">Le cabinet</span>' : ''}${c.address ? `<br><span class="muted" style="font-size:.82rem">${esc(c.address)}</span>` : ''}</td>
         <td data-label="Secteur"><span class="pill">${esc(c.sector_label)}</span>${c.activity ? `<br><span class="muted" style="font-size:.82rem">${esc(c.activity)}</span>` : ''}</td>
-        <td data-label="Représentants">${c.internal ? '<span class="muted">Direction et responsables (gratuit)</span>' : c.reps.length ? c.reps.map(r => `${esc(r.name)}<br><span class="muted" style="font-size:.78rem">${r.documents_access ? 'Accès offert (tout)' : r.access_until ? `Abonné jusqu’au ${fmtDate(r.access_until)} · ${r.modules.length <= 4 ? r.modules.map(m => `${esc(m.key)}${m.premium ? ' ★' : ''}`).join(', ') : `${r.modules.length} modules`}` : 'Aucun abonnement'}</span>`).join('<br>') : '<span class="muted">Aucun</span>'}</td>
+        <td data-label="Représentants">${c.internal ? '<span class="muted">Direction et responsables (gratuit)</span>' : c.reps.length ? c.reps.map(r => `${esc(r.name)}${r.waiting ? ' <span class="muted" style="font-size:.78rem">(jamais connecté)</span>' : ''}<br><span class="muted" style="font-size:.78rem">${r.documents_access ? 'Accès offert (tout)' : r.access_until ? `Abonné jusqu’au ${fmtDate(r.access_until)} · ${r.modules.length <= 4 ? r.modules.map(m => `${esc(m.key)}${m.premium ? ' ★' : ''}`).join(', ') : `${r.modules.length} modules`}` : 'Aucun abonnement'}</span>`).join('<br>') : '<span class="muted">Aucun</span>'}</td>
         <td data-label="Contrats">${c.contracts}</td>
         <td><div style="display:flex;gap:6px;flex-wrap:wrap">${c.internal ? '' : `<button class="btn btn-sm" data-co-sub="${c.id}">Abonnement</button><button class="btn btn-ghost btn-sm" data-co-conv="${c.id}">Convention</button>${c.channel_id ? `<span class="pill s-cloture" title="Salon Discord lié">Salon Discord</span><button class="btn btn-ghost btn-sm" data-co-head="${c.id}" title="Publie ou met à jour le message épinglé « Espace » avec les dossiers">En-tête du salon</button>` : `<button class="btn btn-ghost btn-sm" data-co-chan="${c.id}">Créer le salon Discord</button>`}`}<button class="btn btn-ghost btn-sm" data-co-edit="${c.id}">Modifier</button><button class="btn btn-quiet btn-sm" data-co-del="${c.id}">Supprimer</button></div></td></tr>`).join('')}
       </tbody></table></div>` : '<div class="empty"><h3>Aucune entreprise</h3><p>Ajoutez les entreprises clientes avec leur secteur d’activité (par exemple : PDM, Automobile, vente de véhicules).</p></div>'}`;
@@ -250,27 +250,33 @@ const loaders = {
       ${c.internal ? '' : `<div class="field"><label for="co-ch">Salon Discord de l’entreprise (facultatif)</label><input class="input" id="co-ch" name="channel_id" inputmode="numeric" maxlength="22" value="${esc(c.channel_id || '')}" placeholder="Identifiant d’un salon existant, ou laissez vide et utilisez « Créer le salon »">
         <p class="hint">Ses contrats, documents et abonnements y sont envoyés automatiquement.</p></div>`}
       <div class="field"><label for="co-rq">Représentants autorisés à rédiger les contrats</label>
-        <input class="input" id="co-rq" type="search" placeholder="Rechercher un client (pseudo Discord, nom RP)" aria-label="Rechercher un client">
+        <input class="input" id="co-rq" type="search" placeholder="Nom RP, pseudo ou identifiant Discord (même s’il ne s’est jamais connecté)" aria-label="Rechercher un client">
         <div id="co-reps" style="display:flex;flex-wrap:wrap;gap:6px;margin-top:8px"></div>
         <div id="co-hits" style="display:grid;gap:4px;margin-top:6px"></div>
         <p class="hint" style="margin:4px 0 0">Le représentant doit aussi avoir un abonnement validé au service de rédaction (ou un accès offert dans sa fiche client).</p></div></div>`;
     const open = async (c = {}) => {
-      let reps = [...(c.rep_ids || [])];
+      let reps = [...(c.rep_ids || [])], fresh = [];
       const r = await modal({ title: c.id ? `Modifier ${c.name}` : 'Ajouter une entreprise', confirm: 'Enregistrer', wide: true, body: form(c),
         onOpen: d => {
-          const drawReps = () => { $('#co-reps', d).innerHTML = reps.map(id => `<span class="rep-tag">${esc(U.get(id)?.name || `#${id}`)}<button type="button" data-unrep="${id}" aria-label="Retirer ${esc(U.get(id)?.name || '')}">×</button></span>`).join('') || '<span class="muted" style="font-size:.85rem">Aucun représentant</span>';
-            $$('[data-unrep]', d).forEach(b => b.onclick = () => { reps = reps.filter(x => x !== +b.dataset.unrep); drawReps(); }); };
+          const drawReps = () => { $('#co-reps', d).innerHTML = reps.map(id => `<span class="rep-tag">${esc(U.get(id)?.name || `#${id}`)}${U.get(id)?.waiting ? ' <span class="muted" style="font-size:.75rem">(jamais connecté)</span>' : ''}<button type="button" data-unrep="${id}" aria-label="Retirer ${esc(U.get(id)?.name || '')}">×</button></span>`).join('')
+              + fresh.map((n, i) => `<span class="rep-tag">${esc(n.name || `Discord ${n.discord_id}`)} <span class="muted" style="font-size:.75rem">(rattaché à sa 1re connexion)</span><button type="button" data-unfresh="${i}" aria-label="Retirer">×</button></span>`).join('') || '<span class="muted" style="font-size:.85rem">Aucun représentant</span>';
+            $$('[data-unrep]', d).forEach(b => b.onclick = () => { reps = reps.filter(x => x !== +b.dataset.unrep); drawReps(); });
+            $$('[data-unfresh]', d).forEach(b => b.onclick = () => { fresh.splice(+b.dataset.unfresh, 1); drawReps(); }); };
           drawReps();
           $('#co-s', d).onchange = e => { const x = SECTOR_BY_KEY[e.target.value]; $('#co-note', d).textContent = x?.note || ''; $('#co-a', d).placeholder = x?.example || ''; };
           $('#co-rq', d).onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); $('[data-addrep]', d)?.click(); } };
           $('#co-rq', d).oninput = e => {
             const q = e.target.value.trim().toLowerCase();
-            const hits = q.length < 2 ? [] : users.filter(u => !reps.includes(u.id) && `${u.name} ${u.username}`.toLowerCase().includes(q)).slice(0, 6);
-            $('#co-hits', d).innerHTML = hits.map(u => `<button type="button" class="btn btn-ghost btn-sm" style="justify-content:flex-start" data-addrep="${u.id}">+ ${esc(u.name)} <span class="muted">@${esc(u.username || '')}</span></button>`).join('');
+            const hits = q.length < 2 ? [] : users.filter(u => !reps.includes(u.id) && `${u.name} ${u.username || ''} ${u.discord_id || ''}`.toLowerCase().includes(q)).slice(0, 6);
+            // Identifiant Discord inconnu du site : on l'ajoute quand même, le compte sera rattaché à sa première connexion
+            const did = /^\d{15,22}$/.test(q) && !users.some(u => u.discord_id === q) && !fresh.some(n => n.discord_id === q) ? q : null;
+            $('#co-hits', d).innerHTML = hits.map(u => `<button type="button" class="btn btn-ghost btn-sm" style="justify-content:flex-start" data-addrep="${u.id}">+ ${esc(u.name)} <span class="muted">${u.username ? `@${esc(u.username)}` : ''}${u.waiting ? ' · jamais connecté' : ''}</span></button>`).join('')
+              + (did ? `<div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center"><input class="input" id="co-rn" maxlength="60" placeholder="Son nom RP (facultatif)" style="flex:1;min-width:160px"><button type="button" class="btn btn-sm" data-addid="${did}">+ Ajouter l’identifiant ${did}</button></div><p class="hint" style="margin:0">Pas encore de compte sur le site : il sera représentant dès sa première connexion avec Discord.</p>` : '');
+            $('[data-addid]', d)?.addEventListener('click', ev => { fresh.push({ discord_id: ev.currentTarget.dataset.addid, name: $('#co-rn', d)?.value.trim() || '' }); e.target.value = ''; $('#co-hits', d).innerHTML = ''; drawReps(); });
             $$('[data-addrep]', d).forEach(b => b.onclick = () => { reps.push(+b.dataset.addrep); e.target.value = ''; $('#co-hits', d).innerHTML = ''; drawReps(); });
           };
         },
-        onSubmit: data => api(c.id ? `/admin/companies/${c.id}` : '/admin/companies', { method: c.id ? 'PUT' : 'POST', body: { name: data.name, sector: data.sector, activity: data.activity, address: data.address, rep_ids: reps, ...(c.internal ? {} : { channel_id: data.channel_id || '' }) } }) });
+        onSubmit: data => api(c.id ? `/admin/companies/${c.id}` : '/admin/companies', { method: c.id ? 'PUT' : 'POST', body: { name: data.name, sector: data.sector, activity: data.activity, address: data.address, rep_ids: reps, rep_new: fresh, ...(c.internal ? {} : { channel_id: data.channel_id || '' }) } }) });
       if (r) { toast(c.id ? 'Entreprise mise à jour.' : 'Entreprise ajoutée.'); loaders.entreprises(); }
     };
     $('#co-new', p).onclick = () => open();

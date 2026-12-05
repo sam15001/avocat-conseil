@@ -5,7 +5,7 @@ import { json, readJson, str, int, fail } from '../http.mjs';
 import { all, get, insert, update, remove, now } from '../store.mjs';
 import { CONTRACT_TYPES, contractStatus, contractPdf, createContract, getContract, listContracts, signContract, refuseContract, parseBirth, dateFr,
   findCaseForContract, attachToCase, autoFile, caseNote, contractSummary, partyName, titleOf, needsCounter, joinTitles } from '../contracts.mjs';
-import { listCompanies, getCompany, companiesOf, canDraftOnSite, cleanCompany } from '../companies.mjs';
+import { listCompanies, getCompany, companiesOf, canDraftOnSite, cleanCompany, resolveNewReps } from '../companies.mjs';
 import { SECTOR_BY_KEY, requiredClauses, sectorLabel, suggestedClauses } from '../../shared/sectors.mjs';
 import { STANDARD_MAX_CLAUSES } from '../../shared/offers.mjs';
 import { syncMembers } from '../member-sync.mjs';
@@ -29,15 +29,15 @@ route('GET', '/api/admin/companies', async () => {
   return json({
     companies: companies.map(c => ({ ...c, sector_label: sectorLabel(c.sector), contracts: contracts.filter(k => k.company_id === c.id).length,
       reps: c.rep_ids.map(id => U.get(id)).filter(Boolean).map(u => { const R = draftRights(u);
-        return { id: u.id, name: displayName(u), documents_access: !!u.documents_access, access_until: R.subs.acces.active ? R.subs.acces.until : null,
+        return { id: u.id, name: displayName(u) || `Discord ${u.discord_id}`, waiting: !u.last_login, documents_access: !!u.documents_access, access_until: R.subs.acces.active ? R.subs.acces.until : null,
           modules: Object.entries(R.modules).filter(([, m]) => m.active).map(([k, m]) => ({ key: k, premium: m.premium })) }; }) })),
-    users: users.filter(u => !u.disabled && !(u.no_badge && !u.last_login)).map(u => ({ id: u.id, name: displayName(u), username: u.username, documents_access: !!u.documents_access }))
+    users: users.filter(u => !u.disabled && !(u.no_badge && !u.last_login)).map(u => ({ id: u.id, name: displayName(u) || `Discord ${u.discord_id}`, username: u.username, discord_id: /^\d+$/.test(String(u.discord_id)) ? String(u.discord_id) : null, waiting: !u.last_login, documents_access: !!u.documents_access }))
       .sort((a, b) => a.name.localeCompare(b.name, 'fr'))
   });
 }, { auth: 2 });
 
 route('POST', '/api/admin/companies', async ({ req }) => {
-  const data = cleanCompany(await readJson(req, 20000), await listCompanies());
+  const data = cleanCompany(await resolveNewReps(await readJson(req, 20000)), await listCompanies());
   const row = await insert('companies', { ...data, created_at: now(), updated_at: now() });
   return json({ company: row }, 201);
 }, { auth: 2 });
@@ -46,7 +46,7 @@ route('PUT', '/api/admin/companies/:id', async ({ req, params }) => {
   const id = int(params.id, 'id');
   if (!await getCompany(id)) fail(404, 'Entreprise introuvable.');
   const before = await getCompany(id);
-  const data = cleanCompany(await readJson(req, 20000), (await listCompanies()).filter(c => c.id !== id));
+  const data = cleanCompany(await resolveNewReps(await readJson(req, 20000)), (await listCompanies()).filter(c => c.id !== id));
   await update('companies', id, { ...data, updated_at: now() });
   await syncCompanyChannel({ ...before, ...data }, before).catch(() => null);
   return json({ ok: true });

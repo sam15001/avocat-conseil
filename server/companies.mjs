@@ -1,5 +1,5 @@
 // Registre des entreprises clientes : nom, secteur d'activité, activité précise, adresse, représentants autorisés.
-import { all, get } from './store.mjs';
+import { all, get, insert, now } from './store.mjs';
 import { SECTOR_BY_KEY } from '../shared/sectors.mjs';
 import { fail } from './http.mjs';
 import { draftRights } from './payments.mjs';
@@ -20,6 +20,23 @@ export async function companiesOf(user) {
   return role >= 1 ? list.filter(c => !c.internal || role >= 2) : list.filter(c => c.rep_ids.includes(user.id) && !c.internal);
 }
 export const canDraftOnSite = user => draftRights(user).access;
+
+// Représentants ajoutés par leur identifiant Discord, même avant leur première connexion : un compte d'attente est créé,
+// et la connexion Discord le reprend tel quel (même identifiant), entreprise comprise.
+export async function resolveNewReps(b) {
+  const list = (Array.isArray(b.rep_new) ? b.rep_new : []).slice(0, 10);
+  if (!list.length) return b;
+  const users = await all('users'), ids = [];
+  for (const r of list) {
+    const did = String(r?.discord_id || '').trim();
+    if (!/^\d{15,22}$/.test(did)) fail(400, `Identifiant Discord invalide : « ${did} » (15 à 22 chiffres).`);
+    const name = String(r?.name || '').trim().slice(0, 60) || null;
+    let u = users.find(x => String(x.discord_id) === did);
+    if (!u) { u = await insert('users', { discord_id: did, username: null, rp_name: name, source: 'invite', invited_at: now() }); users.push(u); }
+    ids.push(u.id);
+  }
+  return { ...b, rep_ids: [...(Array.isArray(b.rep_ids) ? b.rep_ids : []), ...ids] };
+}
 
 export function cleanCompany(b, existing = []) {
   const name = String(b.name || '').trim();
