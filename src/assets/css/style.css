@@ -1442,3 +1442,21 @@ table.compta td:not(:first-child), table.compta th:not(:first-child) { text-alig
   .lib-tile b { font-size: .9rem; }
   .lib-state em { display: none; }
 }
+
+/* ── Honoraires : calculateur ─────────────────────────────────────────────── */
+.fee-calc { margin-bottom: 36px; }
+.fee-calc h2 { margin: 0 0 16px; font-size: var(--step-2, 1.5rem); }
+.calc-row { display: grid; grid-template-columns: minmax(160px, 1fr) minmax(220px, 2fr) 96px auto; gap: 12px; align-items: end; }
+.calc-row .field { margin: 0; }
+.calc-row .btn { height: 46px; }
+.calc-list { list-style: none; margin: 18px 0 0; padding: 0; border-top: 1px solid var(--line-soft); }
+.calc-list li { display: grid; grid-template-columns: 1fr auto auto; gap: 10px; align-items: center; padding: 10px 0; border-bottom: 1px solid var(--line-soft); }
+.calc-price { white-space: nowrap; font-variant-numeric: tabular-nums; }
+.calc-total { display: flex; justify-content: space-between; gap: 12px; flex-wrap: wrap; padding: 14px 0 4px; font-size: 1.05rem; }
+.calc-total b { color: var(--bronze); }
+.calc-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 10px; flex-wrap: wrap; }
+@media (max-width: 760px) {
+  .calc-row { grid-template-columns: 1fr 88px; }
+  .calc-row .field:first-child, .calc-row .calc-s { grid-column: 1 / -1; }
+  .calc-row .btn { height: auto; }
+}

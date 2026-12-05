@@ -72,10 +72,11 @@ async function seedCompanies() {
 //  v4 : modules documentaires tarifés, service B2B et grille tarifaire du cabinet.
 //  v5 : actes immobiliers complets (bail d'habitation, vente, état des lieux…) et honoraires du droit immobilier.
 //  v6 : catalogue élargi (prestataires, partenaires, particuliers, sur mesure) : toute ligne absente est ajoutée.
+//  v7 : ce qui se paie au rendez-vous (module pénal, consultations, conseil) est facturé « / acte » et non « / mois ».
 // Ce que le cabinet a déjà modifié (prix, texte) n'est jamais écrasé.
 async function upgradeCatalog() {
   let from = 0;
-  const r = await rtdb.txn('meta/catalog_v', v => { from = Number(v) || 0; return from >= 6 ? undefined : 6; });
+  const r = await rtdb.txn('meta/catalog_v', v => { from = Number(v) || 0; return from >= 7 ? undefined : 7; });
   if (!r.committed) return;
   const services = await all('services');
   const key = (d, n) => `${d}|${String(n).toLowerCase()}`;
@@ -129,6 +130,15 @@ async function upgradeCatalog() {
       byKey.set(key(row.domain, row.name), { id });
     }
     patch['counters/services'] = next;
+  }
+  if (from < 7) {
+    // Seulement les lignes encore à leur unité d'origine : une unité choisie par le cabinet n'est jamais touchée
+    const was = { penal: '/ mois', 'Analyse de contrat': '', 'Rédaction d’acte sur mesure': '', 'Consultation en droit immobilier': '' };
+    for (const row of seedServiceRows().filter(x => x.unit === '/ acte' && (x.domain === 'penal' || x.name in was))) {
+      const cur = byKey.get(key(row.domain, row.name));
+      const old = row.domain === 'penal' ? was.penal : was[row.name];
+      if (cur && (cur.price_unit || '') === old) patch[`tables/services/${cur.id}/price_unit`] = '/ acte';
+    }
   }
   if (Object.keys(patch).length) await rtdb.patch('', patch);
 }

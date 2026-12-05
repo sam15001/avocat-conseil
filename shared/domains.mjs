@@ -155,7 +155,7 @@ export const DOC_MODULES = [
     ['Promesse de vente immobilière', 19900], ['Acte de vente immobilière', 34900], ['Mandat immobilier', 14900]] },
   // Honoraires de l'avocat en droit immobilier (prestation réalisée par le cabinet, à l'acte)
   { domain: 'immobilier', group: 'Honoraires · Droit immobilier', items: [
-    ['Consultation en droit immobilier', 4900, '', 'Premier rendez-vous : analyse de votre situation et conseils.'],
+    ['Consultation en droit immobilier', 4900, '/ acte', 'Premier rendez-vous : analyse de votre situation et conseils.'],
     ['Rédaction d’un bail par l’avocat', 14900, '/ acte', 'Bail d’habitation ou commercial rédigé et relu par un avocat, adapté à votre bien.'],
     ['Rédaction d’un acte de vente par l’avocat', 29900, '/ acte', 'Promesse et acte de vente rédigés par un avocat, vérification du vendeur et du bien.'],
     ['Vérification d’un bien avant achat', 9900, '/ acte', 'Contrôle de la propriété du vendeur, des occupants et des charges déclarées.'],
@@ -185,7 +185,7 @@ export const DOC_MODULES = [
     ['Représentation continue entreprise — mensuelle', 374750, M, 'Représentation juridique continue, tout inclus (supplément possible pour les très grosses affaires).'],
     ['Représentation continue entreprise — trimestrielle', 999750, '/ trimestre', 'Représentation juridique continue, tout inclus (supplément possible pour les très grosses affaires).']] },
   { domain: 'conseil', group: 'Conseil juridique', items: [
-    ['Analyse de contrat', 14900, '', 'Étude approfondie d’un contrat fourni.'], ['Rédaction d’acte sur mesure', 19900, '', 'Rédaction sur mesure d’un acte ou d’un contrat.']] },
+    ['Analyse de contrat', 14900, '/ acte', 'Étude approfondie d’un contrat fourni.'], ['Rédaction d’acte sur mesure', 19900, '/ acte', 'Rédaction sur mesure d’un acte ou d’un contrat.']] },
   { domain: 'conseil', group: 'Représentation au tribunal', items: [
     ['Audience pénale', 69900, '/ audience', 'Représentation à une audience pénale.'], ['Audience civile', 49900, '/ audience', 'Représentation à une audience civile.'],
     ['Procédure complète', 99900, '', 'Suivi intégral d’une procédure, de l’instruction au jugement.']] },
@@ -230,7 +230,7 @@ export const PENAL_MODULE = [
 export function seedServiceRows() {
   const rows = [];
   let order = 0;
-  for (const g of PENAL_MODULE) for (const [name, price] of g.items) rows.push({ domain: 'penal', group: g.group, name, description: '', price, unit: '/ mois', sort: order++ });
+  for (const g of PENAL_MODULE) for (const [name, price] of g.items) rows.push({ domain: 'penal', group: g.group, name, description: '', price, unit: '/ acte', sort: order++ });
   for (const d of DOMAINS) {
     if (d.slug === 'penal') continue;
     for (const [name, description] of d.services) rows.push({ domain: d.slug, group: 'Accompagnement', name, description, price: null, unit: '', sort: order++ });
@@ -248,8 +248,11 @@ export const PRICE_UNITS = ['', '/ mois', '/ trimestre', '/ semaine', '/ heure',
 export function fmtPrice(price, unit = '') {
   if (price === null || price === undefined) return 'Sur devis';
   if (Number(price) === 0) return 'Offert';
-  return '$' + Number(price).toLocaleString('fr-FR').replace(/\u202f|\u00a0/g, '\u00a0') + (unit ? ' ' + unit : '');
+  // Montants à points (4.900 $), comme partout sur le site
+  return String(Math.round(Number(price))).replace(/\B(?=(\d{3})+(?!\d))/g, '.') + '\u00a0$' + (unit ? ' ' + unit : '');
 }
+// Ce qui se paie au rendez-vous (et non un module de rédaction en ligne ou un abonnement au service)
+export const isBookable = s => !/^(Modules documentaires|Service B2B|Rédaction d'actes)/.test(s.group_name || s.group || '');
 
 // Photos du site remplaçables depuis Administration → Photos du site
 export const SITE_PHOTOS = [

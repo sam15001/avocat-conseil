@@ -1,6 +1,6 @@
 // Prise de rendez-vous en 4 étapes
 import { api, getMe, $, $$, esc, toast, withLoading, domainName, fmtDay, ymd, loginUrl, initials , loadServices, groupServices } from './app.mjs';
-import { DOMAINS, DOMAIN_BY_SLUG, WEEKDAYS, OTHER_SERVICE, fmtPrice } from './domains.mjs';
+import { DOMAINS, DOMAIN_BY_SLUG, WEEKDAYS, OTHER_SERVICE, fmtPrice, isBookable } from './domains.mjs';
 import { ICONS, DOMAIN_ICON } from './icons.mjs';
 
 const root = $('#booking');
@@ -207,7 +207,8 @@ async function stepConfirm() {
 
 (async () => {
   try { lawyers = (await api('/public/lawyers')).lawyers; } catch { lawyers = []; }
-  catalog = await loadServices();
+  // Au rendez-vous : les prestations de l'avocat (les modules de rédaction en ligne se prennent dans l'onglet Contrats)
+  catalog = (await loadServices()).filter(isBookable);
   me = await getMe();
   if (me?.referent) state.lawyer = me.referent.id;
   if (params.get('avocat') && !state.domains.length) state.domains = [lawyers.find(l => l.id === state.lawyer)?.specialties[0] || 'conseil'];

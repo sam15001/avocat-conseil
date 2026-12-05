@@ -175,6 +175,47 @@ async function loadPriceLists() {
     fees.innerHTML = doms.map(d => `<section class="fee-block" id="tarifs-${d.slug}"><h2>${esc(d.name)}</h2>
       ${groupServices(all, d.slug).map(g => `<h3 class="price-group">${esc(g.group)}</h3>${g.items.map(priceRow).join('')}`).join('')}
       <p style="margin-top:18px"><a class="link-more" href="/rendez-vous.html?domaine=${d.slug}">Prendre rendez-vous${ICONS.arrow}</a></p></section>`).join('');
+    feeCalculator(all, doms);
   }
+}
+
+// Calculateur d'honoraires : droit concerné → prestation → quantité ; total par unité (à l'acte, par mois…)
+function feeCalculator(all, doms) {
+  const box = $('#fee-calc'); if (!box) return;
+  const lines = [];
+  const dots = n => String(Math.round(n)).replace(/\B(?=(\d{3})+(?!\d))/g, '.');
+  box.hidden = false;
+  box.innerHTML = `<h2 id="calc-title">Calculateur d’honoraires</h2>
+    <div class="calc-row">
+      <div class="field"><label for="calc-d">Droit concerné</label><select class="input" id="calc-d">${doms.map(d => `<option value="${d.slug}">${esc(d.name)}</option>`).join('')}</select></div>
+      <div class="field calc-s"><label for="calc-s">Prestation</label><select class="input" id="calc-s"></select></div>
+      <div class="field calc-q"><label for="calc-q">Quantité</label><input class="input" id="calc-q" type="number" min="1" max="99" value="1" inputmode="numeric"></div>
+      <button type="button" class="btn" id="calc-add">Ajouter</button>
+    </div>
+    <div id="calc-lines"></div>`;
+  const fillServices = () => {
+    const d = $('#calc-d', box).value;
+    $('#calc-s', box).innerHTML = groupServices(all, d).map(g => `<optgroup label="${esc(g.group)}">${g.items.map(x => `<option value="${x.id}">${esc(x.name)} — ${esc(fmtPrice(x.price, x.price_unit))}</option>`).join('')}</optgroup>`).join('');
+  };
+  const draw = () => {
+    const tot = new Map(); let quote = 0;
+    for (const l of lines) { if (l.s.price === null || l.s.price === undefined) { quote++; continue; } // À l'acte, à l'audience, à l'heure : un montant unique ; un abonnement garde sa période
+      const u = /mois|semaine|trimestre/.test(l.s.price_unit || '') ? l.s.price_unit : ''; tot.set(u, (tot.get(u) || 0) + Number(l.s.price) * l.q); }
+    const parts = [...tot].filter(([, v]) => v > 0).map(([u, v]) => `<b>${dots(v)}\u00a0$</b>${u ? ` ${esc(u)}` : ''}`);
+    $('#calc-lines', box).innerHTML = lines.length ? `<ul class="calc-list">${lines.map((l, i) => `<li><span>${l.q > 1 ? `${l.q} × ` : ''}${esc(l.s.name)} <span class="muted">· ${esc(domainName(l.s.domain))}</span></span>
+        <span class="calc-price">${esc(l.s.price === null || l.s.price === undefined ? 'Sur devis' : fmtPrice(Number(l.s.price) * l.q, l.s.price_unit))}</span><button type="button" class="btn btn-quiet btn-sm" data-rm="${i}" aria-label="Retirer ${esc(l.s.name)}">×</button></li>`).join('')}</ul>
+      <div class="calc-total"><span>Total</span><span>${parts.join(' + ') || ''}${quote ? `${parts.length ? ' + ' : ''}${quote} sur devis` : ''}</span></div>
+      <div class="calc-actions"><button type="button" class="btn btn-ghost btn-sm" id="calc-clear">Vider</button><a class="btn" href="/rendez-vous.html?domaine=${esc(lines[0].s.domain)}">Prendre rendez-vous</a></div>` : '';
+    $$('[data-rm]', box).forEach(b => b.onclick = () => { lines.splice(+b.dataset.rm, 1); draw(); });
+    $('#calc-clear', box)?.addEventListener('click', () => { lines.length = 0; draw(); });
+  };
+  $('#calc-d', box).onchange = fillServices;
+  $('#calc-add', box).onclick = () => {
+    const s = all.find(x => String(x.id) === $('#calc-s', box).value); if (!s) return;
+    const q = Math.min(99, Math.max(1, parseInt($('#calc-q', box).value, 10) || 1));
+    const same = lines.find(l => l.s.id === s.id); if (same) same.q = Math.min(99, same.q + q); else lines.push({ s, q });
+    $('#calc-q', box).value = 1; draw();
+  };
+  fillServices();
 }
 loadPriceLists();
