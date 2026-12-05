@@ -1064,7 +1064,10 @@ with sync_playwright() as p:
     st, tco = api(r, '/admin/companies', 'POST', {'name': 'Garage Test Pack', 'sector': co_x['sector'], 'activity': 'Garage', 'address': 'Paleto', 'rep_ids': [pp['id']]})
     st, gp = api(r, f"/admin/companies/{tco['company']['id']}/subscription", 'POST', {'period': 'semaine', 'items': ['pack_employeur'], 'method': 'especes'})
     rg = api(r, f"/admin/clients/{pp['id']}")[1]['rights']
-    check('Pack Employeur enregistré : 349.900 $, accès + 26 modèles salariés ouverts d’un coup', st == 200 and gp['amount'] == 349900 and rg['access_until'] and {'CDI', 'licenciement_faute', 'reglement_interieur'} <= {m['key'] for m in rg['modules']} and 'nda' not in {m['key'] for m in rg['modules']}, (gp, [m['key'] for m in rg['modules']][:8]))
+    check('Pack Employeur enregistré : 449.900 $, accès + 20 modèles salariés, sans licenciement ni Premium', st == 200 and gp['amount'] == 449900 and rg['access_until'] and {'CDI', 'reglement_interieur'} <= {m['key'] for m in rg['modules']} and not {'licenciement_faute', 'nda'} & {m['key'] for m in rg['modules']} and not any(m['premium'] for m in rg['modules']), (gp, [m['key'] for m in rg['modules']][:8]))
+    st, gi = api(r, f"/admin/companies/{tco['company']['id']}/subscription", 'POST', {'period': 'semaine', 'items': ['pack_integral'], 'method': 'especes'})
+    mods_ = {m['key']: m for m in api(r, f"/admin/clients/{pp['id']}")[1]['rights']['modules']}
+    check('Pack Intégral (1 semaine) : 949.900 $, les 86 modèles dont licenciements, clauses Premium comprises', st == 200 and gi['amount'] == 949900 and len(mods_) >= 86 and mods_['CDI']['premium'] and mods_['licenciement_faute']['premium'] and mods_['nda']['premium'], (gi, len(mods_)))
     j3.goto(BASE + '/espace-client.html'); j3.wait_for_selector('#edit-name'); j3.click('#edit-name'); j3.wait_for_selector('#p-rp')
     old_name = j3.input_value('#p-rp'); j3.fill('#p-rp', 'Jade Morel-Test'); j3.click('#profile-form button'); j3.wait_for_timeout(400)
     check('Client : bouton « Modifier mon nom » → profil, nom changé partout (accueil compris)', api(j3, '/me')[1]['user'].get('rp_name') == 'Jade Morel-Test' and 'Jade' in j3.inner_text('.dash-head h1'))
@@ -1148,7 +1151,7 @@ with sync_playwright() as p:
     # Interfaces
     j3.goto(BASE + '/espace-client.html#contrats'); j3.wait_for_selector('#pay-new'); j3.click('#pay-new'); j3.wait_for_selector('#pf')
     j3.check('[data-item="pack_employeur"]'); j3.wait_for_timeout(150)
-    check('Paiement : Pack Employeur coché → accès et modèles salariés « compris dans le pack »', j3.locator('[data-item=CDI][disabled]').count() == 1 and j3.locator('[data-item=acces]:checked').count() == 0 and '349' in j3.inner_text('#pf-total'), j3.inner_text('#pf-total'))
+    check('Paiement : Pack Employeur coché → accès et modèles salariés « compris dans le pack »', j3.locator('[data-item=CDI][disabled]').count() == 1 and j3.locator('[data-item=acces]:checked').count() == 0 and '449' in j3.inner_text('#pf-total'), j3.inner_text('#pf-total'))
     j3.locator('#pf').screenshot(path=f'{SHOTS}/64-packs-paiement.png')
     j3.uncheck('[data-item="pack_employeur"]'); j3.wait_for_timeout(150)
     j3.evaluate("document.querySelector('details[data-fam=travail]').open = true"); j3.check('[data-item="CDD"]'); j3.set_input_files('#pf-file', proof_file); j3.wait_for_selector('#pf-prev:not([hidden])')
@@ -1274,7 +1277,7 @@ with sync_playwright() as p:
     for k_ in ['CDI', 'CDD', 'CTT']: r.check(f'[data-sub-item="{k_}"]')
     check('Fenêtre abonnement : total Premium recalculé (accès + CDI + CDD + CTT)', r.inner_text('#sub-total').replace('\u202f', ' ').replace('\xa0', ' ').startswith('706 800 $'), r.inner_text('#sub-total'))
     r.check('[data-sub-item="pack_employeur"]'); r.wait_for_timeout(100)
-    check('… Pack Employeur coché : modèles salariés « compris dans le pack », total = le pack seul (1.049.700 $ en Premium)', r.locator('[data-sub-item=CDI][disabled]').count() == 1 and r.inner_text('#sub-total').replace('\u202f', ' ').replace('\xa0', ' ').startswith('1 049 700 $'), r.inner_text('#sub-total'))
+    check('… Pack Employeur coché : modèles salariés « compris dans le pack », total = le pack seul (1.349.700 $ en Premium)', r.locator('[data-sub-item=CDI][disabled]').count() == 1 and r.inner_text('#sub-total').replace('\u202f', ' ').replace('\xa0', ' ').startswith('1 349 700 $'), r.inner_text('#sub-total'))
     r.locator('.modal').screenshot(path=f'{SHOTS}/65-abonnement-pack.png')
     r.screenshot(path=f'{SHOTS}/36-abonnement-entreprise.png')
     r.keyboard.press('Escape')

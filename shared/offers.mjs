@@ -24,10 +24,14 @@ export const OFFERS = [
 // Packs : l'accès et tous les modèles des familles listées, en un seul prix à la semaine
 const ALL_FAMS = [...new Set(OFFERS.filter(o => o.family).map(o => o.family))];
 export const PACKS = [
-  { key: 'pack_employeur', label: 'Pack Employeur', short: 'Pack Employeur', service: 'Pack Employeur', families: ['travail', 'rh', 'rupture'] },
-  { key: 'pack_commerce', label: 'Pack Commerce', short: 'Pack Commerce', service: 'Pack Commerce', families: ['commercial', 'societe'] },
-  { key: 'pack_integral', label: 'Pack Intégral', short: 'Pack Intégral', service: 'Pack Intégral', families: ALL_FAMS }
-].map(p => ({ ...p, family: 'packs', pack: true, covers: OFFERS.filter(o => !o.required && p.families.includes(o.family)).map(o => o.key) }));
+  // Employeur et Commerce : volontairement partiels (sans ruptures, sans vie de la société), en Standard : c'est l'Intégral qu'on veut vendre
+  { key: 'pack_employeur', label: 'Pack Employeur', short: 'Pack Employeur', service: 'Pack Employeur', families: ['travail', 'rh'],
+    perk: 'Contrats de travail et RH (20 modèles), Standard. Sans les licenciements ni la rupture conventionnelle.' },
+  { key: 'pack_commerce', label: 'Pack Commerce', short: 'Pack Commerce', service: 'Pack Commerce', families: ['commercial'],
+    perk: 'Contrats commerciaux et prestataires (28 modèles), Standard. Sans les statuts, cessions ni PV.' },
+  { key: 'pack_integral', label: 'Pack Intégral', short: 'Pack Intégral', service: 'Pack Intégral', families: ALL_FAMS, best: true, premium: true,
+    perk: 'Recommandé · les 86 modèles, licenciements et société compris · clauses Premium dès la 1re semaine · moins cher que Employeur + Commerce (999.800 $)' }
+].sort((a, b) => (b.best ? 1 : 0) - (a.best ? 1 : 0)).map(p => ({ ...p, family: 'packs', pack: true, covers: OFFERS.filter(o => !o.required && p.families.includes(o.family)).map(o => o.key) }));
 OFFERS.push(...PACKS);
 export const OFFER_BY_KEY = Object.fromEntries(OFFERS.map(o => [o.key, o]));
 export const MODULE_KEYS = OFFERS.filter(o => !o.required && !o.pack).map(o => o.key);
@@ -35,7 +39,8 @@ export const MODULE_KEYS = OFFERS.filter(o => !o.required && !o.pack).map(o => o
 export function expandItems(items) {
   const packs = items.filter(k => OFFER_BY_KEY[k]?.pack), covered = new Set(packs.flatMap(k => OFFER_BY_KEY[k].covers));
   if (packs.length) covered.add('acces');
-  return { packs, covered, paid: items.filter(k => OFFER_BY_KEY[k]?.pack || !covered.has(k)), all: [...new Set([...items, ...covered])] };
+  const premium = new Set(packs.filter(k => OFFER_BY_KEY[k].premium).flatMap(k => [k, ...OFFER_BY_KEY[k].covers, 'acces']));
+  return { packs, covered, premium, paid: items.filter(k => OFFER_BY_KEY[k]?.pack || !covered.has(k)), all: [...new Set([...items, ...covered])] };
 }
 // Actes qu'un particulier peut rédiger en son nom propre (immobilier, actes entre particuliers) : sans l'accès au service B2B
 export const SOLO_KEYS = OFFERS.filter(o => o.individual).map(o => o.key);
@@ -72,11 +77,11 @@ export function subState(v, now = Date.now()) {
   return { until, active: t > now, days_left: t > now ? Math.ceil((t - now) / 864e5) : 0, premium: tp > now, premium_until: tp > now ? pu : null };
 }
 
-// Prolonge un abonnement après un paiement validé
-export function extendSub(v, period, now = Date.now()) {
+// Prolonge un abonnement après un paiement validé (premium = clauses Premium même en 1 semaine : Pack Intégral)
+export function extendSub(v, period, now = Date.now(), premium = false) {
   const s = subState(v, now), p = periodInfo(period), add = (p?.days || 0) * 864e5;
   const until = new Date(Math.max(now, Date.parse(s.until || 0) || 0) + add).toISOString();
-  const premium_until = PERIODS[period]?.premium ? new Date(Math.max(now, Date.parse(s.premium_until || 0) || 0) + add).toISOString() : s.premium_until;
+  const premium_until = PERIODS[period]?.premium || premium ? new Date(Math.max(now, Date.parse(s.premium_until || 0) || 0) + add).toISOString() : s.premium_until;
   return premium_until ? { until, premium_until } : { until };
 }
 

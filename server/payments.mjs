@@ -63,7 +63,8 @@ export async function decidePayment(id, decision, reason, actor) {
     for (const k of p.items) await rtdb.txn(`tables/users/${user.id}/acts/${k}/${t}`, v => (Number(v) || 0) + 1);
   } else if (decision === 'valide' && user) {
     subs = { ...(user.subs || {}) };
-    for (const k of expandItems(p.items).all) subs[k] = extendSub(subs[k], p.period);
+    const ex = expandItems(p.items);
+    for (const k of ex.all) subs[k] = extendSub(subs[k], p.period, Date.now(), ex.premium.has(k));
     await update('users', user.id, { subs });
   }
   if (user?.discord_id) {

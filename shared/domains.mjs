@@ -127,9 +127,9 @@ export const DOC_MODULES = [
     ['Accès au service de rédaction', 99900, M, 'Obligatoire pour souscrire aux modules documentaires (compris dans les packs). Salon privé Discord avec le secrétariat du cabinet, signature par votre avocat référent.']] },
   // Packs : accès compris, rédaction illimitée de tous les modèles du pack (prix de la semaine)
   { domain: 'affaires', group: 'Service B2B documentaire · Packs', items: [
-    ['Pack Employeur', 349900, '/ semaine', 'Accès compris. Tous les contrats de travail, documents RH et ruptures (26 modèles) : embauche, avertissement, règlement intérieur, licenciement…'],
-    ['Pack Commerce', 449900, '/ semaine', 'Accès compris. Contrats commerciaux, prestataires, partenaires et vie de la société (39 modèles) : CGV, NDA, sous-traitance, statuts, cession de parts…'],
-    ['Pack Intégral', 949900, '/ semaine', 'Accès compris. Les 86 modèles du cabinet : Employeur + Commerce + actes immobiliers, actes entre particuliers et sur mesure.']] },
+    ['Pack Employeur', 449900, '/ semaine', 'Accès compris. Contrats de travail et documents RH (20 modèles), formule Standard. Sans les licenciements ni la rupture conventionnelle.'],
+    ['Pack Commerce', 549900, '/ semaine', 'Accès compris. Contrats commerciaux et prestataires (28 modèles), formule Standard. Sans les statuts, cessions de parts ni PV.'],
+    ['Pack Intégral', 949900, '/ semaine', 'Recommandé. Accès compris, les 86 modèles du cabinet (salariés, licenciements, commerce, société, immobilier, particuliers, sur mesure) et les clauses Premium dès la 1re semaine. Moins cher que les packs Employeur + Commerce réunis (999.800 $).']] },
   { domain: 'affaires', group: 'Modules documentaires · Activité commerciale', items: [
     ['Contrat de sous-traitance', 19900], ['Déclaration de nom commercial fictif (DBA)', 14900], ['Conditions Générales de Vente (CGV)', 19900],
     ['Contrat de vente de marchandises', 17900], ['Contrat de location commerciale de biens mobiliers', 16900], ['Accord de sûreté et déclaration UCC-1', 22900],
@@ -200,7 +200,7 @@ export const DOC_MODULES = [
 // Conditions du service documentaire (affichées sur la page Droit des affaires et dans les honoraires)
 export const DOC_TERMS = [
   ['Deux formules', 'Standard, 1 semaine : le document complet, les clauses imposées par la loi et 3 clauses proposées. Premium, 3 semaines : toutes les clauses modifiables, clause libre, clauses avancées, fiche de poste en annexe et mention « Édition Premium ».'],
-  ['Tarification des modules', 'Standard : le prix d’une semaine. Premium : le prix de 3 semaines. Quand un tarif est affiché au mois, une semaine en coûte le quart (arrondi à 100 $).'],
+  ['Tarification des modules', 'Standard : le prix d’une semaine. Premium : le prix de 3 semaines. Le Pack Intégral inclut les clauses Premium dès la 1re semaine. Quand un tarif est affiché au mois, une semaine en coûte le quart (arrondi à 100 $).'],
   ['Accès obligatoire', 'L’accès au service de rédaction est obligatoire pour les entreprises et ne donne pas accès aux documents : chaque type de document est souscrit séparément.'],
   ['Sans abonnement', 'Le cabinet rédige l’acte pour vous et vous le signez dans votre espace client : il est facturé à l’acte, au prix de 3 semaines du modèle (exemple : un CDI, 149.700 $).'],
   ['Particuliers : à l’acte', 'Les actes immobiliers (bail, état des lieux, quittance, congé, vente, mandat), les actes entre particuliers et les actes sur mesure se paient à l’acte, en votre nom propre, sans l’accès au service : chaque paiement validé donne droit à un document, en Standard ou en Premium.'],
@@ -246,7 +246,7 @@ export const PRICE_OVERRIDE = {
 };
 // Grille 2026-12 révision 3 : service documentaire facturé à la semaine (« / semaine »), prix saisis à la semaine.
 // Modules d'entreprise = base × 3,35 ; actes (particuliers, sur mesure) = base × 2,5 ; accès et packs à prix fixe.
-export const DOC_WEEK_FIXED = { 'Accès au service de rédaction': 99900, 'Pack Employeur': 349900, 'Pack Commerce': 449900, 'Pack Intégral': 949900 };
+export const DOC_WEEK_FIXED = { 'Accès au service de rédaction': 99900, 'Pack Employeur': 449900, 'Pack Commerce': 549900, 'Pack Intégral': 949900 };
 const round900 = v => Math.max(900, Math.round(v / 1000) * 1000 - 100);
 export const docWeekly = (name, base, group) => DOC_WEEK_FIXED[name] ?? round900(base * (/^Rédaction d'actes/.test(group) ? 2.5 : 3.35));
 export const scalePrice = (price, k) => price === null || price === undefined || k === 1 ? price : Math.max(0, Math.round(price * k / 1000) * 1000 - 100);

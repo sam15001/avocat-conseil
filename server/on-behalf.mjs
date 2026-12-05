@@ -15,7 +15,7 @@ export const onBehalf = (user, co) => (user?.role ?? 0) >= 1 && !!co?.id && !co.
 export async function feeDue(co, key) {
   const reps = (await Promise.all((co.rep_ids || []).map(id => get('users', id)))).filter(Boolean);
   if (reps.some(u => draftRights(u).modules[key]?.active)) return { subscribed: true, amount: 0 };
-  return { subscribed: false, amount: offerPrice(await all('services'), key, '3semaines') || 0 };
+  return { subscribed: false, amount: (offerPrice(await all('services'), key, 'semaine') || 0) * 3 };
 }
 
 // Met l'acte en attente de la signature de l'entreprise et prévient ses représentants (message privé + salon de l'entreprise)

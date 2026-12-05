@@ -21,7 +21,7 @@ route('GET', '/api/payments', async ({ user }) => {
   const prices = Object.fromEntries(OFFERS.map(o => [o.key, Object.fromEntries(Object.keys(PERIODS).map(p => [p, offerPrice(services, o.key, p)]))]));
   const mine = (await all('payments')).filter(p => p.user_id === user.id).sort((a, b) => String(b.created_at).localeCompare(String(a.created_at)))
     .map(p => paymentView({ ...p, items: Array.isArray(p.items) ? p.items : Object.values(p.items || {}) }));
-  return json({ solo_periods: SOLO_PERIODS, offers: OFFERS.map(o => ({ key: o.key, label: o.label, short: o.short, family: o.family || null, required: !!o.required, individual: !!o.individual, ...(o.pack ? { pack: true, covers: o.covers } : {}) })), families: FAMILIES, features: TIER_FEATURES, periods: PERIODS, prices, methods: METHODS,
+  return json({ solo_periods: SOLO_PERIODS, offers: OFFERS.map(o => ({ key: o.key, label: o.label, short: o.short, family: o.family || null, required: !!o.required, individual: !!o.individual, ...(o.pack ? { pack: true, covers: o.covers, best: !!o.best, perk: o.perk || null } : {}) })), families: FAMILIES, features: TIER_FEATURES, periods: PERIODS, prices, methods: METHODS,
     rights: draftRights(user), payments: mine, companies: (await companiesOf({ ...user, role: 0 })).map(c => ({ id: c.id, name: c.name })) });
 }, { auth: 'user' });
 
@@ -102,7 +102,8 @@ async function grantSubscription(userIds, b, actor, company = null) {
     const u = await get('users', id);
     if (!u) continue;
     const subs = { ...(u.subs || {}) };
-    for (const k of expandItems(items).all) subs[k] = extendSub(subs[k], period);
+    const ex = expandItems(items);
+    for (const k of ex.all) subs[k] = extendSub(subs[k], period, Date.now(), ex.premium.has(k));
     await update('users', id, { subs });
     users.push(u);
   }
