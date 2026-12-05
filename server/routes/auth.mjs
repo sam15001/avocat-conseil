@@ -2,7 +2,7 @@ import crypto from 'node:crypto';
 import { route } from '../router.mjs';
 import { maybeRemind } from '../agenda.mjs';
 import { json, redirect, parseCookies, cookie, readJson, str } from '../http.mjs';
-import { DISCORD_AUTHORIZE, SITE_URL, IS_HTTPS, getSettings, roleFromDiscordRoles } from '../config.mjs';
+import { DISCORD_AUTHORIZE, SITE_URL, IS_HTTPS, getSettings, roleFromDiscordRoles, badgesFromRoles } from '../config.mjs';
 import { discordFetch } from '../discord.mjs';
 import { sessionCookie, clearSessionCookie, publicUser } from '../session.mjs';
 import { all, insert, update, now } from '../store.mjs';
@@ -67,11 +67,12 @@ route('GET', '/api/auth/callback', async ({ req, query }) => {
   if (!me.ok) { console.error('[oauth] users/@me', me.status, JSON.stringify(me.data).slice(0, 300)); return fail(`discord&code=${me.status}`); }
 
   const settings = await getSettings({ fresh: true });
-  let discordRole = 0, nick = null;
+  let discordRole = 0, nick = null, badges = null;
   if (process.env.DISCORD_GUILD_ID) {
     const member = await discordFetch(`/users/@me/guilds/${process.env.DISCORD_GUILD_ID}/member`, { bot: false, token: accessToken });
     if (member.ok) {
       discordRole = roleFromDiscordRoles(member.data.roles || [], settings);
+      badges = badgesFromRoles(member.data.roles || [], settings);
       nick = typeof member.data.nick === 'string' && member.data.nick.trim() ? member.data.nick.trim().slice(0, 80) : null;
     } else if (process.env.DISCORD_REQUIRE_MEMBER !== 'false') {
       return fail('serveur');
@@ -81,7 +82,7 @@ route('GET', '/api/auth/callback', async ({ req, query }) => {
   const d = me.data;
   const users = await all('users');
   const existing = users.find(u => u.discord_id === d.id);
-  const fields = { discord_id: d.id, username: d.username, global_name: d.global_name || null, avatar: d.avatar || null, discord_role: discordRole, last_login: now() };
+  const fields = { discord_id: d.id, username: d.username, global_name: d.global_name || null, avatar: d.avatar || null, discord_role: discordRole, last_login: now(), ...(badges ? { badges } : {}) };
   let user;
   // Pseudo sur le serveur du cabinet = nom RP, tant que la personne n'a pas choisi le sien sur le site
   if (nick && !existing?.rp_name) fields.rp_name = nick;

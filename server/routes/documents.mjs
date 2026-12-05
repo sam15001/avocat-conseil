@@ -3,7 +3,7 @@
 import crypto from 'node:crypto';
 import { route } from '../router.mjs';
 import { json, readJson, str, fail } from '../http.mjs';
-import { get, update, now } from '../store.mjs';
+import { get, update, now, rtdb } from '../store.mjs';
 import { contractPdf, createContract, signContract, parseBirth, findCaseForContract, attachToCase, autoFile, caseNote, contractSummary, titleOf, needsCounter } from '../contracts.mjs';
 import { companiesOf, canDraftOnSite, discordIdByName } from '../companies.mjs';
 import { requiredClauses, sectorLabel } from '../../shared/sectors.mjs';
@@ -11,7 +11,7 @@ import { DOC_BY_KEY, FAMILIES, PREMIUM_CLAUSES } from '../../shared/documents.mj
 import { askCabinet, signButtons, filename } from '../contract-bot.mjs';
 import { dmFile, channelFile } from '../discord.mjs';
 import { displayName } from '../services.mjs';
-import { draftRights } from '../payments.mjs';
+import { draftRights, useCredit } from '../payments.mjs';
 import { onBehalf, holdForCompany, feeDue } from '../on-behalf.mjs';
 
 const GOLD = 0xB08D57;
@@ -43,7 +43,7 @@ async function readDoc(req, user) {
   if (solo && !d.individual) fail(400, 'Ce document se rédige au nom d’une entreprise.');
   if (!solo && !canDraftOnSite(user)) fail(403, 'La rédaction est réservée aux entreprises abonnées au service documentaire du cabinet : déclarez votre paiement dans l’onglet Contrats.');
   const R = draftRights(user), mod = solo ? R.solo[d.key] : R.modules[d.key];
-  if (!mod?.active) fail(403, `Le module « ${d.service} » n’est pas souscrit ou a expiré : déclarez un paiement dans l’onglet Contrats.`);
+  if (!mod?.active) fail(403, solo ? `Aucun acte « ${d.service} » disponible : payez-le à l’acte dans l’onglet Contrats.` : `Le module « ${d.service} » n’est pas souscrit ou a expiré : déclarez un paiement dans l’onglet Contrats.`);
   const co = solo ? { id: null, name: user.rp_name || displayName(user), sector: null, activity: null,
     address: str(b.address, 'Votre adresse', { optional: true, max: 120 }) || null }
     : (await companiesOf(user)).find(c => c.id === Number(b.company_id)) || fail(403, 'Choisissez une entreprise dont vous êtes représentant auprès du cabinet.');
@@ -63,12 +63,15 @@ async function readDoc(req, user) {
   // Formule : Standard = le document seul ; Premium = clauses avancées et clause libre
   const picked = Array.isArray(b.clauses) ? b.clauses.slice(0, 10) : [];
   const extra = str(b.extra_clauses, 'Clause libre', { optional: true, max: 1500 }) || null;
-  if (!mod.premium && (picked.length || extra)) fail(403, 'Les clauses supplémentaires et la clause libre sont réservées à la formule Premium (module payé pour 3 semaines).');
+  const wantsPremium = !!(picked.length || extra);
+  if (!mod.premium && wantsPremium) fail(403, solo ? 'Les clauses supplémentaires et la clause libre sont réservées à un acte Premium.' : 'Les clauses supplémentaires et la clause libre sont réservées à la formule Premium (module payé pour 3 semaines).');
+  // Particulier payé à l'acte : un acte Premium est consommé si des clauses Premium sont choisies, sinon un Standard en priorité
+  const credit = solo && !mod.unlimited ? (wantsPremium ? 'prem' : mod.credits.std > 0 ? 'std' : 'prem') : null;
   const known = new Map((PREMIUM_CLAUSES[d.family] || []).map(k => [k.id, k]));
   const clause_list = picked.map(k => { const base = known.get(k.id) || fail(400, 'Clause inconnue pour ce document.'); return { title: base.title, text: str(k.text ?? base.text, base.title, { max: 900 }) }; });
   const employer_name = solo ? co.name : str(b.employer_name, 'Signataire pour l’entreprise', { optional: true, max: 80 }) || user.rp_name || displayName(user);
-  return { co, case_number: String(b.case_number || '').trim() || null, d, data: {
-    doc: d.key, type: 'DOC', family: d.family, tier: mod.premium ? 'premium' : 'standard',
+  return { co, credit, case_number: String(b.case_number || '').trim() || null, d, data: {
+    doc: d.key, type: 'DOC', family: d.family, tier: credit ? (credit === 'prem' ? 'premium' : 'standard') : mod.premium ? 'premium' : 'standard',
     company: co.name, company_id: co.id, sector: co.sector, activity: co.activity || null, company_address: co.address || null, individual: solo || undefined,
     employer_title: solo ? null : str(b.employer_title, 'Votre fonction', { optional: true, max: 60 }) || 'Gérant',
     employer_name, drafted_by: user.rp_name || displayName(user), employer_user_id: user.id, employer_discord_id: user.discord_id || null,
@@ -85,7 +88,15 @@ route('POST', '/api/documents/preview', async ({ req, user }) => {
 }, { auth: 'user' });
 
 route('POST', '/api/documents', async ({ req, user }) => {
-  const { co, case_number, d, data } = await readDoc(req, user);
+  const { co, credit, case_number, d, data } = await readDoc(req, user);
+  // Acte payé à l'acte : retiré avant la rédaction (deux envois simultanés ne consomment jamais le même acte)
+  const used = credit ? await useCredit(user.id, d.key, credit === 'prem') : null;
+  if (credit && !used) fail(403, `Aucun acte « ${d.service} » disponible : payez-le à l’acte dans l’onglet Contrats.`);
+  try { return await draftDocument(user, co, case_number, d, data); }
+  catch (e) { if (used) await rtdb.txn(`tables/users/${user.id}/acts/${d.key}/${used}`, v => (Number(v) || 0) + 1); throw e; }
+}, { auth: 'user' });
+
+async function draftDocument(user, co, case_number, d, data) {
   const found = data.individual && !case_number ? {} : await findCaseForContract({ number: case_number, company: co.name, siteUserId: user.id, staff: user.role >= 1 });
   if (found.err) fail(400, found.err);
   // Rédigé par le cabinet pour une entreprise cliente : son représentant signe d'abord, depuis son espace client
@@ -114,4 +125,4 @@ route('POST', '/api/documents', async ({ req, user }) => {
       description: `${d.title} · ${FAMILIES[d.family]}${c.tier === 'premium' ? ' · Premium' : ''}\n${c.individual ? `**Particulier :** ${c.company}` : `**Entreprise :** ${c.company} · ${sectorLabel(c.sector, c.activity)}`}\n**Signé par :** ${c.employer_name}\n**${d.party.who} :** ${c.party.name}\nEn attente de sa signature.` }] }, filename(c), pdf);
   }
   return json({ contract: contractSummary(c), sign_link: counter ? signLink(c) : null, dm: dm ? !!dm.ok : null, case_number: c.case_id ? (await get('cases', c.case_id))?.number || null : null }, 201);
-}, { auth: 'user' });
+}

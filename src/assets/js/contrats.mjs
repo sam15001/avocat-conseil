@@ -428,12 +428,14 @@ function subscriptionCard(pay) {
   const state = s => s.active ? `${tierPill(s.premium)} <span class="muted">jusqu’au ${dayFr(s.until)} · ${s.days_left} j</span>`
     : s.until ? `<span class="pill s-refuse">Expiré le ${dayFr(s.until)}</span>` : '<span class="pill s-recue">Non souscrit</span>';
   const acc = pay.offers.find(o => o.required), mods = pay.offers.filter(o => !o.required);
+  const acts = Object.entries(R.solo || {}).map(([k, v]) => [k, v.credits || { std: 0, prem: 0 }]).filter(([, c]) => c.std + c.prem > 0);
   const mine = mods.filter(o => R.subs[o.key]?.until);
   const rows = R.offered ? '<div class="sub-row"><span>Tous les modules</span><span><span class="pill s-cloture">Offert par le cabinet</span> <span class="pill tier-premium">Premium</span></span></div>'
     : `<div class="sub-row"><span>${esc(acc.label)} <span class="muted">(obligatoire pour les entreprises)</span></span><span>${R.subs[acc.key].active ? `<span class="pill s-cloture">Actif</span> <span class="muted">jusqu’au ${dayFr(R.subs[acc.key].until)}</span>` : state(R.subs[acc.key])}</span></div>
       ${mine.map(o => `<div class="sub-row"><span>${esc(o.label.replace(/^Module /, ''))}</span><span>${state(R.subs[o.key])}</span></div>`).join('')}
       ${mine.length < mods.length ? `<p class="muted" style="margin:10px 0 0;font-size:.88rem">${mods.length - mine.length} autres modules disponibles : RH, rupture du contrat, activité commerciale, vie des sociétés, actes immobiliers.</p>` : ''}
-      <p class="muted" style="margin:6px 0 0;font-size:.88rem">Particulier ? Les actes immobiliers (bail, état des lieux, vente…) et les actes entre particuliers se paient seuls, sans l’accès au service.</p>`;
+      <p class="muted" style="margin:6px 0 0;font-size:.88rem">Particulier ? Les actes immobiliers (bail, état des lieux, vente…), les actes entre particuliers et les actes sur mesure se paient à l’acte, sans l’accès au service.</p>
+      ${acts.length ? `<div class="sub-acts">${acts.map(([k, c]) => `<div class="sub-row" data-acts="${k}"><span>${esc(pay.offers.find(o => o.key === k)?.short || k)} <span class="muted">(en mon nom)</span></span><span><span class="pill s-cloture">${c.std + c.prem} acte${c.std + c.prem > 1 ? 's' : ''} disponible${c.std + c.prem > 1 ? 's' : ''}</span>${c.prem ? ` ${tierPill(true)}` : ''}</span></div>`).join('')}</div>` : ''}`;
   return `<div class="card"><div class="card-head"><h3>Mon abonnement au service de rédaction</h3>${R.offered ? '' : '<button class="btn" id="pay-new">Payer ou renouveler</button>'}</div>
     <div class="sub-rows">${rows}</div>
     ${pending.length ? `<p class="cf-note" style="margin-top:14px">${pending.length} paiement${pending.length > 1 ? 's' : ''} en attente de validation par un avocat du cabinet. Vous serez prévenu sur Discord.</p>` : ''}
@@ -457,9 +459,9 @@ function openPayment(box, pay, done) {
     <fieldset class="cf-step"><legend><span class="n">1</span>Formule</legend>
       <div class="field"><span class="label">Vous payez</span><div class="seg" role="radiogroup">
         <label class="check"><input type="radio" name="payas" value="co" checked> Pour une entreprise (service de rédaction complet)</label>
-        <label class="check"><input type="radio" name="payas" value="solo"> En mon nom, comme particulier (actes immobiliers et entre particuliers)</label></div></div>
+        <label class="check"><input type="radio" name="payas" value="solo"> En mon nom, comme particulier (à l’acte : immobilier, actes entre particuliers, sur mesure)</label></div></div>
       <div class="tier-pick">${Object.entries(pay.periods).map(([k, v], i) => `<label class="tier-card${v.premium ? ' premium' : ''}"><input type="radio" name="period" value="${k}" ${i ? '' : 'checked'}>
-        <span class="tier-name">${esc(v.tier)} <span class="muted">· ${esc(v.label)}</span></span>
+        <span class="tier-name">${esc(v.tier)} <span class="muted" data-plabel="${k}">· ${esc(v.label)}</span></span>
         <ul>${pay.features[v.premium ? 'premium' : 'standard'].map(x => `<li>${esc(x)}</li>`).join('')}</ul></label>`).join('')}</div>
       <div class="field"><span class="label">Ce que vous payez</span><div class="pay-items" id="pf-items"></div></div>
       <p class="pay-total">Total à payer au cabinet : <b id="pf-total">0 $</b></p>
@@ -488,9 +490,10 @@ function openPayment(box, pay, done) {
       const short = o.required && s.active && Date.parse(s.until) < Date.now() + (pay.periods[period()].days - 1) * 864e5;
       const locked = o.required && (!s.active || short), on = locked || keep.has(o.key) || (!keep.size && (o.key === 'CDI' || locked));
       return `<label class="check pay-item${price == null ? ' off' : ''}"><input type="checkbox" data-item="${o.key}" ${on && price != null ? 'checked' : ''} ${locked || price == null ? 'disabled' : ''}>
-        <span>${esc(o.label.replace(/^Module /, ''))}${locked ? ` <span class="muted">(obligatoire${short ? ' : votre accès expire avant la fin de la formule' : ''})</span>` : ''}${s.active ? ` <span class="muted">· actif jusqu’au ${dayFr(s.until)}, prolongé</span>` : ''}</span><b>${price == null ? 'Prix non fixé' : money(price)}</b></label>`;
+        <span>${esc(o.label.replace(/^Module /, ''))}${locked ? ` <span class="muted">(obligatoire${short ? ' : votre accès expire avant la fin de la formule' : ''})</span>` : ''}${$('input[name=payas]:checked', f)?.value === 'solo' ? (R.solo[o.key]?.credits?.std + R.solo[o.key]?.credits?.prem ? ` <span class="muted">· ${R.solo[o.key].credits.std + R.solo[o.key].credits.prem} acte(s) déjà disponible(s)</span>` : '') : s.active ? ` <span class="muted">· actif jusqu’au ${dayFr(s.until)}, prolongé</span>` : ''}</span><b>${price == null ? 'Prix non fixé' : money(price)}</b></label>`;
     };
     const solo = $('input[name=payas]:checked', f)?.value === 'solo';
+    $$('[data-plabel]', f).forEach(x => { x.textContent = `· ${solo ? `${pay.solo_periods[x.dataset.plabel].label} par modèle` : pay.periods[x.dataset.plabel].label}`; });
     const fams = Object.entries(pay.families).map(([k, label]) => [k, label, pay.offers.filter(o => o.family === k && (!solo || o.individual))]).filter(x => x[2].length);
     const cf = $('#pf-c', f)?.closest('.field'); if (cf) cf.hidden = solo;
     $('#pf-items', f).innerHTML = (solo ? '' : pay.offers.filter(o => o.required).map(line).join(''))
@@ -577,7 +580,9 @@ function openDocForm(box, ctx, done, preselect = null, solo = false) {
   const render = () => {
     const d = doc(), m = M[d.key] || {}, pr = !!m.premium, co = company();
     const s = co && SECTOR_BY_KEY[co.sector];
-    $('#df-info', f).innerHTML = `${tierPill(pr)} <span class="muted">${esc(FAMILIES[d.family])}${co ? ` · ${esc(s?.label || 'Autre activité')}` : ''}</span>`;
+    const left = solo && m.credits && !m.unlimited ? m.credits : null;
+    $('#df-info', f).innerHTML = `${tierPill(pr)} <span class="muted">${esc(FAMILIES[d.family])}${co ? ` · ${esc(s?.label || 'Autre activité')}` : ''}</span>`
+      + (left ? `<p class="cf-note" id="df-credits" style="margin:8px 0 0">Actes disponibles pour ce modèle : <b>${left.std} Standard</b>${left.prem ? ` et <b>${left.prem} Premium</b>` : ''}. La signature en consomme un${left.prem ? ' (Premium si vous ajoutez des clauses)' : ''}.</p>` : '');
     const pt = d.party;
     $('#df-party-s', f).hidden = !pt;
     ['n3', 'n4', 'n5'].forEach((n, i) => { const el = $(`#df-${n}`, f); if (el) el.textContent = String(i + (pt ? 3 : 2)); });

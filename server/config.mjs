@@ -38,8 +38,10 @@ export async function getSettings({ fresh = false } = {}) {
     for (const [key, value] of Object.entries(saved)) {
       if (key in SETTING_KEYS && String(value || '').trim()) out[key] = String(value).trim();
     }
+    out.doc_price_display = saved.doc_price_display;
   } catch (e) { console.error('[settings]', e.message); }
   cache = out; cacheAt = Date.now();
+  out.doc_price_display = out.doc_price_display === 'mois' ? 'mois' : 'semaine';
   return out;
 }
 
@@ -51,6 +53,9 @@ const ids = v => (v || '').split(',').map(s => s.trim()).filter(Boolean);
 // Membre affilié au site : badge Client ou Entreprise, ou équipe du cabinet
 export const hasSiteBadge = (memberRoles = [], settings) =>
   ['role_client', 'role_entreprise', 'role_avocat', 'role_responsable', 'role_direction'].some(k => ids(settings[k]).some(id => memberRoles.includes(id)));
+// Badges Discord du client : « Client » (particulier) et « Entreprise » (représentant d'une personne morale). Les deux sont cumulables.
+export const badgesFromRoles = (memberRoles = [], settings) => ({
+  client: ids(settings.role_client).some(id => memberRoles.includes(id)), entreprise: ids(settings.role_entreprise).some(id => memberRoles.includes(id)) });
 export const badgesConfigured = settings => ids(settings.role_client).length + ids(settings.role_entreprise).length > 0;
 
 export function roleFromDiscordRoles(memberRoles = [], settings) {

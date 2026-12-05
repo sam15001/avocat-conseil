@@ -1,6 +1,7 @@
 // Paiements du service documentaire : déclaration par le client avec une preuve, décision d'un avocat, abonnements.
 import { all, get, update, now, getBlob } from './store.mjs';
-import { OFFERS, OFFER_BY_KEY, MODULE_KEYS, SOLO_KEYS, periodInfo, subState, extendSub } from '../shared/offers.mjs';
+import { OFFERS, OFFER_BY_KEY, MODULE_KEYS, SOLO_KEYS, PERIODS, SOLO_PERIODS, periodInfo, subState, extendSub, credits } from '../shared/offers.mjs';
+import { rtdb } from './store.mjs';
 import { fail } from './http.mjs';
 import { dm, discordFetch } from './discord.mjs';
 import { getSettings } from './config.mjs';
@@ -18,14 +19,28 @@ export function draftRights(user) {
     const on = all || (access && subs[k].active);
     return [k, { active: on, premium: all || (on && subs[k].premium) }];
   }));
-  // En son nom propre (particulier) : le module suffit, l'accès au service B2B n'est pas demandé
-  const solo = Object.fromEntries(SOLO_KEYS.map(k => { const on = all || subs[k].active; return [k, { active: on, premium: all || (on && subs[k].premium) }]; }));
+  // En son nom propre (particulier) : payé à l'acte (crédits Standard / Premium), sans l'accès au service B2B.
+  // Les anciens paiements à la semaine restent valables jusqu'à leur fin (rédaction illimitée).
+  const solo = Object.fromEntries(SOLO_KEYS.map(k => {
+    const c = credits(user, k), unlimited = all || subs[k].active;
+    return [k, { active: unlimited || c.std + c.prem > 0, premium: all || (subs[k].active && subs[k].premium) || c.prem > 0, unlimited, credits: c }];
+  }));
   return { subs, offered: !!user?.documents_access && (user?.role ?? 0) < 1, staff: (user?.role ?? 0) >= 1, access, modules, solo,
     types: Object.fromEntries(['CDI', 'CDD', 'CTT'].map(t => [t, modules[t].active])) };
 }
 
+// Consomme un acte d'un particulier (Premium si demandé, sinon Standard en priorité). Renvoie le type consommé, ou null.
+export async function useCredit(userId, key, premium) {
+  for (const t of premium ? ['prem'] : ['std', 'prem']) {
+    const r = await rtdb.txn(`tables/users/${userId}/acts/${key}/${t}`, v => (Number(v) || 0) > 0 ? Number(v) - 1 : undefined);
+    if (r.committed) return t;
+  }
+  return null;
+}
+
 export const itemsLabel = p => p.items.map(k => OFFER_BY_KEY[k]?.short || k).join(' + ');
-export const paymentView = (p, U) => ({ id: p.id, user_id: p.user_id, user_name: U?.get(p.user_id) ?? p.user_name, company: p.company || null, period: p.period, period_label: periodInfo(p.period) ? `${periodInfo(p.period).label} · ${periodInfo(p.period).tier}` : p.period,
+export const periodLabel = p => { const i = p.solo ? SOLO_PERIODS[p.period] : periodInfo(p.period); return i ? `${i.label} · ${i.tier}` : p.period; };
+export const paymentView = (p, U) => ({ id: p.id, user_id: p.user_id, user_name: U?.get(p.user_id) ?? p.user_name, company: p.company || null, period: p.period, period_label: periodLabel(p), solo: !!p.solo,
   items: p.items, items_label: itemsLabel(p), amount: p.amount, method: p.method, reference: p.reference || null, status: p.status, status_label: PAY_STATUS[p.status],
   manual: !!p.manual, reason: p.reason || null, decided_by: p.decided_by || null, decided_at: p.decided_at || null, created_at: p.created_at });
 
@@ -42,15 +57,19 @@ export async function decidePayment(id, decision, reason, actor) {
   await update('payments', id, { status: decision, reason: why || null, decided_by: by, decided_by_id: actor.id ?? null, decided_at: now() });
   const user = await get('users', p.user_id);
   let subs = null;
-  if (decision === 'valide' && user) {
+  if (decision === 'valide' && user && p.solo) {
+    // Particulier : un acte par modèle payé, en Standard ou en Premium
+    const t = PERIODS[p.period]?.premium ? 'prem' : 'std';
+    for (const k of p.items) await rtdb.txn(`tables/users/${user.id}/acts/${k}/${t}`, v => (Number(v) || 0) + 1);
+  } else if (decision === 'valide' && user) {
     subs = { ...(user.subs || {}) };
     for (const k of p.items) subs[k] = extendSub(subs[k], p.period);
     await update('users', user.id, { subs });
   }
   if (user?.discord_id) {
-    const until = subs && Object.entries(subs).filter(([k]) => p.items.includes(k)).map(([k, v]) => `${OFFER_BY_KEY[k]?.short || k} jusqu’au ${new Date(v.until).toLocaleDateString('fr-FR', { timeZone: 'Europe/Paris' })}`).join(' · ');
+    const until = p.solo ? `Vous pouvez rédiger 1 acte ${SOLO_PERIODS[p.period]?.tier} de chaque modèle payé.` : subs && Object.entries(subs).filter(([k]) => p.items.includes(k)).map(([k, v]) => `${OFFER_BY_KEY[k]?.short || k} jusqu’au ${new Date(v.until).toLocaleDateString('fr-FR', { timeZone: 'Europe/Paris' })}`).join(' · ');
     await dm(user.discord_id, decision === 'valide'
-      ? { title: 'Paiement validé', description: `Votre paiement de **${money(p.amount)}** (${itemsLabel(p)}, ${periodInfo(p.period)?.label} · formule ${periodInfo(p.period)?.tier}) est validé par ${by}.\n\n${until}\n\nVous pouvez rédiger vos documents depuis votre espace client.` }
+      ? { title: 'Paiement validé', description: `Votre paiement de **${money(p.amount)}** (${itemsLabel(p)}, ${periodLabel(p)}) est validé par ${by}.\n\n${until}\n\nVous pouvez rédiger vos documents depuis votre espace client.` }
       : { title: 'Paiement refusé', description: `Votre paiement de **${money(p.amount)}** (${itemsLabel(p)}) a été refusé par ${by}.\n\n**Motif :** ${why}\n\nVous pouvez déclarer un nouveau paiement avec une preuve corrigée.` },
       [['Mon espace client', '/espace-client.html#contrats']]);
   }

@@ -5,6 +5,7 @@
 //  • Premium — 3 semaines : toutes les clauses (modifiables), clause libre, annexes et mention « Édition Premium ».
 // Le prix d'une semaine est déduit du tarif du catalogue (mensuel ÷ 4, trimestriel ÷ 12, arrondi à 100 $) ; 3 semaines = 3 × 1 semaine.
 import { DOCS, FAMILIES } from './documents.mjs';
+import { weekOf } from './domains.mjs';
 
 export const PERIODS = {
   semaine: { label: '1 semaine', tier: 'Standard', days: 7, weeks: 1, premium: false },
@@ -28,11 +29,12 @@ export { FAMILIES };
 
 // Prix d'une semaine d'après une prestation du catalogue { price, price_unit }
 export function weeklyPrice(s) {
-  if (!s || s.price == null) return null;
-  const unit = s.price_unit || '/ mois';
-  const w = unit === '/ semaine' ? s.price : unit === '/ trimestre' ? s.price / 12 : s.price / 4;
-  return Math.max(100, Math.round(w / 100) * 100);
+  return !s || s.price == null ? null : weekOf(s.price, s.price_unit);
 }
+// Particulier : chaque paiement validé donne droit à un acte par modèle (Standard = prix d'une semaine, Premium = 3 semaines)
+export const SOLO_PERIODS = { semaine: { label: '1 acte', tier: 'Standard' }, '3semaines': { label: '1 acte', tier: 'Premium' } };
+// Actes encore disponibles d'un particulier pour un modèle
+export const credits = (user, key) => ({ std: Math.max(0, Number(user?.acts?.[key]?.std) || 0), prem: Math.max(0, Number(user?.acts?.[key]?.prem) || 0) });
 
 // Prix d'une offre pour une formule, d'après le catalogue (liste de prestations { name, price, price_unit, active })
 export function offerPrice(services, key, period) {

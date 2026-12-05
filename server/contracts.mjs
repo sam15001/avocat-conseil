@@ -331,14 +331,19 @@ export async function ensureDocsCase(contract) {
   if (contract.case_id || !contract.company_id) return null;
   const co = await get('companies', contract.company_id);
   if (!co || co.internal) return null;
-  const reps = (Array.isArray(co.rep_ids) ? co.rep_ids : Object.values(co.rep_ids || {})).map(Number).filter(Boolean);
-  const clientId = reps.includes(contract.employer_user_id) ? contract.employer_user_id : reps[0] || contract.employer_user_id;
+  const { isStaffUser } = await import('./companies.mjs');
+  const users = new Map((await all('users')).map(u => [u.id, u]));
+  // Le client du dossier est un représentant de l'entreprise, jamais un membre du cabinet
+  const reps = (Array.isArray(co.rep_ids) ? co.rep_ids : Object.values(co.rep_ids || {})).map(Number).filter(id => id && !isStaffUser(users.get(id)));
+  const author = users.get(contract.employer_user_id), authorOk = author && !isStaffUser(author);
+  const clientId = reps.includes(contract.employer_user_id) ? contract.employer_user_id : reps[0] || (authorOk ? contract.employer_user_id : null);
   if (!clientId) return null;
   const cases = await all('cases');
   const open = cases.find(k => k.docs_company_id === co.id && !CLOSED.includes(k.status));
-  if (open) return open;
-  const [client, author] = await Promise.all([get('users', clientId), get('users', contract.employer_user_id)]);
-  const lawyerId = client?.referent_lawyer_id || ((author?.role ?? 0) >= 1 ? author.id : null);
+  if (open && isStaffUser(users.get(open.client_id))) await update('cases', open.id, { client_id: clientId, updated_at: now() });
+  if (open) return { ...open, client_id: clientId };
+  const client = users.get(clientId);
+  const lawyerId = client?.referent_lawyer_id || (author && isStaffUser(author) ? author.id : null);
   const seq = await nextId('case_number'), t = now();
   const k = await insert('cases', { number: `AC-${t.slice(0, 4)}-${String(seq).padStart(4, '0')}`, client_id: clientId, client_kind: 'entreprise', company: co.name,
     domain: 'affaires', category: 'contrat', service: null, title: `Service documentaire — ${co.name}`, docs_company_id: co.id,

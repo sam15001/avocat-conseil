@@ -24,10 +24,11 @@ export async function isCompanyRep(user, c) {
   if (!user || !c) return false;
   const companies = await listCompanies(), id = companyIdOf(c, companies);
   const co = id && companies.find(x => x.id === id);
-  return !!(co && !co.internal && co.rep_ids.includes(user.id));
+  return !!(co && !co.internal && (user.role ?? 0) < 1 && co.rep_ids.includes(user.id));
 }
 
 export async function companiesOfRep(user) {
+  if ((user.role ?? 0) >= 1) return [];
   return (await listCompanies()).filter(c => !c.internal && c.rep_ids.includes(user.id));
 }
 
@@ -35,7 +36,7 @@ export async function companiesOfRep(user) {
 export async function companyDossiers(user) {
   const [cos, cases, lawyers, archives] = await Promise.all([listCompanies(), all('cases'), all('lawyers'), all('archives')]);
   const L = new Map(lawyers.map(l => [l.user_id, l.display_name]));
-  return cos.filter(c => !c.internal && c.rep_ids.includes(user.id)).map(co => {
+  return cos.filter(c => !c.internal && (user.role ?? 0) < 1 && c.rep_ids.includes(user.id)).map(co => {
     const list = cases.filter(k => !k.archived && companyIdOf(k, cos) === co.id).sort((a, b) => String(b.updated_at).localeCompare(String(a.updated_at)));
     return { id: co.id, name: co.name, channel: !!co.channel_id,
       open: list.filter(k => !CLOSED.includes(k.status)).length, closed: list.filter(k => CLOSED.includes(k.status)).length,

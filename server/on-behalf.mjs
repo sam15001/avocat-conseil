@@ -8,8 +8,8 @@ import { dm } from './discord.mjs';
 import { postToCompany } from './company-channel.mjs';
 
 const GOLD = 0xC5A16B;
-// Un membre du cabinet qui rédige pour une entreprise cliente dont il n'est pas lui-même représentant
-export const onBehalf = (user, co) => (user?.role ?? 0) >= 1 && !!co?.id && !co.internal && !(co.rep_ids || []).includes(user.id);
+// Un membre du cabinet qui rédige pour une entreprise cliente : ce sont toujours ses représentants qui signent
+export const onBehalf = (user, co) => (user?.role ?? 0) >= 1 && !!co?.id && !co.internal;
 
 // Entreprise abonnée à ce modèle (un de ses représentants l'a souscrit) : compris ; sinon facturé à l'acte = 3 semaines du modèle
 export async function feeDue(co, key) {

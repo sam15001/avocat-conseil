@@ -4,7 +4,7 @@
 // Il faut activer « Server Members Intent » pour le bot (Discord Developer Portal › Bot › Privileged Gateway Intents).
 import { all, insert, update, now, rtdb } from './store.mjs';
 import { discordFetch } from './discord.mjs';
-import { getSettings, roleFromDiscordRoles, hasSiteBadge, badgesConfigured } from './config.mjs';
+import { getSettings, roleFromDiscordRoles, hasSiteBadge, badgesConfigured, badgesFromRoles } from './config.mjs';
 
 const THROTTLE = 5 * 60 * 1000;
 
@@ -34,7 +34,7 @@ export async function syncMembers({ force = false } = {}) {
     if (!d || d.bot) continue;
     const badge = hasSiteBadge(m.roles || [], settings);
     const nick = typeof m.nick === 'string' && m.nick.trim() ? m.nick.trim().slice(0, 80) : null;
-    const fields = { username: d.username, global_name: d.global_name || null, avatar: d.avatar || null, discord_role: roleFromDiscordRoles(m.roles || [], settings), in_guild: true };
+    const fields = { username: d.username, global_name: d.global_name || null, avatar: d.avatar || null, discord_role: roleFromDiscordRoles(m.roles || [], settings), badges: badgesFromRoles(m.roles || [], settings), in_guild: true };
     const u = byDiscord.get(d.id);
     // Sans badge Client / Entreprise : pas de compte créé ; un compte créé par la synchronisation et jamais utilisé est masqué
     if (!badge) {
@@ -45,7 +45,7 @@ export async function syncMembers({ force = false } = {}) {
     if (!u) {
       await insert('users', { discord_id: d.id, ...fields, ...(nick ? { rp_name: nick } : {}), source: 'discord', joined_at: m.joined_at || now() });
       created++;
-    } else if (u.username !== fields.username || u.global_name !== fields.global_name || (u.discord_role ?? 0) !== fields.discord_role || !u.in_guild || u.no_badge || (nick && !u.rp_name)) {
+    } else if (u.username !== fields.username || u.global_name !== fields.global_name || (u.discord_role ?? 0) !== fields.discord_role || JSON.stringify(u.badges || {}) !== JSON.stringify(fields.badges) || !u.in_guild || u.no_badge || (nick && !u.rp_name)) {
       await update('users', u.id, { ...fields, ...(nick && !u.rp_name ? { rp_name: nick } : {}) });
       updated++;
     }

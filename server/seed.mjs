@@ -41,7 +41,24 @@ export async function ensureSeeded() {
   await upgradeCatalog();
   await seedCompanies();
   await fileOldContracts();
+  await cleanStaffReps();
   done = true;
+}
+
+// Une fois : un membre du cabinet inscrit comme représentant d'une entreprise cliente en est retiré,
+// et le dossier « Service documentaire » ouvert à son nom passe au représentant de l'entreprise (s'il y en a un).
+async function cleanStaffReps() {
+  const r = await rtdb.txn('meta/staff_reps_v', v => (Number(v) >= 1 ? undefined : 1));
+  if (!r.committed) return;
+  const { listCompanies: lc, isStaffUser } = await import('./companies.mjs');
+  const U = new Map((await all('users')).map(u => [u.id, u])), patch = {};
+  const cos = await lc(), cases = await all('cases');
+  for (const co of cos.filter(c => !c.internal)) {
+    const keep = co.rep_ids.filter(id => !isStaffUser(U.get(id)));
+    if (keep.length !== co.rep_ids.length) patch[`tables/companies/${co.id}/rep_ids`] = keep.length ? keep : null;
+    for (const k of cases.filter(k => k.docs_company_id === co.id && isStaffUser(U.get(k.client_id)) && keep.length)) patch[`tables/cases/${k.id}/client_id`] = keep[0];
+  }
+  if (Object.keys(patch).length) await rtdb.patch('', patch);
 }
 
 // Une fois : les contrats déjà rédigés sans dossier rejoignent le dossier « Service documentaire » de leur entreprise

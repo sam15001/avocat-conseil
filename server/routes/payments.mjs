@@ -2,7 +2,7 @@
 import { route } from '../router.mjs';
 import { json, readJson, str, int, fail } from '../http.mjs';
 import { all, get, insert, update, remove, now, putBlob, delBlob } from '../store.mjs';
-import { OFFERS, OFFER_BY_KEY, PERIODS, FAMILIES, TIER_FEATURES, SOLO_KEYS, offerPrice, extendSub } from '../../shared/offers.mjs';
+import { OFFERS, OFFER_BY_KEY, PERIODS, SOLO_PERIODS, FAMILIES, TIER_FEATURES, SOLO_KEYS, offerPrice, extendSub } from '../../shared/offers.mjs';
 import { draftRights, decidePayment, paymentView, proofOf, itemsLabel, money, settlePaymentMessage } from '../payments.mjs';
 import { companiesOf } from '../companies.mjs';
 import { sendFile, dm } from '../discord.mjs';
@@ -21,7 +21,7 @@ route('GET', '/api/payments', async ({ user }) => {
   const prices = Object.fromEntries(OFFERS.map(o => [o.key, Object.fromEntries(Object.keys(PERIODS).map(p => [p, offerPrice(services, o.key, p)]))]));
   const mine = (await all('payments')).filter(p => p.user_id === user.id).sort((a, b) => String(b.created_at).localeCompare(String(a.created_at)))
     .map(p => paymentView({ ...p, items: Array.isArray(p.items) ? p.items : Object.values(p.items || {}) }));
-  return json({ offers: OFFERS.map(o => ({ key: o.key, label: o.label, short: o.short, family: o.family || null, required: !!o.required, individual: !!o.individual })), families: FAMILIES, features: TIER_FEATURES, periods: PERIODS, prices, methods: METHODS,
+  return json({ solo_periods: SOLO_PERIODS, offers: OFFERS.map(o => ({ key: o.key, label: o.label, short: o.short, family: o.family || null, required: !!o.required, individual: !!o.individual })), families: FAMILIES, features: TIER_FEATURES, periods: PERIODS, prices, methods: METHODS,
     rights: draftRights(user), payments: mine, companies: (await companiesOf({ ...user, role: 0 })).map(c => ({ id: c.id, name: c.name })) });
 }, { auth: 'user' });
 
@@ -52,14 +52,14 @@ route('POST', '/api/payments', async ({ req, user }) => {
   if (b.company_id) company = (await companiesOf({ ...user, role: 0 })).find(c => c.id === Number(b.company_id))?.name || fail(400, 'Entreprise inconnue.');
   const amount = prices.reduce((t, p) => t + p, 0);
   const row = await insert('payments', { user_id: user.id, user_name: user.rp_name || displayName(user), company, period, items, amount, method, reference,
-    status: 'attente', created_at: now() });
+    status: 'attente', created_at: now(), ...(soloOnly ? { solo: true } : {}) });
   await putBlob(`payments/${row.id}`, { mime: pr.mime, data: pr.data });
   // Salon des nouvelles demandes : la preuve, avec les boutons Valider / Refuser
   const ch = (await getSettings()).channel_requests;
   if (ch && process.env.DISCORD_BOT_TOKEN) {
     const ext = pr.mime.split('/')[1].replace('jpeg', 'jpg'), file = `preuve-${row.id}.${ext}`;
     const sent = await sendFile(ch, { embeds: [{ color: GOLD, title: `Paiement à valider — ${money(amount)}`,
-      description: `**Client :** ${row.user_name}${user.discord_id ? ` (<@${user.discord_id}>)` : ''}${company ? `\n**Entreprise :** ${company}` : ''}\n**Formule :** ${PERIODS[period].tier} · ${PERIODS[period].label}\n**Modules :** ${itemsLabel(row)}\n**Moyen :** ${METHODS[method]}${reference ? ` · réf. ${reference}` : ''}\n\nVérifiez la preuve ci-dessous, puis validez ou refusez en indiquant le motif.`,
+      description: `**Client :** ${row.user_name}${user.discord_id ? ` (<@${user.discord_id}>)` : ''}${company ? `\n**Entreprise :** ${company}` : ''}\n**Formule :** ${soloOnly ? `Particulier · ${PERIODS[period].tier} · 1 acte par modèle` : `${PERIODS[period].tier} · ${PERIODS[period].label}`}\n**Modules :** ${itemsLabel(row)}\n**Moyen :** ${METHODS[method]}${reference ? ` · réf. ${reference}` : ''}\n\nVérifiez la preuve ci-dessous, puis validez ou refusez en indiquant le motif.`,
       image: { url: `attachment://${file}` }, footer: { text: 'Dominion Law Firm - Avocat & Conseil · Service documentaire' } }],
       components: [{ type: 1, components: [{ type: 2, style: 3, label: 'Valider le paiement', custom_id: `payok:${row.id}` }, { type: 2, style: 4, label: 'Refuser', custom_id: `payno:${row.id}` }] }] },
       file, Buffer.from(pr.data, 'base64'), pr.mime).catch(() => null);

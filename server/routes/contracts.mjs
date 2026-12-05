@@ -5,7 +5,7 @@ import { json, readJson, str, int, fail } from '../http.mjs';
 import { all, get, insert, update, remove, now } from '../store.mjs';
 import { CONTRACT_TYPES, contractStatus, contractPdf, createContract, getContract, listContracts, signContract, refuseContract, parseBirth, dateFr,
   findCaseForContract, attachToCase, autoFile, caseNote, contractSummary, partyName, titleOf, needsCounter, joinTitles } from '../contracts.mjs';
-import { listCompanies, getCompany, companiesOf, canDraftOnSite, cleanCompany, resolveNewReps, discordIdByName } from '../companies.mjs';
+import { listCompanies, getCompany, companiesOf, canDraftOnSite, cleanCompany, resolveNewReps, discordIdByName, dropStaffReps, isStaffUser } from '../companies.mjs';
 import { SECTOR_BY_KEY, requiredClauses, sectorLabel, suggestedClauses } from '../../shared/sectors.mjs';
 import { STANDARD_MAX_CLAUSES } from '../../shared/offers.mjs';
 import { syncMembers } from '../member-sync.mjs';
@@ -31,15 +31,15 @@ route('GET', '/api/admin/companies', async () => {
       reps: c.rep_ids.map(id => U.get(id)).filter(Boolean).map(u => { const R = draftRights(u);
         return { id: u.id, name: displayName(u) || `Discord ${u.discord_id}`, waiting: !u.last_login, documents_access: !!u.documents_access, access_until: R.subs.acces.active ? R.subs.acces.until : null,
           modules: Object.entries(R.modules).filter(([, m]) => m.active).map(([k, m]) => ({ key: k, premium: m.premium })) }; }) })),
-    users: users.filter(u => !u.disabled && !(u.no_badge && !u.last_login)).map(u => ({ id: u.id, name: displayName(u) || `Discord ${u.discord_id}`, username: u.username, discord_id: /^\d+$/.test(String(u.discord_id)) ? String(u.discord_id) : null, waiting: !u.last_login, documents_access: !!u.documents_access }))
+    users: users.filter(u => !u.disabled && !(u.no_badge && !u.last_login)).map(u => ({ id: u.id, staff: isStaffUser(u), name: displayName(u) || `Discord ${u.discord_id}`, username: u.username, discord_id: /^\d+$/.test(String(u.discord_id)) ? String(u.discord_id) : null, waiting: !u.last_login, documents_access: !!u.documents_access }))
       .sort((a, b) => a.name.localeCompare(b.name, 'fr'))
   });
 }, { auth: 2 });
 
 route('POST', '/api/admin/companies', async ({ req }) => {
-  const data = cleanCompany(await resolveNewReps(await readJson(req, 20000)), await listCompanies());
+  const { data, dropped } = await dropStaffReps(cleanCompany(await resolveNewReps(await readJson(req, 20000)), await listCompanies()));
   const row = await insert('companies', { ...data, created_at: now(), updated_at: now() });
-  return json({ company: row }, 201);
+  return json({ company: row, dropped }, 201);
 }, { auth: 2 });
 
 route('PUT', '/api/admin/companies/:id', async ({ req, params, user }) => {
@@ -47,7 +47,7 @@ route('PUT', '/api/admin/companies/:id', async ({ req, params, user }) => {
   if (!await getCompany(id)) fail(404, 'Entreprise introuvable.');
   const before = await getCompany(id);
   const b = await readJson(req, 20000);
-  const data = cleanCompany(await resolveNewReps(b), (await listCompanies()).filter(c => c.id !== id));
+  const cleaned = await dropStaffReps(cleanCompany(await resolveNewReps(b), (await listCompanies()).filter(c => c.id !== id)), b.internal ?? before.internal), data = cleaned.data;
   // « C'est notre cabinet » (direction) : une seule entreprise interne, celle de l'équipe (contrats des avocats, gratuits)
   if (b.internal !== undefined && user.role >= 3) {
     data.internal = !!b.internal;
@@ -55,7 +55,7 @@ route('PUT', '/api/admin/companies/:id', async ({ req, params, user }) => {
   }
   await update('companies', id, { ...data, updated_at: now() });
   await syncCompanyChannel({ ...before, ...data }, before).catch(() => null);
-  return json({ ok: true });
+  return json({ ok: true, dropped: cleaned.dropped });
 }, { auth: 2 });
 
 // Salon Discord privé de l'entreprise, créé par le bot
@@ -131,7 +131,7 @@ route('GET', '/api/contracts/context', async ({ user }) => {
     .map(k => ({ number: k.number, company: k.client_kind === 'entreprise' ? k.company : null, title: k.title }));
   return json({ access: canDraftOnSite(user), represents: mine.length, rights: draftRights(user), me_name: user.rp_name || displayName(user), companies: await Promise.all(companies.map(async c => ({ id: c.id, name: c.name, sector: c.sector, activity: c.activity, address: c.address, internal: !!c.internal,
     // Membre du cabinet qui rédige pour une entreprise cliente : l'acte part à la signature de ses représentants
-    ...(user.role >= 1 && !c.internal && !c.rep_ids.includes(user.id) ? await (async () => { const us = (await Promise.all(c.rep_ids.map(id => get('users', id)))).filter(Boolean);
+    ...(user.role >= 1 && !c.internal ? await (async () => { const us = (await Promise.all(c.rep_ids.map(id => get('users', id)))).filter(Boolean);
       // Modèles souscrits par l'entreprise : compris ; les autres sont facturés à l'acte
       return { on_behalf: true, reps: us.map(u => u.rp_name || displayName(u)), subscribed: [...new Set(us.flatMap(u => Object.entries(draftRights(u).modules).filter(([, m]) => m.active).map(([k]) => k)))] }; })() : {}) }))), cases });
 }, { auth: 'user' });

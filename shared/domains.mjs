@@ -196,11 +196,11 @@ export const DOC_MODULES = [
 // Conditions du service documentaire (affichées sur la page Droit des affaires et dans les honoraires)
 export const DOC_TERMS = [
   ['Deux formules', 'Standard, 1 semaine : le document complet, les clauses imposées par la loi et 3 clauses proposées. Premium, 3 semaines : toutes les clauses modifiables, clause libre, clauses avancées, fiche de poste en annexe et mention « Édition Premium ».'],
-  ['Tarification des modules', 'Prix d’une semaine = tarif mensuel affiché ÷ 4 (arrondi à 100 $). La formule Premium coûte 3 semaines.'],
+  ['Tarification des modules', 'Standard : le prix d’une semaine. Premium : le prix de 3 semaines. Quand un tarif est affiché au mois, une semaine en coûte le quart (arrondi à 100 $).'],
   ['Accès obligatoire', 'L’accès au service de rédaction est obligatoire pour les entreprises et ne donne pas accès aux documents : chaque type de document est souscrit séparément.'],
   ['Sans abonnement', 'Le cabinet rédige l’acte pour vous et vous le signez dans votre espace client : il est facturé à l’acte, au prix de 3 semaines du modèle (exemple : un CDI, 45.000 $).'],
-  ['Particuliers', 'Les actes immobiliers (bail, état des lieux, quittance, congé, vente, mandat) et les actes entre particuliers se souscrivent seuls, en votre nom propre, sans l’accès au service.'],
-  ['Rédaction illimitée', 'Sur la durée de l’abonnement actif.'],
+  ['Particuliers : à l’acte', 'Les actes immobiliers (bail, état des lieux, quittance, congé, vente, mandat), les actes entre particuliers et les actes sur mesure se paient à l’acte, en votre nom propre, sans l’accès au service : chaque paiement validé donne droit à un document, en Standard ou en Premium.'],
+  ['Entreprises : rédaction illimitée', 'Sur la durée de l’abonnement actif, autant de documents que nécessaire pour chaque modèle souscrit.'],
   ['Corrections', 'Possibles dans les 15 minutes suivant la livraison de chaque document.'],
   ['Confidentialité absolue', 'Un salon privé dédié à votre entreprise, accessible uniquement à vos collaborateurs habilités et à votre avocat référent.'],
   ['Signature', 'Chaque document est signé électroniquement par votre avocat référent et par vous-même (et, en option, par le salarié concerné). Reconductible chaque semaine ou toutes les 3 semaines.']
@@ -270,6 +270,25 @@ export function fmtPrice(price, unit = '') {
   return String(Math.round(Number(price))).replace(/\B(?=(\d{3})+(?!\d))/g, '.') + '\u00a0$' + (unit ? ' ' + unit : '');
 }
 // Ce qui se paie au rendez-vous (et non un module de rédaction en ligne ou un abonnement au service)
+// ── Affichage des tarifs documentaires (Administration › Paramètres) : « semaine » (défaut) ou « mois ».
+// Le catalogue garde le tarif saisi (souvent mensuel) ; en mode semaine, on affiche ce que le client paie vraiment :
+// une semaine (entreprises) ou un acte (rédaction d'actes, payée à l'acte par les particuliers).
+export const PRICE_DISPLAY = { semaine: 'Par semaine et à l’acte (recommandé)', mois: 'Par mois' };
+export const isDocGroup = g => /^(Modules documentaires|Service B2B|Rédaction d'actes)/.test(g || '');
+export const isActGroup = g => /^Rédaction d'actes/.test(g || '');
+// Prix d'une semaine d'après un tarif et son unité (mensuel ÷ 4, trimestriel ÷ 12, arrondi à 100 $)
+export function weekOf(price, unit) {
+  if (price === null || price === undefined) return null;
+  const u = unit || '/ mois', w = u === '/ semaine' ? price : u === '/ trimestre' ? price / 12 : price / 4;
+  return Math.max(100, Math.round(w / 100) * 100);
+}
+// Prestation telle qu'affichée au public ; null = masquée (accès trimestriel, en double en mode semaine)
+export function displayService(s, mode = 'semaine') {
+  const unit = s.price_unit || '';
+  if (mode === 'mois' || !isDocGroup(s.group_name) || s.price === null || s.price === undefined || !['/ mois', '/ trimestre'].includes(unit)) return s;
+  if (/^Service B2B/.test(s.group_name) && unit === '/ trimestre') return null;
+  return { ...s, price: weekOf(s.price, unit), price_unit: isActGroup(s.group_name) ? '/ acte' : '/ semaine', catalog_price: s.price, catalog_unit: unit };
+}
 export const isBookable = s => !/^(Modules documentaires|Service B2B|Rédaction d'actes)/.test(s.group_name || s.group || '');
 
 // Photos du site remplaçables depuis Administration → Photos du site

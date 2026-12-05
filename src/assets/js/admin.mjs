@@ -2,7 +2,7 @@
 import { api, $, $$, esc, toast, resizeImage, tabs, requireRole, roleName, statusPill, domainName, fmtDate, fmtDateTime, fmtDay, fmtShort, withLoading, modal, confirmModal, dashShell, discordBadge, kpiCard, initials, ICONS, sendToEmployee, dollars, bindMoney, fmtDots } from './app.mjs';
 import { conventionModal } from './convention.mjs';
 import { lawyerFields, bindPhoto, readLawyerForm } from './lawyer-form.mjs';
-import { DOMAINS, STATUSES, WEEKDAYS, ROLES, PRICE_UNITS, fmtPrice, SITE_PHOTOS, CASE_CATEGORIES, categoryPill } from './domains.mjs';
+import { DOMAINS, STATUSES, WEEKDAYS, ROLES, PRICE_UNITS, PRICE_DISPLAY, fmtPrice, SITE_PHOTOS, CASE_CATEGORIES, categoryPill } from './domains.mjs';
 import { SECTORS, SECTOR_BY_KEY } from './sectors.mjs';
 
 const app = $('#app');
@@ -167,7 +167,7 @@ const loaders = {
         ${shown.filter(s => s.domain === d.slug).map(s => `<tr${s.active ? '' : ' style="opacity:.55"'}>
           <td data-label="Prestation"><b style="font-weight:500">${esc(s.name)}</b>${s.description ? `<br><span class="muted" style="font-size:.84rem">${esc(s.description)}</span>` : ''}</td>
           <td data-label="Rubrique" style="font-size:.88rem">${esc(s.group_name)}</td>
-          <td data-label="Prix"><span class="price-tag${s.price === 0 ? ' free' : ''}">${esc(fmtPrice(s.price, s.price_unit))}</span></td>
+          <td data-label="Prix"><span class="price-tag${s.price === 0 ? ' free' : ''}">${esc(fmtPrice(s.price, s.price_unit))}</span>${s.shown === 'masque' ? '<br><span class="muted" style="font-size:.8rem">Masqué (affichage à la semaine)</span>' : s.shown ? `<br><span class="muted" style="font-size:.8rem" data-shown>Affiché : ${esc(fmtPrice(s.shown.price, s.shown.price_unit))}</span>` : ''}</td>
           <td data-label="Utilisée" class="nowrap" style="font-size:.85rem">${s.cases} dossier${s.cases > 1 ? 's' : ''} · ${s.appointments} RDV</td>
           <td data-label="État"><label class="check" style="font-size:.85rem"><input type="checkbox" data-toggle="${s.id}" ${s.active ? 'checked' : ''}> Visible</label></td>
           <td class="nowrap"><button class="btn btn-ghost btn-sm" data-edit-svc="${s.id}">Modifier</button> <button class="btn btn-quiet btn-sm" data-del-svc="${s.id}" aria-label="Supprimer ${esc(s.name)}">Supprimer</button></td></tr>`).join('')}
@@ -268,7 +268,7 @@ const loaders = {
           $('#co-rq', d).onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); $('[data-addrep]', d)?.click(); } };
           $('#co-rq', d).oninput = e => {
             const q = e.target.value.trim().toLowerCase();
-            const hits = q.length < 2 ? [] : users.filter(u => !reps.includes(u.id) && `${u.name} ${u.username || ''} ${u.discord_id || ''}`.toLowerCase().includes(q)).slice(0, 6);
+            const hits = q.length < 2 ? [] : users.filter(u => !reps.includes(u.id) && (!u.staff || c.internal) && `${u.name} ${u.username || ''} ${u.discord_id || ''}`.toLowerCase().includes(q)).slice(0, 6);
             // Identifiant Discord inconnu du site : on l'ajoute quand même, le compte sera rattaché à sa première connexion
             const did = /^\d{15,22}$/.test(q) && !users.some(u => u.discord_id === q) && !fresh.some(n => n.discord_id === q) ? q : null;
             $('#co-hits', d).innerHTML = hits.map(u => `<button type="button" class="btn btn-ghost btn-sm" style="justify-content:flex-start" data-addrep="${u.id}">+ ${esc(u.name)} <span class="muted">${u.username ? `@${esc(u.username)}` : ''}${u.waiting ? ' · jamais connecté' : ''}</span></button>`).join('')
@@ -278,7 +278,7 @@ const loaders = {
           };
         },
         onSubmit: data => api(c.id ? `/admin/companies/${c.id}` : '/admin/companies', { method: c.id ? 'PUT' : 'POST', body: { name: data.name, sector: data.sector, activity: data.activity, address: data.address, rep_ids: reps, rep_new: fresh, ...(document.getElementById('co-in') ? { internal: document.getElementById('co-in').checked } : {}), ...(c.internal ? {} : { channel_id: data.channel_id || '' }) } }) });
-      if (r) { toast(c.id ? 'Entreprise mise à jour.' : 'Entreprise ajoutée.'); loaders.entreprises(); }
+      if (r) { toast(r.dropped?.length ? `Enregistré. Retiré des représentants (membre du cabinet) : ${r.dropped.join(', ')}.` : c.id ? 'Entreprise mise à jour.' : 'Entreprise ajoutée.'); loaders.entreprises(); }
     };
     $('#co-new', p).onclick = () => open();
     $$('[data-co-edit]', p).forEach(b => b.onclick = () => open(companies.find(c => c.id === +b.dataset.coEdit)));
@@ -607,9 +607,15 @@ const loaders = {
   async parametres() {
     const p = panel('parametres');
     p.innerHTML = '<span class="loader">Chargement</span>';
-    const { settings, status } = await api('/admin/settings');
+    const { settings, status, price_display } = await api('/admin/settings');
     const ok = b => b ? '<span class="pill s-cloture">Configuré</span>' : '<span class="pill s-refuse">Manquant</span>';
-    p.innerHTML = `<div class="grid-main">
+    p.innerHTML = `<form class="card form" id="price-form" style="margin-bottom:22px">
+        <h2 style="margin:0">Affichage des tarifs documentaires</h2>
+        <p class="muted" style="margin:0">Modules des entreprises et actes des particuliers, sur le site (honoraires, calculateur, prise de rendez-vous, registre). Les prix saisis dans Prestations ne changent pas.</p>
+        <div class="seg" role="radiogroup">${Object.entries(PRICE_DISPLAY).map(([k, l]) => `<label class="check"><input type="radio" name="price_display" value="${k}" ${price_display === k ? 'checked' : ''}> ${esc(l)}</label>`).join('')}</div>
+        <p class="hint" style="margin:0">Par semaine : un CDI saisi à 59.900 $ / mois s’affiche 15.000 $ / semaine, un bail d’habitation 20.000 $ / acte (ce que le client paie vraiment). Par mois : les tarifs s’affichent tels qu’ils sont saisis.</p>
+      </form>
+      <div class="grid-main">
       <form class="card form" id="settings-form" novalidate>
         <h2 style="margin:0">Salons et rôles Discord</h2>
         <p class="muted" style="margin:0">Collez les identifiants (mode développeur de Discord, clic droit puis « Copier l'identifiant »). Plusieurs rôles possibles, séparés par des virgules. Laissez vide pour reprendre la valeur de l'environnement.</p>
@@ -666,6 +672,9 @@ const loaders = {
       try { const { results } = await api('/admin/discord/test', { method: 'POST' });
         $('#tools-out').innerHTML = `<ul class="list-plain">${results.map(r => `<li><span>${esc(r.label)}</span><span class="pill ${r.ok ? 's-cloture' : 's-refuse'}">${r.ok ? 'Reçu' : esc(r.error)}</span></li>`).join('')}</ul>`;
       } catch (err) { $('#tools-out').innerHTML = `<p class="form-error">${esc(err.message)}</p>`; }
+    });
+    $$('#price-form input', p).forEach(r => r.onchange = async () => {
+      try { await api('/admin/settings/price-display', { method: 'PUT', body: { mode: r.value } }); toast(`Tarifs affichés : ${PRICE_DISPLAY[r.value].toLowerCase()}.`); } catch (err) { toast(err.message, 'error'); }
     });
     $('#settings-form').onsubmit = async e => {
       e.preventDefault();
@@ -741,13 +750,17 @@ async function loadCases() {
   } catch (e) { box.innerHTML = `<p class="form-error">${esc(e.message)}</p>`; }
 }
 
+// Qualité du client : particulier (personne physique) et, en plus, représentant d'entreprises (personnes morales)
+const kindPills = c => c.role >= 1 ? `<span class="pill s-cloture">${esc(roleName(c.role))}</span>`
+  : `<span class="pill" data-kind="pp">Particulier</span>${(c.companies || []).map(x => ` <span class="pill s-cloture" data-kind="pm">Entreprise · ${esc(x.name)}</span>`).join('')}${c.badges?.entreprise && !(c.companies || []).length ? ' <span class="pill s-attente_docs" data-kind="todo" title="Badge « Entreprise » sur Discord : rattachez-le à son entreprise depuis sa fiche">Badge Entreprise · à rattacher</span>' : ''}`;
+
 async function loadClients() {
   const box = $('#client-results');
   box.innerHTML = '<span class="loader">Recherche</span>';
   const q = $('#client-q').value.trim();
   const { clients } = await api(`/admin/clients${q ? '?q=' + encodeURIComponent(q) : ''}`);
   box.innerHTML = clients.length ? `<div class="table-wrap"><table class="data stack"><thead><tr><th>Compte</th><th>Identifiant Discord</th><th>Avocat référent</th><th>Dossiers</th><th>Dernière connexion</th><th></th></tr></thead><tbody>
-    ${clients.map(c => `<tr><td data-label="Compte"><b>${esc(c.rp_name || c.global_name || c.username)}</b> <span class="pill ${c.role >= 1 ? 's-cloture' : ''}">${esc(c.role >= 1 ? roleName(c.role) : 'Client')}</span><br><span class="muted" style="font-size:.82rem">@${esc(c.username)}</span>${c.disabled ? ' <span class="pill s-refuse">Désactivé</span>' : ''}${c.in_guild ? '' : ' <span class="pill s-recue">A quitté le serveur</span>'}</td>
+    ${clients.map(c => `<tr><td data-label="Compte"><b>${esc(c.rp_name || c.global_name || c.username)}</b> ${kindPills(c)}<br><span class="muted" style="font-size:.82rem">@${esc(c.username)}</span>${c.disabled ? ' <span class="pill s-refuse">Désactivé</span>' : ''}${c.in_guild ? '' : ' <span class="pill s-recue">A quitté le serveur</span>'}</td>
       <td data-label="Discord" class="muted">${esc(c.discord_id)}</td><td data-label="Référent">${c.referent_name ? esc(c.referent_name) : '<span class="muted">—</span>'}</td>
       <td data-label="Dossiers">${c.cases_count} (${c.open_cases} en cours)</td><td data-label="Connexion">${c.last_login ? fmtDateTime(c.last_login) : '<span class="muted">Jamais (membre Discord)</span>'}</td>
       <td><button class="btn btn-ghost btn-sm" data-client="${c.id}">Fiche</button></td></tr>`).join('')}</tbody></table></div>` : '<div class="empty"><h3>Aucun compte trouvé</h3></div>';
@@ -808,11 +821,16 @@ async function assignModal(k, users) {
 }
 
 async function clientModal(id) {
-  const [{ client: c, cases, appointments, rights: R, contracts }, lawyers] = await Promise.all([api(`/admin/clients/${id}`), getLawyers(true)]);
+  const [{ client: c, cases, appointments, rights: R, contracts, all_companies: allCos = [] }, lawyers] = await Promise.all([api(`/admin/clients/${id}`), getLawyers(true)]);
   const canManage = me.role >= 3 || c.site_role < 2;
   const openCases = cases.filter(k => !['cloture', 'refuse'].includes(k.status)).length;
   const r = await modal({ title: c.rp_name || c.global_name || c.username, confirm: 'Enregistrer', cancel: 'Fermer', wide: true,
-    onOpen: d => { const b = $('#cl-sub', d); if (b) b.onclick = async () => {
+    onOpen: d => {
+      // Personne morale : rattacher ou détacher une entreprise représentée
+      const link = async (company_id, action) => { try { const r = await api(`/admin/clients/${c.id}/companies`, { method: 'POST', body: { company_id, action } }); toast(action === 'remove' ? `Détaché de ${r.company.name}.` : `Rattaché à ${r.company.name} : il la représente maintenant.`); d.close(); d.remove(); clientModal(c.id); loadClients(); } catch (e) { toast(e.message, 'error'); } };
+      $$('[data-unlink]', d).forEach(x => x.onclick = () => link(+x.dataset.unlink, 'remove'));
+      const lb = $('#cl-link', d); if (lb) lb.onclick = () => { const v = +$('#cl-co', d).value; if (v) link(v, 'add'); else toast('Choisissez l’entreprise.', 'error'); };
+      const b = $('#cl-sub', d); if (b) b.onclick = async () => {
       const name = c.rp_name || c.global_name || c.username;
       const { companies } = await api('/admin/companies');
       if (await subscriptionModal({ title: `Abonnement — ${name}`, who: name, url: `/admin/users/${c.id}/subscription`, companies: companies.filter(x => x.reps.some(r => r.id === c.id)).map(x => x.name) })) {
@@ -824,7 +842,15 @@ async function clientModal(id) {
           <p class="hint">Le client ne prend rendez-vous qu'avec cet avocat, et ses nouveaux dossiers lui sont confiés automatiquement.</p></div>
         ${openCases ? `<label class="check"><input type="checkbox" name="transfer" checked> Transférer aussi ses ${openCases} dossier${openCases > 1 ? 's' : ''} en cours au nouvel avocat</label>` : ''}
       </div>
-      <h4 style="font-family:var(--sans);font-size:.9rem;color:var(--bronze)">Dossiers (${cases.length})</h4>
+      ${c.role >= 1 ? '' : `<h4 style="font-family:var(--sans);font-size:.9rem;color:var(--bronze)">Qualité du client</h4>
+      <div class="client-kind" id="cl-kind">
+        <p style="margin:0 0 8px">${kindPills(c)}</p>
+        <p class="muted" style="margin:0 0 10px;font-size:.88rem">Toujours <b>particulier</b> pour ses affaires personnelles (pénal, civil…). Rattaché à une entreprise, il la <b>représente</b> aussi : dossiers, contrats et signatures au nom de l’entreprise. Il choisit « pour moi » ou « pour l’entreprise » à chaque demande.</p>
+        ${(c.companies || []).length ? `<ul class="list-plain">${c.companies.map(x => `<li><span>Représentant de <b>${esc(x.name)}</b></span><button type="button" class="btn btn-quiet btn-sm" data-unlink="${x.id}">Détacher</button></li>`).join('')}</ul>` : ''}
+        ${allCos.filter(x => !(c.companies || []).some(y => y.id === x.id)).length ? `<div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px"><select class="input" id="cl-co" style="flex:1;min-width:200px"><option value="">Rattacher à une entreprise…</option>${allCos.filter(x => !(c.companies || []).some(y => y.id === x.id)).map(x => `<option value="${x.id}">${esc(x.name)}</option>`).join('')}</select><button type="button" class="btn btn-sm" id="cl-link">Rattacher</button></div>` : ''}
+        ${c.badges?.entreprise && !(c.companies || []).length ? '<p class="cf-note" style="margin:10px 0 0">Il a le badge « Entreprise » sur Discord mais n’est rattaché à aucune entreprise : choisissez la sienne ci-dessus.</p>' : ''}
+      </div>`}
+      <h4 style="font-family:var(--sans);font-size:.9rem;color:var(--bronze)${c.role >= 1 ? '' : ';margin-top:20px'}">Dossiers (${cases.length})</h4>
       ${cases.length ? `<ul class="list-plain">${cases.map(k => `<li><a href="/dossier.html?n=${k.number}">${esc(k.number)}</a><span style="flex:1;margin:0 10px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(k.title)}</span>${statusPill(k.status)}</li>`).join('')}</ul>` : '<p class="muted">Aucun dossier.</p>'}
       <h4 style="font-family:var(--sans);font-size:.9rem;color:var(--bronze);margin-top:20px">Rendez-vous (${appointments.length})</h4>
       ${appointments.length ? `<ul class="list-plain">${appointments.slice(0, 8).map(a => `<li><span>${esc(fmtDay(a.date))} à ${esc(a.time)} · ${esc(a.lawyer_name)}</span><span class="pill s-${a.status}">${{ confirme: 'Confirmé', annule: 'Annulé', termine: 'Terminé' }[a.status]}</span></li>`).join('')}</ul>` : '<p class="muted">Aucun rendez-vous.</p>'}

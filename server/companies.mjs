@@ -22,6 +22,16 @@ export async function companiesOf(user) {
 }
 export const canDraftOnSite = user => draftRights(user).access;
 
+// Un membre du cabinet (avocat, responsable, direction) n'est jamais représentant d'une entreprise cliente :
+// il rédige pour elle, et ce sont ses représentants qui signent.
+export const isStaffUser = u => Math.max(Number(u?.site_role) || 0, Number(u?.discord_role) || 0, Number(u?.role) || 0) >= 1;
+export async function dropStaffReps(data, internal = false) {
+  if (internal || !data.rep_ids?.length) return { data, dropped: [] };
+  const users = await all('users'), U = new Map(users.map(u => [u.id, u]));
+  const dropped = data.rep_ids.filter(id => isStaffUser(U.get(id)));
+  return { data: { ...data, rep_ids: data.rep_ids.filter(id => !dropped.includes(id)) }, dropped: dropped.map(id => U.get(id)?.rp_name || U.get(id)?.global_name || U.get(id)?.username || `#${id}`) };
+}
+
 // Représentants ajoutés par leur identifiant Discord, même avant leur première connexion : un compte d'attente est créé,
 // et la connexion Discord le reprend tel quel (même identifiant), entreprise comprise.
 export async function resolveNewReps(b) {

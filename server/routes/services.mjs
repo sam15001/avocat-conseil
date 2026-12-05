@@ -2,7 +2,8 @@
 import { route } from '../router.mjs';
 import { json, readJson, str, int, fail } from '../http.mjs';
 import { all, get, insert, update, remove } from '../store.mjs';
-import { DOMAIN_BY_SLUG, OTHER_SERVICE, PRICE_UNITS } from '../../shared/domains.mjs';
+import { DOMAIN_BY_SLUG, OTHER_SERVICE, PRICE_UNITS, displayService } from '../../shared/domains.mjs';
+import { getSettings } from '../config.mjs';
 
 const pick = s => ({ id: s.id, domain: s.domain, group_name: s.group_name, name: s.name, description: s.description, price: s.price ?? null, price_unit: s.price_unit, sort_order: s.sort_order, active: s.active });
 const ordered = list => list.sort((a, b) => a.sort_order - b.sort_order || a.id - b.id);
@@ -16,8 +17,10 @@ export async function validateService(domain, service) {
 route('GET', '/api/public/services', async ({ query }) => {
   const domain = query.get('domain');
   if (domain && !DOMAIN_BY_SLUG[domain]) fail(404, 'Domaine inconnu.');
-  const services = ordered((await all('services')).filter(s => s.active && (!domain || s.domain === domain))).map(pick);
-  return json({ services });
+  // Tarifs documentaires affichés à la semaine ou à l'acte (sauf si la direction a choisi « par mois »)
+  const mode = (await getSettings()).doc_price_display;
+  const services = ordered((await all('services')).filter(s => s.active && (!domain || s.domain === domain))).map(pick).map(s => displayService(s, mode)).filter(Boolean);
+  return json({ services, price_display: mode });
 });
 
 function cleanService(b) {
@@ -43,9 +46,10 @@ function cleanService(b) {
 }
 
 route('GET', '/api/admin/services', async () => {
+  const price_display = (await getSettings()).doc_price_display;
   const [services, appts, cases] = await Promise.all([all('services'), all('appointments'), all('cases')]);
   const n = (arr, s) => arr.filter(x => (x.services || []).some(y => y.domain === s.domain && y.name === s.name) || (x.domain === s.domain && x.service === s.name)).length;
-  return json({ services: ordered(services).sort((a, b) => a.domain.localeCompare(b.domain)).map(s => ({ ...pick(s), appointments: n(appts, s), cases: n(cases, s) })) });
+  return json({ services: ordered(services).sort((a, b) => a.domain.localeCompare(b.domain)).map(s => { const v = displayService(pick(s), price_display); return { ...pick(s), shown: v && v.price !== s.price ? { price: v.price, price_unit: v.price_unit } : v ? null : 'masque', appointments: n(appts, s), cases: n(cases, s) }; }), price_display });
 }, { auth: 2 });
 
 const duplicate = async (s, exceptId) => (await all('services')).some(x => x.domain === s.domain && x.name.toLowerCase() === s.name.toLowerCase() && x.id !== exceptId);

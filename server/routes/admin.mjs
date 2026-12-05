@@ -14,6 +14,8 @@ import site from '../../site.config.mjs';
 import { sectorLabel } from '../../shared/sectors.mjs';
 import { draftRights } from '../payments.mjs';
 import { syncMembers } from '../member-sync.mjs';
+import { listCompanies, isStaffUser } from '../companies.mjs';
+import { syncCompanyChannel } from '../company-channel.mjs';
 import { remindRenewals } from '../renewals.mjs';
 
 // ── Dossiers
@@ -154,7 +156,7 @@ route('PATCH', '/api/admin/lawyers/:id', async ({ req, params, user }) => {
 // ── Clients
 const clientRow = (u, L) => ({ id: u.id, discord_id: u.discord_id, username: u.username, global_name: u.global_name, rp_name: u.rp_name, phone: u.phone,
   disabled: !!u.disabled, created_at: u.created_at, last_login: u.last_login ?? null, site_role: u.site_role || 0, discord_role: u.discord_role || 0,
-  role: Math.max(u.discord_role || 0, u.site_role || 0), documents_access: !!u.documents_access, referent_lawyer_id: u.referent_lawyer_id ?? null, referent_name: L.get(u.referent_lawyer_id)?.display_name ?? null });
+  role: Math.max(u.discord_role || 0, u.site_role || 0), badges: { client: !!u.badges?.client, entreprise: !!u.badges?.entreprise }, documents_access: !!u.documents_access, referent_lawyer_id: u.referent_lawyer_id ?? null, referent_name: L.get(u.referent_lawyer_id)?.display_name ?? null });
 
 // Membres du serveur Discord → comptes du site (bouton, tâche quotidienne, et à l'ouverture de l'onglet Clients)
 route('POST', '/api/admin/members/sync', async () => {
@@ -176,12 +178,13 @@ route('POST', '/api/admin/renewals/remind', async () => json(await remindRenewal
 route('GET', '/api/admin/clients', async ({ query }) => {
   await syncMembers().catch(() => null);
   const s = (query.get('q') || '').trim().toLowerCase();
-  const [users, lawyers, cases] = await Promise.all([all('users'), all('lawyers'), all('cases')]);
+  const [users, lawyers, cases, cos] = await Promise.all([all('users'), all('lawyers'), all('cases'), listCompanies()]);
   const L = new Map(lawyers.map(l => [l.user_id, l]));
+  const repOf = id => cos.filter(c => !c.internal && c.rep_ids.includes(id)).map(c => ({ id: c.id, name: c.name }));
   const clients = users.filter(u => !String(u.discord_id).startsWith(SYNTHETIC) && !(u.no_badge && !u.last_login))
     .filter(u => !s || [u.username, u.global_name, u.rp_name].some(v => String(v || '').toLowerCase().includes(s)) || u.discord_id === s)
     .sort((a, b) => String(b.last_login || '').localeCompare(String(a.last_login || ''))).slice(0, 300)
-    .map(u => ({ ...clientRow(u, L), in_guild: u.in_guild !== false, source: u.source || null, cases_count: cases.filter(c => c.client_id === u.id).length, open_cases: cases.filter(c => c.client_id === u.id && !isClosed(c.status)).length }));
+    .map(u => ({ ...clientRow(u, L), companies: repOf(u.id), in_guild: u.in_guild !== false, source: u.source || null, cases_count: cases.filter(c => c.client_id === u.id).length, open_cases: cases.filter(c => c.client_id === u.id && !isClosed(c.status)).length }));
   return json({ clients });
 }, { auth: 2 });
 
@@ -191,8 +194,10 @@ route('GET', '/api/admin/clients/:id', async ({ params }) => {
   const L = new Map(lawyers.map(l => [l.user_id, l]));
   const u = users.find(x => x.id === id);
   if (!u) fail(404, 'Compte introuvable.');
+  const cos = await listCompanies();
   return json({
-    client: clientRow(u, L),
+    client: { ...clientRow(u, L), companies: cos.filter(c => !c.internal && c.rep_ids.includes(id)).map(c => ({ id: c.id, name: c.name })) },
+    all_companies: cos.filter(c => !c.internal).map(c => ({ id: c.id, name: c.name })),
     cases: cases.filter(c => c.client_id === id).sort((a, b) => String(b.created_at).localeCompare(String(a.created_at)))
       .map(c => ({ number: c.number, domain: c.domain, title: c.title, status: c.status, created_at: c.created_at, lawyer_name: L.get(c.lawyer_id)?.display_name ?? null })),
     appointments: appts.filter(a => a.client_id === id).sort((a, b) => (b.date + b.time).localeCompare(a.date + a.time))
@@ -201,6 +206,21 @@ route('GET', '/api/admin/clients/:id', async ({ params }) => {
       modules: Object.entries(R.subs).filter(([k, s]) => k !== 'acces' && s.active).map(([k, s]) => ({ key: k, premium: s.premium, until: s.until })) }; })(),
     contracts: (await listContracts()).filter(c => c.client_ids.includes(id) || c.employer_user_id === id || c.employee_user_id === id).slice(0, 30).map(contractSummary)
   });
+}, { auth: 2 });
+
+// Personne physique et personne morale : un même client est particulier (pénal, civil…) ET peut représenter une ou plusieurs entreprises.
+// Rattacher / détacher depuis sa fiche client (un membre du cabinet n'est jamais représentant d'une entreprise cliente).
+route('POST', '/api/admin/clients/:id/companies', async ({ req, params }) => {
+  const id = int(params.id, 'id'), b = await readJson(req, 1000);
+  const u = await get('users', id);
+  if (!u) fail(404, 'Compte introuvable.');
+  const co = (await listCompanies()).find(c => c.id === Number(b.company_id) && !c.internal) || fail(404, 'Entreprise introuvable.');
+  const add = b.action !== 'remove';
+  if (add && isStaffUser(u)) fail(400, 'Un membre du cabinet ne peut pas représenter une entreprise cliente : il rédige pour elle, ses représentants signent.');
+  const rep_ids = add ? [...new Set([...co.rep_ids, id])] : co.rep_ids.filter(x => x !== id);
+  await update('companies', co.id, { rep_ids, updated_at: now() });
+  await syncCompanyChannel({ ...co, rep_ids }, co).catch(() => null);
+  return json({ ok: true, company: { id: co.id, name: co.name }, rep_ids });
 }, { auth: 2 });
 
 // Avocat référent d'un client (portefeuille). transfer = confier aussi ses dossiers en cours au nouvel avocat.
@@ -381,8 +401,18 @@ route('GET', '/api/admin/settings', async () => {
       interactions: !!process.env.DISCORD_PUBLIC_KEY,
       guild: !!process.env.DISCORD_GUILD_ID
     },
-    statuses: Object.values(STATUS_BY_KEY)
+    statuses: Object.values(STATUS_BY_KEY),
+    price_display: values.doc_price_display
   });
+}, { auth: 3 });
+
+// Affichage des tarifs documentaires : par semaine et à l'acte (défaut) ou par mois
+route('PUT', '/api/admin/settings/price-display', async ({ req }) => {
+  const b = await readJson(req, 1000);
+  if (!['semaine', 'mois'].includes(b.mode)) fail(400, 'Affichage inconnu.');
+  await rtdb.put('tables/settings/doc_price_display', b.mode === 'mois' ? 'mois' : null);
+  invalidateSettings();
+  return json({ ok: true, mode: b.mode });
 }, { auth: 3 });
 
 route('PUT', '/api/admin/settings', async ({ req }) => {
