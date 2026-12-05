@@ -889,8 +889,8 @@ with sync_playwright() as p:
     jid = api(j3, '/me')[1]['user']['id']
     api(r, f'/admin/companies/{bar_id}', 'PUT', {'name': 'Bahama Mamas', 'sector': 'restauration', 'activity': 'Bar et boîte de nuit', 'address': 'Del Perro', 'rep_ids': [cid, jid]})
     st, pay = api(j3, '/payments')
-    check('Sans paiement : rédaction fermée, prix à la semaine déduits du catalogue (mensuel ÷ 4)', st == 200 and pay['rights']['access'] is False and pay['prices']['acces']['semaine'] == 199700
-          and pay['prices']['acces']['3semaines'] == 599100 and pay['prices']['CDI']['semaine'] == 15000 and pay['prices']['CDI']['3semaines'] == 45000, pay.get('prices'))
+    check('Sans paiement : rédaction fermée, prix à la semaine déduits du catalogue (mensuel ÷ 4)', st == 200 and pay['rights']['access'] is False and pay['prices']['acces']['semaine'] == 100000
+          and pay['prices']['acces']['3semaines'] == 300000 and pay['prices']['CDI']['semaine'] == 15000 and pay['prices']['CDI']['3semaines'] == 45000, pay.get('prices'))
     check('86 modules proposés au paiement (contrats de travail, RH, rupture, commercial, sociétés, immobilier)', len([o for o in pay['offers'] if not o['required']]) == 86 and set(pay['families']) >= {'rh', 'rupture', 'commercial', 'societe', 'immobilier'}, len(pay['offers']))
     check('Ancienne formule « 1 mois » refusée', api(j3, '/payments', 'POST', {'period': 'mois', 'items': ['acces'], 'method': 'virement', 'proof': {'mime': 'image/png', 'data': PNG}})[0] == 400)
     check('Sans paiement : création de contrat refusée', api(j3, '/contracts', 'POST', {**base, 'company_id': bar_id})[0] == 403)
@@ -899,7 +899,7 @@ with sync_playwright() as p:
     check('Sans preuve : refusé', api(j3, '/payments', 'POST', {**P, 'proof': None})[0] == 400)
     mock('/mock/messages', 'DELETE')
     st, p1 = api(j3, '/payments', 'POST', {**P, 'amount': 1})
-    check('Paiement déclaré : en attente, montant calculé par le site (199 700 + 15 000 $)', st == 201 and p1['payment']['status'] == 'attente' and p1['payment']['amount'] == 214700, (st, p1))
+    check('Paiement déclaré : en attente, montant calculé par le site (100 000 + 15 000 $)', st == 201 and p1['payment']['status'] == 'attente' and p1['payment']['amount'] == 115000, (st, p1))
     pmsg = [x for x in messages(CH['requests']) if 'Paiement à valider' in json.dumps(x, ensure_ascii=False)]
     check('Salon du cabinet : preuve jointe et boutons Valider / Refuser', len(pmsg) == 1 and pmsg[0]['file']['filename'].startswith('preuve-') and 'payok:' in json.dumps(pmsg[0]) and 'payno:' in json.dumps(pmsg[0]), pmsg)
     check('Paiement en attente : toujours pas d’accès', api(j3, '/contracts/context')[1]['access'] is False)
@@ -943,7 +943,7 @@ with sync_playwright() as p:
     check('Standard : la clause garde le texte du cabinet, pas d’annexe ni de mention Premium', 'pendant 30 jours après sa fin' in tstd and 'réécrit' not in tstd and 'PREMIUM' not in tstd and 'FICHE DE POSTE' not in tstd, tstd[-900:])
     check('Module Premium seul refusé si l’accès expire avant la fin des 3 semaines', api(j3, '/payments', 'POST', {**P, 'period': '3semaines', 'items': ['CDI']})[0] == 400)
     st, p3 = api(j3, '/payments', 'POST', {**P, 'period': '3semaines', 'items': ['acces', 'CDI']})
-    check('Premium = 3 × la semaine (accès 599 100 + CDI 45 000 $)', st == 201 and p3['payment']['amount'] == 599100 + 15000 * 3 and 'Premium' in p3['payment']['period_label'], p3)
+    check('Premium = 3 × la semaine (accès 300 000 + CDI 45 000 $)', st == 201 and p3['payment']['amount'] == 300000 + 15000 * 3 and 'Premium' in p3['payment']['period_label'], p3)
     api(a1, f"/lawyer/payments/{p3['payment']['id']}/decide", 'POST', {'decision': 'valide'})
     R3 = api(j3, '/contracts/context')[1]['rights']
     check('CDI passé en Premium, prolongé de 21 jours', R3['modules']['CDI']['premium'] and 26 <= R3['subs']['CDI']['days_left'] <= 28, R3['subs']['CDI'])
@@ -1028,6 +1028,9 @@ with sync_playwright() as p:
     PS = {'doc': 'prestation_services', 'company_id': bar_id, 'employer_name': barc['reps'][0], 'employer_title': 'Gérant', 'party': {'name': 'Mia Lopez'}, 'clauses': [], 'extra_clauses': '',
           'fields': {'prestations': 'Animation du vendredi soir', 'prix': '12.000', 'paiement': 'Chaque semaine', 'debut': '2026-12-11'}}
     st, kob = api(a1, '/documents', 'POST', PS)
+    check('Entreprise dont le représentant a déjà le modèle : rien à facturer en plus', kob.get('fee_due') == 0, kob.get('fee_due'))
+    st, kyj = api(a1, '/documents', 'POST', {**PS, 'company_id': yj[1]['company']['id'], 'employer_name': 'Nina Vance'})
+    check('Entreprise non abonnée : honoraires à facturer = 3 semaines du modèle (60.000 $), notés au dossier', st == 201 and kyj.get('fee_due') == 60000 and kyj.get('case_number'), (st, kyj.get('fee_due')))
     check('Acte préparé par l’avocat : pas signé par lui, en attente de l’entreprise, aucun lien pour l’autre partie', st == 201 and kob.get('awaiting_company') and kob['contract']['status'] == 'entreprise' and kob.get('sign_link') is None and not kob['contract']['signatures'].get('employer'), (st, kob))
     mine_c = {x['id']: x for x in api(c, '/contracts/mine')[1]['contracts']}
     row = mine_c.get(kob['contract']['id'], {})
@@ -1175,13 +1178,13 @@ with sync_playwright() as p:
     check('Abonnement sans représentant : refusé avec explication', api(r, f"/admin/companies/{noRep['company']['id']}/subscription", 'POST', {'period': 'semaine', 'items': ['CDI']})[0] == 400)
     st, sub = api(r, f'/admin/companies/{pdm_id}/subscription', 'POST', {'period': '3semaines', 'items': ['CDI', 'CDD'], 'method': 'especes'})
     S_ = api(c, '/payments')[1]
-    check('Abonnement PDM activé par l’administration : accès + CDI + CDD en Premium 3 semaines, montant calculé', st == 200 and sub['amount'] == 599100 + 45000 + 39000 and S_['rights']['subs']['CDI']['premium'] and S_['rights']['subs']['acces']['days_left'] >= 20, (st, sub, S_['rights']['subs']['CDI']))
+    check('Abonnement PDM activé par l’administration : accès + CDI + CDD en Premium 3 semaines, montant calculé', st == 200 and sub['amount'] == 300000 + 45000 + 39000 and S_['rights']['subs']['CDI']['premium'] and S_['rights']['subs']['acces']['days_left'] >= 20, (st, sub, S_['rights']['subs']['CDI']))
     check('… trace « Enregistré par le cabinet » dans les paiements du représentant', any(x['manual'] and x['status'] == 'valide' for x in S_['payments']))
     r.goto(BASE + '/administration.html#entreprises'); r.reload(); r.wait_for_selector(f'[data-co-sub="{pdm_id}"]')
     check('Administration › Entreprises : état de l’abonnement du représentant affiché', 'Abonné jusqu’au' in r.inner_text('#ct-body, [data-panel=entreprises]') or 'Accès offert' in r.inner_text('[data-panel=entreprises]'))
     r.click(f'[data-co-sub="{pdm_id}"]'); r.wait_for_selector('#sub-total')
     r.click('.modal .chip:nth-child(2)'); r.wait_for_timeout(100)
-    check('Fenêtre abonnement : total Premium recalculé (accès + CDI + CDD + CTT)', r.inner_text('#sub-total').replace(' ', ' ').replace('\xa0', ' ') == '722 100 $', r.inner_text('#sub-total'))
+    check('Fenêtre abonnement : total Premium recalculé (accès + CDI + CDD + CTT)', r.inner_text('#sub-total').replace(' ', ' ').replace('\xa0', ' ') == '423 000 $', r.inner_text('#sub-total'))
     r.screenshot(path=f'{SHOTS}/36-abonnement-entreprise.png')
     r.keyboard.press('Escape')
     jid_ = api(j3, '/me')[1]['user']['id']
@@ -1513,14 +1516,14 @@ with sync_playwright() as p:
     st, rr = api(r, '/admin/renewals/remind', 'POST')
     dmt = json.dumps(messages('dm-600000000000000001'), ensure_ascii=False)
     chm = [x for x in messages(PCH) if 'Échéance' in json.dumps(x, ensure_ascii=False)]
-    check('Veille de l’échéance (Premium) : message privé avec le montant (accès + CDI sur 3 semaines)', st == 200 and rr['sent'] >= 1 and 'Échéance' in dmt and '644 100 $' in dmt and 'Premium' in dmt and 'CDD' not in dmt.split('Comprend')[1][:40], dmt[:700])
+    check('Veille de l’échéance (Premium) : message privé avec le montant (accès + CDI sur 3 semaines)', st == 200 and rr['sent'] >= 1 and 'Échéance' in dmt and '345 000 $' in dmt and 'Premium' in dmt and 'CDD' not in dmt.split('Comprend')[1][:40], dmt[:700])
     check('… et mention du représentant dans le salon de l’entreprise, avec le bouton « Payer mon échéance »', chm and '<@600000000000000001>' in (chm[0].get('content') or '') and 'payer=1' in json.dumps(chm[0]), chm[:1])
     check('… jamais deux fois le même rappel', api(r, '/admin/renewals/remind', 'POST')[1]['sent'] == 0)
     past = (datetime.now(timezone.utc) - timedelta(hours=10)).isoformat().replace('+00:00', 'Z')
     fbput(f'tables/users/{tom_id}/subs', {'acces': {'until': past}, 'CTT': {'until': past}})
     mock('/mock/messages', 'DELETE'); api(r, '/admin/renewals/remind', 'POST')
     dmt2 = json.dumps(messages('dm-600000000000000001'), ensure_ascii=False)
-    check('Formule Standard expirée : rappel « expiré » avec le prix d’une semaine (accès + CTT)', 'expiré' in dmt2 and '212 700 $' in dmt2, dmt2[:600])
+    check('Formule Standard expirée : rappel « expiré » avec le prix d’une semaine (accès + CTT)', 'expiré' in dmt2 and '113 000 $' in dmt2, dmt2[:600])
     st, cr = api(r, '/cron/members')
     check('Tâche quotidienne : synchronisation des membres + rappels d’échéance', st == 200 and 'renewals' in cr, cr)
     api(r, f'/admin/companies/{pdm_id}', 'PUT', {'name': co_['name'], 'sector': co_['sector'], 'activity': co_['activity'], 'address': co_['address'], 'rep_ids': co_['rep_ids']})

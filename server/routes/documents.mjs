@@ -3,7 +3,7 @@
 import crypto from 'node:crypto';
 import { route } from '../router.mjs';
 import { json, readJson, str, fail } from '../http.mjs';
-import { get, now } from '../store.mjs';
+import { get, update, now } from '../store.mjs';
 import { contractPdf, createContract, signContract, parseBirth, findCaseForContract, attachToCase, autoFile, caseNote, contractSummary, titleOf, needsCounter } from '../contracts.mjs';
 import { companiesOf, canDraftOnSite } from '../companies.mjs';
 import { requiredClauses, sectorLabel } from '../../shared/sectors.mjs';
@@ -12,7 +12,7 @@ import { askCabinet, signButtons, filename } from '../contract-bot.mjs';
 import { dmFile, channelFile } from '../discord.mjs';
 import { displayName } from '../services.mjs';
 import { draftRights } from '../payments.mjs';
-import { onBehalf, holdForCompany } from '../on-behalf.mjs';
+import { onBehalf, holdForCompany, feeDue } from '../on-behalf.mjs';
 
 const GOLD = 0xB08D57;
 const SITE_URL = () => (process.env.SITE_URL || '').replace(/\/$/, '');
@@ -92,8 +92,10 @@ route('POST', '/api/documents', async ({ req, user }) => {
     let h = await createContract(data);
     h = found.kase ? await attachToCase(h, found.kase, user.id) : await autoFile(h, user.id);
     h = await holdForCompany(h, co, user);
-    await caseNote(h, `préparé par ${data.drafted_by} pour l’entreprise, en attente de la signature de son représentant`);
-    return json({ contract: contractSummary(h), sign_link: null, awaiting_company: true, case_number: h.case_id ? (await get('cases', h.case_id))?.number || null : null }, 201);
+    const due = await feeDue(co, data.doc);
+    await caseNote(h, `préparé par ${data.drafted_by} pour l’entreprise, en attente de la signature de son représentant${due.subscribed ? ' (compris dans son abonnement)' : due.amount ? ` — honoraires à facturer : ${String(due.amount).replace(/\B(?=(\d{3})+(?!\d))/g, '.')} $ (sans abonnement)` : ''}`);
+    await update('contracts', h.id, { fee_due: due.subscribed ? 0 : due.amount });
+    return json({ contract: contractSummary(h), sign_link: null, awaiting_company: true, fee_due: due.subscribed ? 0 : due.amount, case_number: h.case_id ? (await get('cases', h.case_id))?.number || null : null }, 201);
   }
   const counter = needsCounter(data);
   let c = await createContract({ ...data, ...(counter ? { sign_token: crypto.randomBytes(18).toString('base64url') } : {}) });

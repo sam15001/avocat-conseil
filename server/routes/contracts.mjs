@@ -14,7 +14,7 @@ import { askCabinet, sendFinal, signButtons, filename } from '../contract-bot.mj
 import { dm, dmFile, channelFile } from '../discord.mjs';
 import { displayName } from '../services.mjs';
 import { draftRights } from '../payments.mjs';
-import { onBehalf, holdForCompany, newToken } from '../on-behalf.mjs';
+import { onBehalf, holdForCompany, feeDue, newToken } from '../on-behalf.mjs';
 
 const GOLD = 0xB08D57;
 const SITE_URL = () => (process.env.SITE_URL || '').replace(/\/$/, '');
@@ -125,7 +125,9 @@ route('GET', '/api/contracts/context', async ({ user }) => {
     .map(k => ({ number: k.number, company: k.client_kind === 'entreprise' ? k.company : null, title: k.title }));
   return json({ access: canDraftOnSite(user), represents: mine.length, rights: draftRights(user), me_name: user.rp_name || displayName(user), companies: await Promise.all(companies.map(async c => ({ id: c.id, name: c.name, sector: c.sector, activity: c.activity, address: c.address,
     // Membre du cabinet qui rédige pour une entreprise cliente : l'acte part à la signature de ses représentants
-    ...(user.role >= 1 && !c.internal && !c.rep_ids.includes(user.id) ? { on_behalf: true, reps: (await Promise.all(c.rep_ids.map(id => get('users', id)))).filter(Boolean).map(u => u.rp_name || displayName(u)) } : {}) }))), cases });
+    ...(user.role >= 1 && !c.internal && !c.rep_ids.includes(user.id) ? await (async () => { const us = (await Promise.all(c.rep_ids.map(id => get('users', id)))).filter(Boolean);
+      // Modèles souscrits par l'entreprise : compris ; les autres sont facturés à l'acte
+      return { on_behalf: true, reps: us.map(u => u.rp_name || displayName(u)), subscribed: [...new Set(us.flatMap(u => Object.entries(draftRights(u).modules).filter(([, m]) => m.active).map(([k]) => k)))] }; })() : {}) }))), cases });
 }, { auth: 'user' });
 
 // Lit et contrôle le formulaire → données du contrat (le secteur vient du registre, jamais du formulaire)
@@ -209,8 +211,10 @@ route('POST', '/api/contracts', async ({ req, user }) => {
     let h = await createContract(data);
     h = found.kase ? await attachToCase(h, found.kase, user.id) : await autoFile(h, user.id);
     h = await holdForCompany(h, co, user);
-    await caseNote(h, `préparé par ${data.drafted_by} pour l’entreprise, en attente de la signature de son représentant`);
-    return json({ contract: contractSummary(h), sign_link: null, awaiting_company: true, case_number: h.case_id ? (await get('cases', h.case_id))?.number || null : null }, 201);
+    const due = await feeDue(co, data.type);
+    await caseNote(h, `préparé par ${data.drafted_by} pour l’entreprise, en attente de la signature de son représentant${due.subscribed ? ' (compris dans son abonnement)' : due.amount ? ` — honoraires à facturer : ${String(due.amount).replace(/\B(?=(\d{3})+(?!\d))/g, '.')} $ (sans abonnement)` : ''}`);
+    await update('contracts', h.id, { fee_due: due.subscribed ? 0 : due.amount });
+    return json({ contract: contractSummary(h), sign_link: null, awaiting_company: true, fee_due: due.subscribed ? 0 : due.amount, case_number: h.case_id ? (await get('cases', h.case_id))?.number || null : null }, 201);
   }
   let c = await createContract({ ...data, sign_token: crypto.randomBytes(18).toString('base64url') });
   c = found.kase ? await attachToCase(c, found.kase, user.id) : await autoFile(c, user.id);

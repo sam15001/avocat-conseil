@@ -190,14 +190,15 @@ export const DOC_MODULES = [
     ['Audience pénale', 69900, '/ audience', 'Représentation à une audience pénale.'], ['Audience civile', 49900, '/ audience', 'Représentation à une audience civile.'],
     ['Procédure complète', 99900, '', 'Suivi intégral d’une procédure, de l’instruction au jugement.']] },
   { domain: 'conseil', group: 'Suivi sur dossier', items: [
-    ['Heure d’avocat junior', 9900, '/ heure', 'Travail d’un avocat junior, taux horaire.'], ['Heure d’avocat senior', 14900, '/ heure', 'Travail d’un avocat senior, taux horaire.'],
-    ['Heure d’avocat associé', 19900, '/ heure', 'Travail d’un avocat associé, taux horaire.']] }
+    ['Heure d’avocat', 9900, '/ heure', 'Travail d’un avocat du cabinet, taux horaire.'],
+    ['Heure d’avocat associé', 19900, '/ heure', 'Travail d’un associé fondateur, taux horaire.']] }
 ];
 // Conditions du service documentaire (affichées sur la page Droit des affaires et dans les honoraires)
 export const DOC_TERMS = [
   ['Deux formules', 'Standard, 1 semaine : le document complet, les clauses imposées par la loi et 3 clauses proposées. Premium, 3 semaines : toutes les clauses modifiables, clause libre, clauses avancées, fiche de poste en annexe et mention « Édition Premium ».'],
   ['Tarification des modules', 'Prix d’une semaine = tarif mensuel affiché ÷ 4 (arrondi à 100 $). La formule Premium coûte 3 semaines.'],
   ['Accès obligatoire', 'L’accès au service de rédaction est obligatoire pour les entreprises et ne donne pas accès aux documents : chaque type de document est souscrit séparément.'],
+  ['Sans abonnement', 'Le cabinet rédige l’acte pour vous et vous le signez dans votre espace client : il est facturé à l’acte, au prix de 3 semaines du modèle (exemple : un CDI, 45.000 $).'],
   ['Particuliers', 'Les actes immobiliers (bail, état des lieux, quittance, congé, vente, mandat) et les actes entre particuliers se souscrivent seuls, en votre nom propre, sans l’accès au service.'],
   ['Rédaction illimitée', 'Sur la durée de l’abonnement actif.'],
   ['Corrections', 'Possibles dans les 15 minutes suivant la livraison de chaque document.'],
@@ -235,6 +236,11 @@ export function priceFactor(domain, group) {
   if (domain === 'penal' || /^(Contrats de représentation continue|Conseil juridique|Représentation au tribunal|Suivi sur dossier|Honoraires)/.test(group)) return 5;
   return 1;
 }
+// Prix d'entrée et accès B2B ajustés à la main (grille 2026-12, révision 2) : prix final, après coefficient
+export const PRICE_OVERRIDE = {
+  'Consultation juridique pénale': 14900, 'Assistance lors d\'une interpellation': 24900, 'Consultation en droit immobilier': 14900,
+  'Accès au service de rédaction — formule mensuelle': 399900, 'Accès au service de rédaction — formule trimestrielle': 1099900
+};
 export const scalePrice = (price, k) => price === null || price === undefined || k === 1 ? price : Math.max(0, Math.round(price * k / 1000) * 1000 - 100);
 
 // Lignes initiales de la table « services » (générées dans db/schema.sql par scripts/seed-services.mjs)
@@ -242,12 +248,12 @@ export const scalePrice = (price, k) => price === null || price === undefined ||
 export function seedServiceRows() {
   const rows = [];
   let order = 0;
-  for (const g of PENAL_MODULE) for (const [name, price] of g.items) rows.push({ domain: 'penal', group: g.group, name, description: '', base: price, price: scalePrice(price, priceFactor('penal', g.group)), unit: '/ acte', sort: order++ });
+  for (const g of PENAL_MODULE) for (const [name, price] of g.items) rows.push({ domain: 'penal', group: g.group, name, description: '', base: price, scaled: scalePrice(price, priceFactor('penal', g.group)), price: PRICE_OVERRIDE[name] ?? scalePrice(price, priceFactor('penal', g.group)), unit: '/ acte', sort: order++ });
   for (const d of DOMAINS) {
     if (d.slug === 'penal') continue;
     for (const [name, description] of d.services) rows.push({ domain: d.slug, group: 'Accompagnement', name, description, price: null, unit: '', sort: order++ });
   }
-  for (const g of DOC_MODULES) for (const [name, price, unit = M, description = ''] of g.items) rows.push({ domain: g.domain, group: g.group, name, description, base: price, price: scalePrice(price, priceFactor(g.domain, g.group)), unit, sort: order++ });
+  for (const g of DOC_MODULES) for (const [name, price, unit = M, description = ''] of g.items) rows.push({ domain: g.domain, group: g.group, name, description, base: price, scaled: scalePrice(price, priceFactor(g.domain, g.group)), price: PRICE_OVERRIDE[name] ?? scalePrice(price, priceFactor(g.domain, g.group)), unit, sort: order++ });
   return rows;
 }
 

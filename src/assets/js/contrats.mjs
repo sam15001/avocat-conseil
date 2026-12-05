@@ -12,13 +12,14 @@ const STATUS = { entreprise: ['À signer par l’entreprise', 's-attente_docs'],
 const pill = c => { const [l, k] = STATUS[c.status] || [c.status_label, 's-recue']; return `<span class="pill ${k}">${esc(l)}</span>`; };
 const today = () => new Date().toISOString().slice(0, 10);
 // Membre du cabinet qui prépare l'acte d'une entreprise cliente : son représentant le signe ensuite depuis son espace client
-function behalf(f, co, ids) {
+function behalf(f, co, ids, key, prices = {}) {
   const on = !!co?.on_behalf, en = $(ids.en, f), lab = en && f.querySelector(`label[for="${en.id}"]`), note = $(ids.note, f);
   if (lab) lab.textContent = on ? 'Représentant qui signera pour l’entreprise' : 'Signataire pour l’entreprise';
   if (en && on && (!en.dataset.touched)) en.value = co.reps?.[0] || '';
   if (en) en.oninput = () => { en.dataset.touched = '1'; };
   if (note) { note.hidden = !on; note.innerHTML = on ? (co.reps?.length ? `Vous préparez cet acte pour <b>${esc(co.name)}</b>. Il part d’abord à son représentant (${co.reps.map(esc).join(', ')}), qui le relit et le signe dans son espace client ; l’autre partie reçoit ensuite son lien de signature.`
-    : `<b>${esc(co.name)}</b> n’a aucun représentant enregistré : ajoutez-en un dans Administration › Entreprises, sinon personne ne pourra signer l’acte pour elle.`) : ''; }
+    : `<b>${esc(co.name)}</b> n’a aucun représentant enregistré : ajoutez-en un dans Administration › Entreprises, sinon personne ne pourra signer l’acte pour elle.`)
+    + (key ? (co.subscribed?.includes(key) ? '<br><b>Compris dans l’abonnement de l’entreprise.</b>' : prices[key]?.['3semaines'] ? `<br><b>À facturer : ${fmtDots(prices[key]['3semaines'])} $</b> (entreprise non abonnée à ce modèle).` : '') : '') : ''; }
   const ok = $(ids.ok, f)?.closest('label');
   if (ok) ok.lastChild.textContent = on ? ' J’ai relu l’acte : je l’envoie à l’entreprise pour signature.' : ok.dataset.text || ok.lastChild.textContent;
   return on;
@@ -35,6 +36,7 @@ const SHOWN = 6;
 export async function contractsPanel(p) {
   p.innerHTML = '<span class="loader">Chargement</span>';
   const [ctx, { contracts }, pay] = await Promise.all([api('/contracts/context'), api('/contracts/mine'), api('/payments')]);
+  ctx.prices = pay.prices || {};
   const canNew = !!(ctx.access && ctx.companies.length);
   const M = ctx.rights.modules || {}, SOLO = ctx.rights.solo || {};
   // Chaque modèle : peut-on le rédiger maintenant, et à quel titre (entreprise ou en son nom propre)
@@ -289,7 +291,7 @@ function openForm(box, ctx, done, edit = null) {
   };
   const renderCompany = () => {
     const okl = $('#cf-ok', f).closest('label'); okl.dataset.text ||= okl.lastChild.textContent;
-    if (!edit) $('#cf-send', f).textContent = behalf(f, st.company, { en: '#cf-en', note: '#cf-behalf', ok: '#cf-ok' }) ? 'Envoyer à l’entreprise pour signature' : 'Signer et envoyer au salarié';
+    if (!edit) $('#cf-send', f).textContent = behalf(f, st.company, { en: '#cf-en', note: '#cf-behalf', ok: '#cf-ok' }, $('input[name=type]:checked', f)?.value, ctx.prices) ? 'Envoyer à l’entreprise pour signature' : 'Signer et envoyer au salarié';
     const s = sector();
     $('#cf-sector', f).innerHTML = st.company ? `<span class="pill">${esc(s?.label || 'Autre activité')}</span> <span class="muted">${esc(st.company.activity || s?.example || '')}</span>${s?.note ? `<p class="cf-note">${esc(s.note)}</p>` : ''}` : '';
     if (!$('#cf-wp', f).value || $('#cf-wp', f).dataset.auto) { $('#cf-wp', f).value = st.company?.address || ''; $('#cf-wp', f).dataset.auto = '1'; }
@@ -300,6 +302,8 @@ function openForm(box, ctx, done, edit = null) {
     $$('#cf-case option[data-company]', f).forEach(o => { o.hidden = st.company && o.dataset.company.toLowerCase() !== st.company.name.toLowerCase(); });
     pickPosition(); renderRequired();
   };
+  // Pour le compte d'une entreprise : le prix à facturer suit le type de contrat choisi
+  f.addEventListener('change', e => { if (e.target.name === 'type' && st.company?.on_behalf) renderCompany(); });
   $('#cf-co', f).onchange = e => { st.company = ctx.companies.find(c => c.id === +e.target.value) || null; renderCompany(); };
   $('#cf-addp', f).onclick = () => {
     const opts = sector()?.positions || [], used = new Set(st.posts.map(p => p.idx));
@@ -396,7 +400,8 @@ function openForm(box, ctx, done, edit = null) {
       const r = await api(edit ? `/contracts/${edit.id}` : '/contracts', { method: edit ? 'PUT' : 'POST', body: body() });
       if (r.awaiting_company) {
         box.innerHTML = `<div class="card cf-done"><h3 style="margin-top:0">Contrat ${esc(r.contract.ref)} envoyé à ${esc(r.contract.company)}</h3>
-          <p>Son représentant le reçoit dans son espace client (onglet Contrats) et par message privé Discord. Dès qu’il l’a signé, le salarié reçoit son lien, puis le contrat revient au cabinet pour validation.</p></div>`;
+          <p>Son représentant le reçoit dans son espace client (onglet Contrats) et par message privé Discord. Dès qu’il l’a signé, le salarié reçoit son lien, puis le contrat revient au cabinet pour validation.</p>
+          ${r.fee_due ? `<p><b>Honoraires à facturer : ${fmtDots(r.fee_due)} $</b> (sans abonnement). Noté dans le dossier ; enregistrez l’encaissement dans le dossier une fois payé.</p>` : ''}</div>`;
         toast('Envoyé à l’entreprise pour signature.'); const keep = box.innerHTML; await done(); const nb = document.getElementById('ct-form'); if (nb) nb.innerHTML = keep; return;
       }
       box.innerHTML = `<div class="card cf-done"><h3 style="margin-top:0">Contrat ${esc(r.contract.ref)} ${edit ? 'modifié et re-signé' : 'signé'} pour l’entreprise</h3>
@@ -595,7 +600,7 @@ function openDocForm(box, ctx, done, preselect = null, solo = false) {
       <div class="field${pr ? '' : ' off'}"><label for="df-x">Clause libre (facultatif)</label><textarea class="input" id="df-x" maxlength="1500" rows="3" ${pr ? 'placeholder="Une clause par ligne"' : 'disabled placeholder="Réservée à la formule Premium (3 semaines)"'}></textarea></div>`;
     $$('[data-dcl]', f).forEach(c => c.onchange = () => { $(`[data-dclt="${c.dataset.dcl}"]`, f).hidden = !c.checked; });
     const okl = $('#df-ok', f).closest('label'); okl.dataset.text ||= okl.lastChild.textContent;
-    const ob = behalf(f, co, { en: '#df-en', note: '#df-behalf', ok: '#df-ok' });
+    const ob = behalf(f, co, { en: '#df-en', note: '#df-behalf', ok: '#df-ok' }, d.key, ctx.prices);
     $('#df-send', f).textContent = ob ? 'Envoyer à l’entreprise pour signature' : pt?.countersign ? `Signer et envoyer ${pt.kind === 'salarie' ? 'au salarié' : 'à l’autre partie'}` : 'Signer et envoyer au cabinet';
     $('#df-after', f).textContent = ob ? 'L’entreprise relit et signe l’acte dans son espace client, puis l’autre partie signe en ligne, puis un avocat du cabinet le valide.' : pt?.countersign ? 'Après votre signature, l’autre partie signe en ligne, puis un avocat du cabinet valide le document.' : 'Après votre signature, un avocat du cabinet valide le document. Vous recevez ensuite la version définitive.';
   };
@@ -638,6 +643,7 @@ function openDocForm(box, ctx, done, preselect = null, solo = false) {
       const c = r.contract;
       box.innerHTML = r.awaiting_company ? `<div class="card cf-done"><h3 style="margin-top:0">${esc(c.type_label)} ${esc(c.ref)} envoyé à ${esc(c.company)}</h3>
         <p>Son représentant le reçoit dans son espace client (onglet Contrats) et par message privé Discord. Dès qu’il l’a signé, l’autre partie reçoit son lien, puis l’acte revient au cabinet pour validation.</p>
+        ${r.fee_due ? `<p><b>Honoraires à facturer : ${fmtDots(r.fee_due)} $</b> (sans abonnement). Noté dans le dossier ; enregistrez l’encaissement dans le dossier une fois payé.</p>` : ''}
         ${r.case_number ? `<p class="muted">Joint au dossier ${esc(r.case_number)}.</p>` : ''}</div>`
         : `<div class="card cf-done"><h3 style="margin-top:0">${esc(c.type_label)} ${esc(c.ref)} signé ${solo ? 'en votre nom' : 'pour l’entreprise'}</h3>
         ${r.sign_link ? `<p>Envoyez ce lien à <b>${esc(c.employee_name)}</b> : il ouvre le lien (sans compte ni Discord), relit le document et le signe en recopiant son nom.${r.dm ? ' Il l’a aussi reçu en message privé Discord.' : r.dm === false ? ' <span class="muted">(Message privé Discord impossible : envoyez-lui le lien.)</span>' : ''}</p>

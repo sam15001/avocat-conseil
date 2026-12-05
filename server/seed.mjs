@@ -74,10 +74,11 @@ async function seedCompanies() {
 //  v6 : catalogue élargi (prestataires, partenaires, particuliers, sur mesure) : toute ligne absente est ajoutée.
 //  v7 : ce qui se paie au rendez-vous (module pénal, consultations, conseil) est facturé « / acte » et non « / mois ».
 //  v8 : grille 2026-12 (prix × 3 à 8 selon la clientèle) : seuls les prix encore à leur valeur d'origine changent.
+//  v9 : prix d'entrée (consultations, interpellation) et accès B2B revus ; « Heure d'avocat » remplace junior et senior.
 // Ce que le cabinet a déjà modifié (prix, texte) n'est jamais écrasé.
 async function upgradeCatalog() {
   let from = 0;
-  const r = await rtdb.txn('meta/catalog_v', v => { from = Number(v) || 0; return from >= 8 ? undefined : 8; });
+  const r = await rtdb.txn('meta/catalog_v', v => { from = Number(v) || 0; return from >= 9 ? undefined : 9; });
   if (!r.committed) return;
   const services = await all('services');
   const key = (d, n) => `${d}|${String(n).toLowerCase()}`;
@@ -146,6 +147,22 @@ async function upgradeCatalog() {
       const cur = byKey.get(key(row.domain, row.name));
       if (cur && Number(cur.price) === Number(row.base) && !patch[`tables/services/${cur.id}`]) patch[`tables/services/${cur.id}/price`] = row.price;
     }
+  }
+  if (from < 9) {
+    // Prix ajustés : seulement s'ils sont encore à la valeur de la grille v8 (ou d'origine)
+    for (const row of seedServiceRows().filter(x => x.price !== x.scaled)) {
+      const cur = byKey.get(key(row.domain, row.name));
+      if (cur && [Number(row.scaled), Number(row.base)].includes(Number(cur.price))) patch[`tables/services/${cur.id}/price`] = row.price;
+    }
+    const jr = byKey.get(key('conseil', 'Heure d’avocat junior')), sr = byKey.get(key('conseil', 'Heure d’avocat senior'));
+    if (jr && !byKey.has(key('conseil', 'Heure d’avocat'))) {
+      patch[`tables/services/${jr.id}/name`] = 'Heure d’avocat';
+      patch[`tables/services/${jr.id}/description`] = 'Travail d’un avocat du cabinet, taux horaire.';
+      if ([9900, 49900].includes(Number(jr.price))) patch[`tables/services/${jr.id}/price`] = 49900;
+    }
+    if (sr && sr.active !== false) patch[`tables/services/${sr.id}/active`] = false;
+    const as = byKey.get(key('conseil', 'Heure d’avocat associé'));
+    if (as && as.description === 'Travail d’un avocat associé, taux horaire.') patch[`tables/services/${as.id}/description`] = 'Travail d’un associé fondateur, taux horaire.';
   }
   if (Object.keys(patch).length) await rtdb.patch('', patch);
 }
