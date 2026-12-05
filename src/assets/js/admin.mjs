@@ -234,7 +234,7 @@ const loaders = {
     p.innerHTML = `<div class="toolbar" style="justify-content:space-between"><p class="muted" style="margin:0;max-width:62ch">Le secteur d’activité fixe les postes et les clauses proposés dans les contrats, et ajoute d’office les clauses imposées par la loi (alcool, jeux, armes). Les représentants rédigent les contrats de l’entreprise depuis leur espace client.</p>
       <button class="btn" id="co-new">Ajouter une entreprise</button></div>
       ${companies.length ? `<div class="table-wrap"><table class="data stack"><thead><tr><th>Entreprise</th><th>Secteur d’activité</th><th>Représentants</th><th>Contrats</th><th></th></tr></thead><tbody>
-      ${companies.map(c => `<tr><td data-label="Entreprise"><b>${esc(c.name)}</b>${c.internal ? ' <span class="pill s-cloture">Le cabinet</span>' : ''}${c.address ? `<br><span class="muted" style="font-size:.82rem">${esc(c.address)}</span>` : ''}</td>
+      ${companies.map(c => `<tr><td data-label="Entreprise"><b>${esc(c.name)}</b>${c.internal ? ' <span class="pill s-cloture">Le cabinet · c’est nous</span>' : ''}${c.address ? `<br><span class="muted" style="font-size:.82rem">${esc(c.address)}</span>` : ''}</td>
         <td data-label="Secteur"><span class="pill">${esc(c.sector_label)}</span>${c.activity ? `<br><span class="muted" style="font-size:.82rem">${esc(c.activity)}</span>` : ''}</td>
         <td data-label="Représentants">${c.internal ? '<span class="muted">Direction et responsables (gratuit)</span>' : c.reps.length ? c.reps.map(r => `${esc(r.name)}${r.waiting ? ' <span class="muted" style="font-size:.78rem">(jamais connecté)</span>' : ''}<br><span class="muted" style="font-size:.78rem">${r.documents_access ? 'Accès offert (tout)' : r.access_until ? `Abonné jusqu’au ${fmtDate(r.access_until)} · ${r.modules.length <= 4 ? r.modules.map(m => `${esc(m.key)}${m.premium ? ' ★' : ''}`).join(', ') : `${r.modules.length} modules`}` : 'Aucun abonnement'}</span>`).join('<br>') : '<span class="muted">Aucun</span>'}</td>
         <td data-label="Contrats">${c.contracts}</td>
@@ -247,6 +247,7 @@ const loaders = {
         <div class="field"><label for="co-a">Activité précise</label><input class="input" id="co-a" name="activity" maxlength="140" value="${esc(c.activity || '')}" placeholder="${esc(SECTOR_BY_KEY[c.sector]?.example || 'Ex. : vente de véhicules')}"></div></div>
       <p class="hint" id="co-note" style="margin:-6px 0 0;font-size:.82rem;color:var(--muted)">${esc(SECTOR_BY_KEY[c.sector]?.note || '')}</p>
       <div class="field"><label for="co-ad">Adresse (facultatif)</label><input class="input" id="co-ad" name="address" maxlength="160" value="${esc(c.address || '')}" placeholder="Ex. : Eclipse Boulevard, angle Spanish Avenue"></div>
+      ${c.id && me.role >= 3 ? `<label class="check"><input type="checkbox" id="co-in" ${c.internal ? 'checked' : ''}> C’est notre cabinet (Dominion Law Firm)</label>` : ''}
       ${c.internal ? '' : `<div class="field"><label for="co-ch">Salon Discord de l’entreprise (facultatif)</label><input class="input" id="co-ch" name="channel_id" inputmode="numeric" maxlength="22" value="${esc(c.channel_id || '')}" placeholder="Identifiant d’un salon existant, ou laissez vide et utilisez « Créer le salon »">
         <p class="hint">Ses contrats, documents et abonnements y sont envoyés automatiquement.</p></div>`}
       <div class="field"><label for="co-rq">Représentants autorisés à rédiger les contrats</label>
@@ -276,7 +277,7 @@ const loaders = {
             $$('[data-addrep]', d).forEach(b => b.onclick = () => { reps.push(+b.dataset.addrep); e.target.value = ''; $('#co-hits', d).innerHTML = ''; drawReps(); });
           };
         },
-        onSubmit: data => api(c.id ? `/admin/companies/${c.id}` : '/admin/companies', { method: c.id ? 'PUT' : 'POST', body: { name: data.name, sector: data.sector, activity: data.activity, address: data.address, rep_ids: reps, rep_new: fresh, ...(c.internal ? {} : { channel_id: data.channel_id || '' }) } }) });
+        onSubmit: data => api(c.id ? `/admin/companies/${c.id}` : '/admin/companies', { method: c.id ? 'PUT' : 'POST', body: { name: data.name, sector: data.sector, activity: data.activity, address: data.address, rep_ids: reps, rep_new: fresh, ...(document.getElementById('co-in') ? { internal: document.getElementById('co-in').checked } : {}), ...(c.internal ? {} : { channel_id: data.channel_id || '' }) } }) });
       if (r) { toast(c.id ? 'Entreprise mise à jour.' : 'Entreprise ajoutée.'); loaders.entreprises(); }
     };
     $('#co-new', p).onclick = () => open();
@@ -625,7 +626,8 @@ const loaders = {
           <div><dt>Commandes slash</dt><dd>${ok(status.interactions)}</dd></div>
           <div><dt>Serveur Discord</dt><dd>${ok(status.guild)}</dd></div>
         </dl>
-        <p class="muted" style="font-size:.88rem">Les secrets (token du bot, secret OAuth2) se règlent uniquement dans les variables d'environnement Netlify, jamais ici.</p>
+        <div style="border-top:1px solid var(--line);margin-top:14px;padding-top:14px"><h3 style="margin:0 0 8px">Permissions du bot</h3><div id="bot-perms"><span class="loader">Vérification</span></div></div>
+        <p class="muted" style="font-size:.88rem">Les secrets (token du bot, secret OAuth2) se règlent uniquement dans les variables d'environnement Vercel, jamais ici.</p>
         <p class="muted" style="font-size:.88rem">Correspondance des rôles : Citoyen (aucun rôle), ${ROLES.slice(1).map(esc).join(', ')}. Les rôles Discord sont relus à chaque connexion.</p>
         <div style="border-top:1px solid var(--line);margin-top:18px;padding-top:18px;display:grid;gap:10px">
           <h3 style="margin:0">Outils</h3>
@@ -635,6 +637,20 @@ const loaders = {
           <button class="btn btn-ghost btn-sm" id="post-archives">Installer l’en-tête des archives</button>
           <p class="hint" style="margin:0">Publie dans le salon d'accueil un message avec des boutons vers la prise de rendez-vous, les demandes et l'espace client. Pensez à l'épingler.</p>
           <div id="tools-out" class="muted" style="font-size:.88rem"></div></div></aside></div>`;
+    // Permissions du bot : liste cochée et bouton pour les lui donner en un clic (nouvelle autorisation Discord)
+    const drawPerms = async () => {
+      const box = $('#bot-perms');
+      try {
+        const r = await api('/admin/discord/permissions');
+        const miss = r.perms.filter(x => !x.ok);
+        box.innerHTML = !r.in_guild ? `<p class="form-error" style="margin:0 0 8px">Le bot n’est pas sur le serveur Discord.</p>`
+          : `<ul class="list-plain perm-list">${r.perms.map(x => `<li><span aria-hidden="true">${x.ok ? '✅' : '❌'}</span> ${esc(x.label)}</li>`).join('')}
+            <li><span aria-hidden="true">${r.members_intent ? '✅' : '❌'}</span> Liste des membres (Developer Portal › Bot › Server Members Intent)</li></ul>`;
+        if (r.invite_url && (!r.in_guild || miss.length)) box.innerHTML += `<a class="btn btn-sm" href="${esc(r.invite_url)}" target="_blank" rel="noopener">${r.in_guild ? 'Donner les permissions au bot' : 'Ajouter le bot au serveur'}</a> <button class="btn btn-ghost btn-sm" id="perm-again">Revérifier</button>`;
+        $('#perm-again', box)?.addEventListener('click', drawPerms);
+      } catch (err) { box.innerHTML = `<p class="form-error" style="margin:0">${esc(err.message)}</p>`; }
+    };
+    drawPerms();
     $('#install-cmds').onclick = e => withLoading(e.currentTarget, async () => {
       try { const r = await api('/admin/discord/commands', { method: 'POST' }); $('#tools-out').innerHTML = `<p style="color:var(--ok)">Commandes installées : ${esc(r.commands.join(', '))}.</p>`; toast('Commandes Discord installées.'); }
       catch (err) { $('#tools-out').innerHTML = `<p class="form-error">${esc(err.message)}</p>`; }

@@ -842,7 +842,7 @@ with sync_playwright() as p:
     young = (date.today() - timedelta(days=365 * 19 + 30)).isoformat()
     st, k2 = api(c, '/contracts', 'POST', {**base, 'company_id': bar_id, 'position': 'Serveur', 'missions': ['Prendre les commandes et servir'], 'clauses': [],
                                           'employee': {'last_name': 'Morel', 'first_name': 'Jade', 'birth_date': young, 'birth_place': 'Sandy Shores', 'discord_id': ''}})
-    check('Bar : contrat créé sans identifiant Discord (lien seul)', st == 201 and k2['dm'] is None, (st, k2))
+    check('Bar : contrat sans identifiant Discord, salariée retrouvée d’après son nom (compte du site) : message privé envoyé', st == 201 and k2['dm'] is True, (st, k2))
     t2 = flat(pdf_text(c, f"/contracts/{k2['contract']['id']}/pdf"))
     check('Bar : clause légale alcool ajoutée d’office (CP 430-3 et 430-4)', 'OBLIGATIONS LIÉES À L’ACTIVITÉ' in t2 and 'art. 430-3 et 430-4' in t2 and 'moins de 27 ans' in t2, t2[:300])
     check('Bar : salarié de 19 ans → interdit de servir de l’alcool (clause ajoutée)', 'Âgé de 19 ans' in t2, t2)
@@ -1007,6 +1007,16 @@ with sync_playwright() as p:
     check('Paiement « en mon nom » : pas d’accès B2B, actes immobiliers proposés', ow.locator('[data-item=acces]').count() == 0 and ow.locator('[data-item=bail_habitation]').count() == 1 and ow.locator('[data-item=CDI]').count() == 0)
     ow.screenshot(path=f'{SHOTS}/24c-paiement-particulier.png', full_page=True)
     ow_ctx.close()
+    print('\n[10g quinquies] Notre cabinet en tête des entreprises, permissions du bot')
+    cl = api(r, '/admin/companies')[1]['companies']
+    check('Administration › Entreprises : Dominion Law Firm marquée « le cabinet », en tête de liste', cl[0]['name'] == 'Dominion Law Firm' and cl[0].get('internal') is True, [x['name'] for x in cl[:3]])
+    st, bp = api(d, '/admin/discord/permissions')
+    check('Permissions du bot : liste vérifiée, « Gérer les salons » manquant signalé, lien pour les donner', st == 200 and bp['in_guild'] and any(x['key'] == 'MANAGE_CHANNELS' and not x['ok'] for x in bp['perms']) and 'permissions=' in (bp.get('invite_url') or '') and 'guild_id=' in bp['invite_url'], bp)
+    check('… réservé à la direction', api(r, '/admin/discord/permissions')[0] == 403)
+    d.goto(BASE + '/administration.html#parametres'); d.wait_for_selector('#bot-perms .perm-list')
+    check('Paramètres : bouton « Donner les permissions au bot »', d.locator('#bot-perms a[href*="oauth2/authorize"]').count() == 1)
+    d.locator('#bot-perms').screenshot(path=f'{SHOTS}/11b-permissions-bot.png')
+
     print('\n[10g quater] Représentant ajouté par son identifiant Discord, avant sa première connexion')
     cos = api(r, '/admin/companies')[1]
     yj = api(r, '/admin/companies', 'POST', {'name': 'Yellow Jack Inn', 'sector': 'restauration', 'activity': 'Bar', 'address': 'Sandy Shores', 'rep_ids': [], 'rep_new': [{'discord_id': '500000000000000010', 'name': 'Nina Vance'}]})
@@ -1115,6 +1125,10 @@ with sync_playwright() as p:
     check('NDA Premium : articles numérotés, clauses avancées modifiées, clause libre, mention Premium', st == 201 and 'ARTICLE 1' in tnd and 'Médiation préalable' in tnd and '50 000 $' in tnd and 'uniquement au Bahama Mamas' in tnd and 'ÉDITION PREMIUM' in tnd and 'LE BÉNÉFICIAIRE' in tnd, tnd[-1400:])
     check('Clause inconnue refusée', api(j3, '/documents', 'POST', {**ND, 'clauses': [{'id': 'pirate'}]})[0] == 400)
     mock('/mock/messages', 'DELETE')
+    st, kow = api(j3, '/documents', 'POST', {**ND, 'party': {'name': 'owen price'}})
+    msgs = mock('/mock/messages')
+    check('Identifiant Discord de l’autre partie retrouvé d’après son nom : document reçu en message privé', st == 201 and any(m.get('channel') == 'dm-500000000000000009' for m in msgs), [m.get('channel') for m in msgs])
+    mock('/mock/messages', 'DELETE')
     RI = {'doc': 'reglement_interieur', 'company_id': seeded['Vanilla Unicorn']['id'], 'fields': {'horaires': 'Ouverture de 20 h à 4 h.', 'tenue': 'Tenue correcte exigée.',
           'interdits': 'Consommer de l’alcool pendant le service\nUtiliser son téléphone en salle', 'sanctions': 'Rappel à l’ordre\nAvertissement\nLicenciement', 'effet': date.today().isoformat()}}
     # La direction rédige ici comme représentante de l'entreprise (sinon l'acte attendrait la signature d'un représentant)
@@ -1160,7 +1174,7 @@ with sync_playwright() as p:
     check('Formulaire : « Fixe + commissions » affiche le % et propose la base du secteur', d.is_visible('#cf-cr') and 'véhicule vendu' in d.input_value('#cf-cb') and d.inner_text('#cf-sa-l') == 'Salaire fixe ($)')
     d.fill('#cf-sa', '2000'); d.fill('#cf-cr', '8')
     d.locator('fieldset.cf-step').nth(3).screenshot(path=f'{SHOTS}/34-commissions.png')
-    st, ks = api(c, '/contracts', 'POST', {**base, 'employee': {**base['employee'], 'discord_id': ''}})
+    st, ks = api(c, '/contracts', 'POST', {**base, 'employee': {**base['employee'], 'last_name': 'Duchesne', 'first_name': 'Mila', 'discord_id': ''}})
     mine_ = [x for x in api(c, '/contracts/mine')[1]['contracts'] if x['id'] == ks['contract']['id']][0]
     check('Contrat sans Discord du salarié : bouton « Envoyer au salarié » proposé', mine_['can_send'] and not mine_['has_discord'], mine_)
     check('Envoi sans identifiant : refusé avec explication', api(c, f"/contracts/{ks['contract']['id']}/send", 'POST', {})[0] == 400)

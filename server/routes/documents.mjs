@@ -5,7 +5,7 @@ import { route } from '../router.mjs';
 import { json, readJson, str, fail } from '../http.mjs';
 import { get, update, now } from '../store.mjs';
 import { contractPdf, createContract, signContract, parseBirth, findCaseForContract, attachToCase, autoFile, caseNote, contractSummary, titleOf, needsCounter } from '../contracts.mjs';
-import { companiesOf, canDraftOnSite } from '../companies.mjs';
+import { companiesOf, canDraftOnSite, discordIdByName } from '../companies.mjs';
 import { requiredClauses, sectorLabel } from '../../shared/sectors.mjs';
 import { DOC_BY_KEY, FAMILIES, PREMIUM_CLAUSES } from '../../shared/documents.mjs';
 import { askCabinet, signButtons, filename } from '../contract-bot.mjs';
@@ -57,7 +57,7 @@ async function readDoc(req, user) {
     if (discord && !/^\d{15,22}$/.test(discord)) fail(400, 'Identifiant Discord : 15 à 22 chiffres (clic droit sur le profil, « Copier l’identifiant »).');
     party = { name: str(p.name, d.party.kind === 'salarie' ? 'Nom du salarié' : 'Nom de l’autre partie', { min: 2, max: 80 }),
       title: str(p.title, 'Qualité', { optional: true, max: 80 }) || null, address: str(p.address, 'Adresse', { optional: true, max: 120 }) || null,
-      discord_id: discord || null };
+      discord_id: discord || await discordIdByName(p.name) || null };
   }
   // Formule : Standard = le document seul ; Premium = clauses avancées et clause libre
   const picked = Array.isArray(b.clauses) ? b.clauses.slice(0, 10) : [];

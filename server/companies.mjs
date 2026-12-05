@@ -8,7 +8,8 @@ const asList = v => Array.isArray(v) ? v.filter(x => x != null) : v && typeof v 
 export const norm = s => String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
 const fix = c => c && { ...c, rep_ids: asList(c.rep_ids).map(Number) };
 
-export const listCompanies = async () => (await all('companies')).map(fix).sort((a, b) => String(a.name).localeCompare(String(b.name), 'fr'));
+// Le cabinet lui-même en tête de liste, puis l'ordre alphabétique
+export const listCompanies = async () => (await all('companies')).map(fix).sort((a, b) => (b.internal ? 1 : 0) - (a.internal ? 1 : 0) || String(a.name).localeCompare(String(b.name), 'fr'));
 export const getCompany = async id => fix(await get('companies', id));
 export const findCompanyByName = async name => (await listCompanies()).find(c => norm(c.name) === norm(name)) || null;
 
@@ -36,6 +37,15 @@ export async function resolveNewReps(b) {
     ids.push(u.id);
   }
   return { ...b, rep_ids: [...(Array.isArray(b.rep_ids) ? b.rep_ids : []), ...ids] };
+}
+
+// Identifiant Discord d'une personne retrouvé par son nom (nom RP sur le site ou pseudo sur le serveur) : seulement si un seul compte correspond
+export async function discordIdByName(...names) {
+  const wanted = new Set(names.filter(Boolean).map(norm).filter(n => n.length >= 3));
+  if (!wanted.size) return null;
+  const hits = (await all('users')).filter(u => !u.disabled && /^\d{15,22}$/.test(String(u.discord_id || '')) && [u.rp_name, u.global_name, u.username].some(n => n && wanted.has(norm(n))));
+  const ids = [...new Set(hits.map(u => String(u.discord_id)))];
+  return ids.length === 1 ? ids[0] : null;
 }
 
 export function cleanCompany(b, existing = []) {

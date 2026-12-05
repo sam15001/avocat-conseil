@@ -54,6 +54,13 @@ async function fileOldContracts() {
 
 // Entreprises du groupe enregistrées d'office (une seule fois) : la direction peut rédiger leurs contrats tout de suite
 async function seedCompanies() {
+  // Aucune entreprise marquée « le cabinet » : celle qui porte le nom du cabinet l'est d'office
+  const { listCompanies: lc } = await import('./companies.mjs');
+  const cos = await lc();
+  if (cos.length && !cos.some(c => c.internal)) {
+    const ours = cos.find(c => /dominion\s+law\s+firm/i.test(c.name));
+    if (ours) await (await import('./store.mjs')).update('companies', ours.id, { internal: true });
+  }
   let from = 0;
   const r = await rtdb.txn('meta/companies_v', v => { from = Number(v) || 0; return from >= 2 ? undefined : 2; });
   if (!r.committed) return;

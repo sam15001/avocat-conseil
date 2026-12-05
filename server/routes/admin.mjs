@@ -419,6 +419,30 @@ route('POST', '/api/admin/discord/test', async ({ user }) => {
   return json({ results });
 }, { auth: 3 });
 
+// Permissions du bot sur le serveur : ce qu'il lui faut pour tout gérer (salons privés des entreprises, épingles, fichiers)
+const BOT_PERMS = [
+  ['VIEW_CHANNEL', 1n << 10n, 'Voir les salons'], ['SEND_MESSAGES', 1n << 11n, 'Envoyer des messages'], ['EMBED_LINKS', 1n << 14n, 'Intégrer des liens'],
+  ['ATTACH_FILES', 1n << 15n, 'Joindre des fichiers (PDF)'], ['READ_MESSAGE_HISTORY', 1n << 16n, 'Voir les anciens messages'],
+  ['MANAGE_MESSAGES', 1n << 13n, 'Gérer les messages (épingler les en-têtes)'], ['MANAGE_CHANNELS', 1n << 4n, 'Gérer les salons (créer les salons des entreprises)'],
+  ['MANAGE_ROLES', 1n << 28n, 'Gérer les permissions (salons privés)']];
+export const botInviteUrl = () => {
+  const app = process.env.DISCORD_APPLICATION_ID, guild = process.env.DISCORD_GUILD_ID;
+  const bits = BOT_PERMS.reduce((t, [, b]) => t | b, 0n);
+  return app ? `https://discord.com/oauth2/authorize?client_id=${app}&scope=bot%20applications.commands&permissions=${bits}${guild ? `&guild_id=${guild}&disable_guild_select=true` : ''}` : null;
+};
+route('GET', '/api/admin/discord/permissions', async () => {
+  const { DISCORD_APPLICATION_ID: app, DISCORD_GUILD_ID: guild } = process.env;
+  if (!app || !guild || !process.env.DISCORD_BOT_TOKEN) fail(400, 'DISCORD_APPLICATION_ID, DISCORD_GUILD_ID et DISCORD_BOT_TOKEN doivent être renseignés (Vercel).');
+  const [m, roles] = await Promise.all([discordFetch(`/guilds/${guild}/members/${app}`), discordFetch(`/guilds/${guild}/roles`)]);
+  if (!m.ok) return json({ in_guild: false, invite_url: botInviteUrl(), perms: [] });
+  const mine = new Set([guild, ...(m.data.roles || [])]);
+  const bits = (roles.ok ? roles.data : []).filter(r => mine.has(r.id)).reduce((t, r) => t | BigInt(r.permissions || 0), 0n);
+  const admin = (bits & 8n) === 8n;
+  const members = await discordFetch(`/guilds/${guild}/members?limit=1`);
+  return json({ in_guild: true, admin, invite_url: botInviteUrl(), members_intent: members.ok,
+    perms: BOT_PERMS.map(([key, b, label]) => ({ key, label, ok: admin || (bits & b) === b })) });
+}, { auth: 3 });
+
 route('POST', '/api/admin/discord/welcome', async () => {
   const settings = await getSettings({ fresh: true });
   if (!settings.channel_welcome) fail(400, "Renseignez d'abord le « Salon d’accueil des clients » ci-dessus, puis enregistrez.");

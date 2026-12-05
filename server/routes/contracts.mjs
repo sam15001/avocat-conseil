@@ -5,7 +5,7 @@ import { json, readJson, str, int, fail } from '../http.mjs';
 import { all, get, insert, update, remove, now } from '../store.mjs';
 import { CONTRACT_TYPES, contractStatus, contractPdf, createContract, getContract, listContracts, signContract, refuseContract, parseBirth, dateFr,
   findCaseForContract, attachToCase, autoFile, caseNote, contractSummary, partyName, titleOf, needsCounter, joinTitles } from '../contracts.mjs';
-import { listCompanies, getCompany, companiesOf, canDraftOnSite, cleanCompany, resolveNewReps } from '../companies.mjs';
+import { listCompanies, getCompany, companiesOf, canDraftOnSite, cleanCompany, resolveNewReps, discordIdByName } from '../companies.mjs';
 import { SECTOR_BY_KEY, requiredClauses, sectorLabel, suggestedClauses } from '../../shared/sectors.mjs';
 import { STANDARD_MAX_CLAUSES } from '../../shared/offers.mjs';
 import { syncMembers } from '../member-sync.mjs';
@@ -42,11 +42,17 @@ route('POST', '/api/admin/companies', async ({ req }) => {
   return json({ company: row }, 201);
 }, { auth: 2 });
 
-route('PUT', '/api/admin/companies/:id', async ({ req, params }) => {
+route('PUT', '/api/admin/companies/:id', async ({ req, params, user }) => {
   const id = int(params.id, 'id');
   if (!await getCompany(id)) fail(404, 'Entreprise introuvable.');
   const before = await getCompany(id);
-  const data = cleanCompany(await resolveNewReps(await readJson(req, 20000)), (await listCompanies()).filter(c => c.id !== id));
+  const b = await readJson(req, 20000);
+  const data = cleanCompany(await resolveNewReps(b), (await listCompanies()).filter(c => c.id !== id));
+  // « C'est notre cabinet » (direction) : une seule entreprise interne, celle de l'équipe (contrats des avocats, gratuits)
+  if (b.internal !== undefined && user.role >= 3) {
+    data.internal = !!b.internal;
+    if (data.internal) for (const c of (await listCompanies()).filter(c => c.internal && c.id !== id)) await update('companies', c.id, { internal: false });
+  }
   await update('companies', id, { ...data, updated_at: now() });
   await syncCompanyChannel({ ...before, ...data }, before).catch(() => null);
   return json({ ok: true });
@@ -123,7 +129,7 @@ route('GET', '/api/contracts/context', async ({ user }) => {
   const mine = await companiesOf(user), companies = canDraftOnSite(user) ? mine : [];
   const cases = (await all('cases')).filter(k => k.client_id === user.id && !['cloture', 'refuse'].includes(k.status))
     .map(k => ({ number: k.number, company: k.client_kind === 'entreprise' ? k.company : null, title: k.title }));
-  return json({ access: canDraftOnSite(user), represents: mine.length, rights: draftRights(user), me_name: user.rp_name || displayName(user), companies: await Promise.all(companies.map(async c => ({ id: c.id, name: c.name, sector: c.sector, activity: c.activity, address: c.address,
+  return json({ access: canDraftOnSite(user), represents: mine.length, rights: draftRights(user), me_name: user.rp_name || displayName(user), companies: await Promise.all(companies.map(async c => ({ id: c.id, name: c.name, sector: c.sector, activity: c.activity, address: c.address, internal: !!c.internal,
     // Membre du cabinet qui rédige pour une entreprise cliente : l'acte part à la signature de ses représentants
     ...(user.role >= 1 && !c.internal && !c.rep_ids.includes(user.id) ? await (async () => { const us = (await Promise.all(c.rep_ids.map(id => get('users', id)))).filter(Boolean);
       // Modèles souscrits par l'entreprise : compris ; les autres sont facturés à l'acte
@@ -169,8 +175,10 @@ async function readForm(req, user) {
     commission_base = str(b.commission_base, 'Base de la commission', { min: 3, max: 160 });
   }
   const num = (x, d, min, max) => { const n = parseInt(x, 10); return Number.isFinite(n) ? Math.min(max, Math.max(min, n)) : d; };
-  const discord = String(e.discord_id || '').trim();
+  let discord = String(e.discord_id || '').trim();
   if (discord && !/^\d{15,22}$/.test(discord)) fail(400, 'Identifiant Discord du salarié : 15 à 22 chiffres (clic droit sur son profil, « Copier l’identifiant »).');
+  // Sans identifiant : retrouvé automatiquement d'après son nom (compte du site ou membre du serveur), pour l'envoi en message privé
+  if (!discord) discord = await discordIdByName(`${employee.first_name} ${employee.last_name}`, `${employee.last_name} ${employee.first_name}`) || '';
   // Standard : 3 clauses proposées au maximum, au texte du cabinet. Premium : toutes, modifiables, et clause libre.
   const picked = (Array.isArray(b.clauses) ? b.clauses : []).slice(0, 15);
   const extra = str(b.extra_clauses, 'Clause libre', { optional: true, max: 1500 }) || null;
@@ -433,5 +441,6 @@ route('PUT', '/api/contracts/:id', async ({ req, params, user }) => {
   if (s.employee_discord_id) dm = await dmFile(s.employee_discord_id, { embeds: [{ color: GOLD, title: `Contrat modifié — ${s.ref}`,
     description: `**${s.company}** a modifié votre contrat (${titleOf(s)}, ${s.position}). Lisez la nouvelle version jointe, puis signez-la avec le bouton ci-dessous ou sur le site : ${signLink(s)}`,
     footer: { text: 'Dominion Law Firm - Avocat & Conseil · Signature électronique' } }], components: signButtons(s.id) }, filename(s), await contractPdf(s));
+  await contractToCompany(s, 'edited').catch(() => null);
   return json({ contract: contractSummary(s), sign_link: signLink(s), dm: dm ? !!dm.ok : null });
 }, { auth: 'user' });

@@ -41,7 +41,7 @@ export async function createCompanyChannel(co) {
   const parent = await category(guild);
   const r = await discordFetch(`/guilds/${guild}/channels`, { method: 'POST', body: { name: `🏢-${slug(co.name)}`, type: 0, ...(parent ? { parent_id: parent } : {}),
     topic: `Espace privé de ${co.name} avec Dominion Law Firm : dossiers, contrats, documents et abonnement.`, permission_overwrites: overwrites } });
-  if (!r.ok) return { ok: false, reason: r.status === 403 ? 'Le bot n’a pas la permission « Gérer les salons » sur le serveur.' : `Discord a refusé la création du salon (erreur ${r.status}).` };
+  if (!r.ok) return { ok: false, reason: r.status === 403 ? 'Le bot n’a pas les permissions « Gérer les salons » et « Gérer les permissions » : Administration › Paramètres › Permissions du bot.' : `Discord a refusé la création du salon (erreur ${r.status}).` };
   await update('companies', co.id, { channel_id: r.data.id });
   await (await import('./company-cases.mjs')).companyHeader({ ...co, channel_id: r.data.id, header_message_id: null }).catch(() => null);
   await postMessage(r.data.id, { embeds: [{ color: GOLD, title: `Bienvenue, ${co.name}`, description: `Ce salon privé relie votre entreprise au cabinet **Dominion Law Firm**.\n\nVous y recevez automatiquement vos contrats et documents (à chaque étape : signature, validation), ainsi que votre abonnement au service de rédaction.\n\nPour rédiger : ${SITE_URL()}/espace-client.html#contrats` }] }).catch(() => null);
@@ -80,6 +80,7 @@ export async function contractToCompany(c, step) {
   const who = partyName(c), what = `${titleOf(c)}${who ? ` — ${who}` : ''}`;
   const txt = {
     created: [GOLD, `📄 Nouveau ${c.doc ? 'document' : 'contrat'} — ${c.ref}`, `${what}\nSigné pour l’entreprise par ${c.employer_name}.\n${needsCounter(c) ? `En attente de la signature ${c.doc ? 'de l’autre partie' : 'du salarié'}.` : 'Transmis au cabinet pour validation.'}`],
+    edited: [GOLD, `✏️ Contrat modifié — ${c.ref}`, `${what}\nNouvelle version signée pour l’entreprise par ${c.employer_name}, renvoyée ${c.employee_discord_id ? 'en message privé ' : ''}au salarié pour signature.`],
     signed: [GOLD, `✍️ Signé — ${c.ref}`, `${what}\nSigné par ${c.doc ? 'l’autre partie' : 'le salarié'}. Un avocat du cabinet le valide maintenant.`],
     validated: [GREEN, `✅ Validé par le cabinet — ${c.ref}`, `${what}\nVersion définitive ci-jointe, à conserver.`],
     refused: [RED, `❌ Refusé — ${c.ref}`, `${what}\nRefusé par ${c.refused_by || 'le signataire'} : ce document n’est pas valable.`],

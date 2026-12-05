@@ -188,7 +188,7 @@ function openForm(box, ctx, done, edit = null) {
 
     <fieldset class="cf-step"><legend><span class="n">1</span>Entreprise et contrat</legend>
       <div class="field"><label for="cf-co">Entreprise</label><select class="input" id="cf-co" name="company_id" required>
-        ${ctx.companies.length > 1 ? '<option value="">Choisir l’entreprise…</option>' : ''}${ctx.companies.map(c => `<option value="${c.id}">${esc(c.name)}</option>`).join('')}</select>
+        ${ctx.companies.length > 1 ? '<option value="">Choisir l’entreprise…</option>' : ''}${ctx.companies.map(c => `<option value="${c.id}">${esc(c.name)}${c.internal ? ' (notre cabinet)' : ''}</option>`).join('')}</select>
         <div id="cf-sector" class="cf-sector"></div></div>
       <div class="field"><span class="label">Type de contrat</span><div class="chips">${Object.entries(TYPES).map(([k, l]) => `<label class="chip${ctx.rights?.types?.[k] === false ? ' off' : ''}"><input type="radio" name="type" value="${k}" ${k === firstType ? 'checked' : ''} ${ctx.rights?.types?.[k] === false ? 'disabled' : ''}><span>${l}${ctx.rights?.types?.[k] === false ? ' · module non souscrit' : ''}</span></label>`).join('')}</div></div>
       <div class="cf-grid">
@@ -206,7 +206,7 @@ function openForm(box, ctx, done, edit = null) {
         <div class="field"><label for="cf-bp">Lieu de naissance</label><input class="input" id="cf-bp" name="birth_place" required maxlength="80" placeholder="Ex. : Los Santos"></div>
       </div>
       <div class="field"><label for="cf-dc">Identifiant Discord du salarié (facultatif)</label><input class="input" id="cf-dc" name="discord_id" inputmode="numeric" maxlength="22" placeholder="Ex. : 512345678901234567">
-        <p class="hint">Avec son identifiant, le salarié reçoit aussi le contrat en message privé Discord. Sinon, vous lui envoyez le lien de signature. Clic droit sur son profil → « Copier l’identifiant » (mode développeur).</p></div>
+        <p class="hint">Laissé vide, il est retrouvé d’après son nom s’il est sur le site ou sur le serveur Discord, et reçoit le contrat en message privé. Sinon, envoyez-lui le lien de signature.</p></div>
       <p class="cf-warn" id="cf-age" hidden></p>
     </fieldset>
 
@@ -543,7 +543,7 @@ function openDocForm(box, ctx, done, preselect = null, solo = false) {
         <div class="field"><span class="label">Vous signez en votre nom propre</span><p style="margin:6px 0 0"><b>${esc(ctx.me_name || '')}</b></p></div>
         <div class="field"><label for="df-ad">Votre adresse <span class="muted" style="font-weight:400">(facultatif)</span></label><input class="input" id="df-ad" maxlength="120" placeholder="Ex. : 12 Grove Street"></div>
       </div>` : `<div class="cf-grid">
-        <div class="field"><label for="df-co">Entreprise</label><select class="input" id="df-co" name="company_id">${ctx.companies.length > 1 ? '<option value="">Choisir l’entreprise…</option>' : ''}${ctx.companies.map(c => `<option value="${c.id}">${esc(c.name)}</option>`).join('')}</select></div>
+        <div class="field"><label for="df-co">Entreprise</label><select class="input" id="df-co" name="company_id">${ctx.companies.length > 1 ? '<option value="">Choisir l’entreprise…</option>' : ''}${ctx.companies.map(c => `<option value="${c.id}">${esc(c.name)}${c.internal ? ' (notre cabinet)' : ''}</option>`).join('')}</select></div>
         <div class="field"><label for="df-en">Signataire pour l’entreprise</label><input class="input" id="df-en" maxlength="80" value="${esc(ctx.me_name || '')}" placeholder="Ex. : Tony Castellano"></div>
         <div class="field"><label for="df-et">Sa fonction dans l’entreprise</label><input class="input" id="df-et" name="employer_title" maxlength="60" value="Gérant"></div>
       </div><p class="hint cf-behalf" id="df-behalf" hidden></p>`}
