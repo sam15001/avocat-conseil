@@ -17,14 +17,29 @@ export const periodInfo = k => PERIODS[k] || LEGACY[k] || null;
 
 const WORK = [['CDI', 'Contrat à Durée Indéterminée (CDI)'], ['CDD', 'Contrat à Durée Déterminée (CDD)'], ['CTT', 'Contrat de Travail Temporaire (CTT)']];
 export const OFFERS = [
-  { key: 'acces', label: 'Accès au service de rédaction', short: 'Accès', service: 'Accès au service de rédaction — formule mensuelle', required: true },
+  { key: 'acces', label: 'Accès au service de rédaction', short: 'Accès', service: 'Accès au service de rédaction', required: true },
   ...WORK.map(([key, service]) => ({ key, label: `Module ${service}`, short: key, service, family: 'travail' })),
   ...DOCS.map(d => ({ key: d.key, label: `Module ${d.service}`, short: d.title, service: d.service, family: d.family, individual: !!d.individual }))
 ];
+// Packs : l'accès et tous les modèles des familles listées, en un seul prix à la semaine
+const ALL_FAMS = [...new Set(OFFERS.filter(o => o.family).map(o => o.family))];
+export const PACKS = [
+  { key: 'pack_employeur', label: 'Pack Employeur', short: 'Pack Employeur', service: 'Pack Employeur', families: ['travail', 'rh', 'rupture'] },
+  { key: 'pack_commerce', label: 'Pack Commerce', short: 'Pack Commerce', service: 'Pack Commerce', families: ['commercial', 'societe'] },
+  { key: 'pack_integral', label: 'Pack Intégral', short: 'Pack Intégral', service: 'Pack Intégral', families: ALL_FAMS }
+].map(p => ({ ...p, family: 'packs', pack: true, covers: OFFERS.filter(o => !o.required && p.families.includes(o.family)).map(o => o.key) }));
+OFFERS.push(...PACKS);
 export const OFFER_BY_KEY = Object.fromEntries(OFFERS.map(o => [o.key, o]));
-export const MODULE_KEYS = OFFERS.filter(o => !o.required).map(o => o.key);
+export const MODULE_KEYS = OFFERS.filter(o => !o.required && !o.pack).map(o => o.key);
+// Ce que couvre un panier : les packs incluent l'accès et leurs modèles ; seuls les éléments non couverts sont payés en plus
+export function expandItems(items) {
+  const packs = items.filter(k => OFFER_BY_KEY[k]?.pack), covered = new Set(packs.flatMap(k => OFFER_BY_KEY[k].covers));
+  if (packs.length) covered.add('acces');
+  return { packs, covered, paid: items.filter(k => OFFER_BY_KEY[k]?.pack || !covered.has(k)), all: [...new Set([...items, ...covered])] };
+}
 // Actes qu'un particulier peut rédiger en son nom propre (immobilier, actes entre particuliers) : sans l'accès au service B2B
 export const SOLO_KEYS = OFFERS.filter(o => o.individual).map(o => o.key);
+export const OFFER_FAMILIES = { packs: 'Packs (accès compris, tout illimité)', ...FAMILIES };
 export { FAMILIES };
 
 // Prix d'une semaine d'après une prestation du catalogue { price, price_unit }
@@ -42,6 +57,12 @@ export function offerPrice(services, key, period) {
   if (!o || !p) return null;
   const w = weeklyPrice(services.find(s => s.name === o.service && s.active !== false && s.price != null));
   return w == null ? null : w * p.weeks;
+}
+
+// Montant d'un panier : packs + éléments qu'ils ne couvrent pas (null si un prix manque)
+export function cartAmount(services, items, period) {
+  const prices = expandItems(items).paid.map(k => offerPrice(services, k, period));
+  return prices.some(p => p == null) ? null : prices.reduce((t, p) => t + p, 0);
 }
 
 // État d'un abonnement. Ancien format : date de fin ; nouveau : { until, premium_until }.

@@ -98,12 +98,14 @@ async function seedCompanies() {
 //  v6 : catalogue élargi (prestataires, partenaires, particuliers, sur mesure) : toute ligne absente est ajoutée.
 //  v7 : ce qui se paie au rendez-vous (module pénal, consultations, conseil) est facturé « / acte » et non « / mois ».
 //  v8 : grille 2026-12 (prix × 3 à 8 selon la clientèle) : seuls les prix encore à leur valeur d'origine changent.
+//  v11 : service documentaire à la semaine (« / semaine »), nouvelle grille et packs Employeur / Commerce / Intégral.
+//        Demandé par la direction : tous les prix documentaires sont remis à la grille, même modifiés.
 //  v10 : conformité LégiFrat : la grâce relève du Gouverneur (Constitution, art. 8), caution selon le CPP 405-5.
 //  v9 : prix d'entrée (consultations, interpellation) et accès B2B revus ; « Heure d'avocat » remplace junior et senior.
 // Ce que le cabinet a déjà modifié (prix, texte) n'est jamais écrasé.
 async function upgradeCatalog() {
   let from = 0;
-  const r = await rtdb.txn('meta/catalog_v', v => { from = Number(v) || 0; return from >= 10 ? undefined : 10; });
+  const r = await rtdb.txn('meta/catalog_v', v => { from = Number(v) || 0; return from >= 11 ? undefined : 11; });
   if (!r.committed) return;
   const services = await all('services');
   const key = (d, n) => `${d}|${String(n).toLowerCase()}`;
@@ -172,6 +174,29 @@ async function upgradeCatalog() {
       const cur = byKey.get(key(row.domain, row.name));
       if (cur && Number(cur.price) === Number(row.base) && !patch[`tables/services/${cur.id}`]) patch[`tables/services/${cur.id}/price`] = row.price;
     }
+  }
+  if (from < 11) {
+    const old = byKey.get(key('affaires', 'Accès au service de rédaction — formule mensuelle'));
+    if (old && !byKey.has(key('affaires', 'Accès au service de rédaction'))) { patch[`tables/services/${old.id}/name`] = 'Accès au service de rédaction'; byKey.set(key('affaires', 'Accès au service de rédaction'), old); }
+    const tri = byKey.get(key('affaires', 'Accès au service de rédaction — formule trimestrielle'));
+    if (tri) patch[`tables/services/${tri.id}/active`] = false;
+    let next = Math.max(Number(await rtdb.get('counters/services')) || 0, Number(patch['counters/services']) || 0, ...services.map(x => Number(x.id) || 0));
+    const t = new Date().toISOString();
+    for (const row of seedServiceRows().filter(x => x.doc)) {
+      const cur = byKey.get(key(row.domain, row.name));
+      if (cur && !patch[`tables/services/${cur.id}`]) {
+        patch[`tables/services/${cur.id}/price`] = row.price;
+        patch[`tables/services/${cur.id}/price_unit`] = '/ semaine';
+        if (/Packs$/.test(row.group) || row.name === 'Accès au service de rédaction') patch[`tables/services/${cur.id}/description`] = row.description;
+        continue;
+      }
+      if (cur) continue;
+      const id = ++next;
+      patch[`tables/services/${id}`] = { id, domain: row.domain, group_name: row.group, name: row.name, description: row.description || null,
+        price: row.price, price_unit: '/ semaine', sort_order: 400 + row.sort, active: true, created_at: t };
+      byKey.set(key(row.domain, row.name), { id });
+    }
+    patch['counters/services'] = next;
   }
   if (from < 10) {
     const g = byKey.get(key('penal', 'Demande de grâce présidentielle'));

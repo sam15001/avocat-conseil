@@ -24,10 +24,9 @@ ok('Description personnalisée conservée', s.find(x => x.id === 2).description 
 ok('Prestation ajoutée non retouchée : supprimée', !s.find(x => x.id === 3));
 ok('Prestation ajoutée avec un prix fixé par le cabinet : conservée', !!s.find(x => x.id === 4));
 const p5 = s.find(x => x.id === 5), p6 = s.find(x => x.id === 6);
-ok('v4 : module « Offert » passé au tarif (39 900 / mois) et au nouveau groupe', p5.price === 39900 && p5.price_unit === '/ mois' && p5.group_name.includes('Vie sociale'));
-ok('v4 : prix fixé par le cabinet conservé', p6.price === 1234 && p6.price_unit === '/ acte');
-ok('v4 : nouveaux modules ajoutés (CDI, CGV, accès B2B, grille)', ['Contrat à Durée Indéterminée (CDI)', 'Conditions Générales de Vente (CGV)', 'Accès au service de rédaction — formule trimestrielle', 'Heure d’avocat associé'].every(n => s.some(x => x.name === n)));
-ok('v4 : accès trimestriel facturé au trimestre', s.find(x => x.name === 'Accès au service de rédaction — formule trimestrielle').price_unit === '/ trimestre');
+ok('v4 + v11 : module « Offert » passé à la grille de la semaine et au nouveau groupe', p5.price_unit === '/ semaine' && p5.group_name.includes('Vie sociale'));
+ok('v11 : grille documentaire appliquée à tous les modèles (demande de la direction)', p6.price !== 1234 && p6.price_unit === '/ semaine');
+ok('v4 : nouveaux modules ajoutés (CDI, CGV, accès B2B, grille)', ['Contrat à Durée Indéterminée (CDI)', 'Conditions Générales de Vente (CGV)', 'Accès au service de rédaction', 'Pack Intégral', 'Heure d’avocat associé'].every(n => s.some(x => x.name === n)));
 ok('Identifiants nouveaux au-delà du compteur', Math.min(...s.filter(x => x.id > 6).map(x => x.id)) === 7);
 const total = s.length; await ensureSeeded();
-ok('Exécutée une seule fois', (await rtdb.get('meta/catalog_v')) === 4 && (await all('services')).length === total);
+ok('Exécutée une seule fois', (await rtdb.get('meta/catalog_v')) === 11 && (await all('services')).length === total);

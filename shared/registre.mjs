@@ -182,8 +182,10 @@ const S = {
   'Négociation entre parties': { q: 'Mandat de négociation, accord transactionnel.', r: [['CDB', 'II-4', 'Toute offre est transmise au client']] },
   'Rédaction de documents officiels': { q: 'Attestations, contrats, procurations, courriers.', r: [FAUX] },
   // ── B2B
-  'Accès au service de rédaction — formule mensuelle': { q: 'Abonnement d’un mois au service de rédaction (sans les documents).' },
-  'Accès au service de rédaction — formule trimestrielle': { q: 'Même service, réglé pour trois mois.' },
+  'Accès au service de rédaction': { q: 'Une semaine d’accès au service de rédaction (sans les documents, chaque modèle se prend à part).', d: 'L’accès ouvre le service ; vous ajoutez seulement les modèles dont vous avez besoin. Au-delà de quelques modèles, un pack revient moins cher.' },
+  'Pack Employeur': { q: 'Accès + les 26 modèles salariés (contrats, RH, ruptures), illimités pendant la semaine.', when: 'Entreprise qui embauche ou gère du personnel chaque semaine.', d: 'Pour le prix de 5 ou 6 modèles, vous avez tous les documents salariés, autant de fois que nécessaire.', r: [SAL, REG] },
+  'Pack Commerce': { q: 'Accès + les 39 modèles commerciaux et sociétaires (CGV, NDA, sous-traitance, statuts, cessions…).', when: 'Entreprise qui signe avec des fournisseurs, partenaires ou associés.', d: 'Tous vos contrats avec les autres entreprises et la vie de votre société, sans compter.', r: [REG, FAUX] },
+  'Pack Intégral': { q: 'Accès + les 86 modèles du cabinet, illimités pendant la semaine.', when: 'Groupe ou grosse entreprise qui rédige beaucoup et de tout.', d: 'Tout le catalogue pour un seul prix : vous n’avez plus à choisir de module.', r: [SAL, REG] },
   'Contrat de sous-traitance': { q: 'L’entreprise confie une partie de son travail à une autre.' },
   'Déclaration de nom commercial fictif (DBA)': { q: 'Déclarer le nom sous lequel l’entreprise exerce.', w: 'Le « DBA » vient du droit américain : aucun registre de ce type dans LégiFrat. Présentez-le comme une déclaration interne.' },
   'Conditions Générales de Vente (CGV)': { q: 'Règles applicables à toutes les ventes de l’entreprise.' },

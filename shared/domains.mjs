@@ -124,8 +124,12 @@ export const WEEKDAYS = ['Dimanche', 'Lundi', 'Mardi', 'Mercredi', 'Jeudi', 'Ven
 const M = '/ mois';
 export const DOC_MODULES = [
   { domain: 'affaires', group: 'Service B2B documentaire · Accès', items: [
-    ['Accès au service de rédaction — formule mensuelle', 99900, M, 'Obligatoire pour souscrire aux modules documentaires. Salon privé Discord avec le secrétariat du cabinet, signature par votre avocat référent.'],
-    ['Accès au service de rédaction — formule trimestrielle', 279900, '/ trimestre', 'Même service, réglé par trimestre.']] },
+    ['Accès au service de rédaction', 99900, M, 'Obligatoire pour souscrire aux modules documentaires (compris dans les packs). Salon privé Discord avec le secrétariat du cabinet, signature par votre avocat référent.']] },
+  // Packs : accès compris, rédaction illimitée de tous les modèles du pack (prix de la semaine)
+  { domain: 'affaires', group: 'Service B2B documentaire · Packs', items: [
+    ['Pack Employeur', 349900, '/ semaine', 'Accès compris. Tous les contrats de travail, documents RH et ruptures (26 modèles) : embauche, avertissement, règlement intérieur, licenciement…'],
+    ['Pack Commerce', 449900, '/ semaine', 'Accès compris. Contrats commerciaux, prestataires, partenaires et vie de la société (39 modèles) : CGV, NDA, sous-traitance, statuts, cession de parts…'],
+    ['Pack Intégral', 949900, '/ semaine', 'Accès compris. Les 86 modèles du cabinet : Employeur + Commerce + actes immobiliers, actes entre particuliers et sur mesure.']] },
   { domain: 'affaires', group: 'Modules documentaires · Activité commerciale', items: [
     ['Contrat de sous-traitance', 19900], ['Déclaration de nom commercial fictif (DBA)', 14900], ['Conditions Générales de Vente (CGV)', 19900],
     ['Contrat de vente de marchandises', 17900], ['Contrat de location commerciale de biens mobiliers', 16900], ['Accord de sûreté et déclaration UCC-1', 22900],
@@ -198,7 +202,7 @@ export const DOC_TERMS = [
   ['Deux formules', 'Standard, 1 semaine : le document complet, les clauses imposées par la loi et 3 clauses proposées. Premium, 3 semaines : toutes les clauses modifiables, clause libre, clauses avancées, fiche de poste en annexe et mention « Édition Premium ».'],
   ['Tarification des modules', 'Standard : le prix d’une semaine. Premium : le prix de 3 semaines. Quand un tarif est affiché au mois, une semaine en coûte le quart (arrondi à 100 $).'],
   ['Accès obligatoire', 'L’accès au service de rédaction est obligatoire pour les entreprises et ne donne pas accès aux documents : chaque type de document est souscrit séparément.'],
-  ['Sans abonnement', 'Le cabinet rédige l’acte pour vous et vous le signez dans votre espace client : il est facturé à l’acte, au prix de 3 semaines du modèle (exemple : un CDI, 45.000 $).'],
+  ['Sans abonnement', 'Le cabinet rédige l’acte pour vous et vous le signez dans votre espace client : il est facturé à l’acte, au prix de 3 semaines du modèle (exemple : un CDI, 149.700 $).'],
   ['Particuliers : à l’acte', 'Les actes immobiliers (bail, état des lieux, quittance, congé, vente, mandat), les actes entre particuliers et les actes sur mesure se paient à l’acte, en votre nom propre, sans l’accès au service : chaque paiement validé donne droit à un document, en Standard ou en Premium.'],
   ['Entreprises : rédaction illimitée', 'Sur la durée de l’abonnement actif, autant de documents que nécessaire pour chaque modèle souscrit.'],
   ['Corrections', 'Possibles dans les 15 minutes suivant la livraison de chaque document.'],
@@ -238,9 +242,13 @@ export function priceFactor(domain, group) {
 }
 // Prix d'entrée et accès B2B ajustés à la main (grille 2026-12, révision 2) : prix final, après coefficient
 export const PRICE_OVERRIDE = {
-  'Consultation juridique pénale': 14900, 'Assistance lors d\'une interpellation': 24900, 'Consultation en droit immobilier': 14900,
-  'Accès au service de rédaction — formule mensuelle': 399900, 'Accès au service de rédaction — formule trimestrielle': 1099900
+  'Consultation juridique pénale': 14900, 'Assistance lors d\'une interpellation': 24900, 'Consultation en droit immobilier': 14900
 };
+// Grille 2026-12 révision 3 : service documentaire facturé à la semaine (« / semaine »), prix saisis à la semaine.
+// Modules d'entreprise = base × 3,35 ; actes (particuliers, sur mesure) = base × 2,5 ; accès et packs à prix fixe.
+export const DOC_WEEK_FIXED = { 'Accès au service de rédaction': 99900, 'Pack Employeur': 349900, 'Pack Commerce': 449900, 'Pack Intégral': 949900 };
+const round900 = v => Math.max(900, Math.round(v / 1000) * 1000 - 100);
+export const docWeekly = (name, base, group) => DOC_WEEK_FIXED[name] ?? round900(base * (/^Rédaction d'actes/.test(group) ? 2.5 : 3.35));
 export const scalePrice = (price, k) => price === null || price === undefined || k === 1 ? price : Math.max(0, Math.round(price * k / 1000) * 1000 - 100);
 
 // Lignes initiales de la table « services » (générées dans db/schema.sql par scripts/seed-services.mjs)
@@ -253,7 +261,11 @@ export function seedServiceRows() {
     if (d.slug === 'penal') continue;
     for (const [name, description] of d.services) rows.push({ domain: d.slug, group: 'Accompagnement', name, description, price: null, unit: '', sort: order++ });
   }
-  for (const g of DOC_MODULES) for (const [name, price, unit = M, description = ''] of g.items) rows.push({ domain: g.domain, group: g.group, name, description, base: price, scaled: scalePrice(price, priceFactor(g.domain, g.group)), price: PRICE_OVERRIDE[name] ?? scalePrice(price, priceFactor(g.domain, g.group)), unit, sort: order++ });
+  for (const g of DOC_MODULES) for (const [name, price, unit = M, description = ''] of g.items) {
+    const doc = isDocGroup(g.group);
+    rows.push({ domain: g.domain, group: g.group, name, description, base: price, scaled: scalePrice(price, priceFactor(g.domain, g.group)),
+      price: doc ? docWeekly(name, price, g.group) : PRICE_OVERRIDE[name] ?? scalePrice(price, priceFactor(g.domain, g.group)), unit: doc ? '/ semaine' : unit, doc, sort: order++ });
+  }
   return rows;
 }
 
@@ -285,9 +297,11 @@ export function weekOf(price, unit) {
 // Prestation telle qu'affichée au public ; null = masquée (accès trimestriel, en double en mode semaine)
 export function displayService(s, mode = 'semaine') {
   const unit = s.price_unit || '';
-  if (mode === 'mois' || !isDocGroup(s.group_name) || s.price === null || s.price === undefined || !['/ mois', '/ trimestre'].includes(unit)) return s;
+  if (!isDocGroup(s.group_name) || s.price === null || s.price === undefined || !['/ mois', '/ trimestre', '/ semaine'].includes(unit)) return s;
+  const act = isActGroup(s.group_name), week = weekOf(s.price, unit);
+  if (mode === 'mois') return act ? { ...s, price: week, price_unit: '/ acte' } : unit === '/ semaine' ? { ...s, price: week * 4, price_unit: '/ mois' } : s;
   if (/^Service B2B/.test(s.group_name) && unit === '/ trimestre') return null;
-  return { ...s, price: weekOf(s.price, unit), price_unit: isActGroup(s.group_name) ? '/ acte' : '/ semaine', catalog_price: s.price, catalog_unit: unit };
+  return { ...s, price: week, price_unit: act ? '/ acte' : '/ semaine', catalog_price: s.price, catalog_unit: unit };
 }
 export const isBookable = s => !/^(Modules documentaires|Service B2B|Rédaction d'actes)/.test(s.group_name || s.group || '');
 

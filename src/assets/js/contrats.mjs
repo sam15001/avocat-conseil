@@ -429,7 +429,8 @@ function subscriptionCard(pay) {
     : s.until ? `<span class="pill s-refuse">Expiré le ${dayFr(s.until)}</span>` : '<span class="pill s-recue">Non souscrit</span>';
   const acc = pay.offers.find(o => o.required), mods = pay.offers.filter(o => !o.required);
   const acts = Object.entries(R.solo || {}).map(([k, v]) => [k, v.credits || { std: 0, prem: 0 }]).filter(([, c]) => c.std + c.prem > 0);
-  const mine = mods.filter(o => R.subs[o.key]?.until);
+  const inPack = new Set(mods.filter(o => o.pack && R.subs[o.key]?.active).flatMap(o => o.covers));
+  const mine = mods.filter(o => R.subs[o.key]?.until && !inPack.has(o.key));
   const rows = R.offered ? '<div class="sub-row"><span>Tous les modules</span><span><span class="pill s-cloture">Offert par le cabinet</span> <span class="pill tier-premium">Premium</span></span></div>'
     : `<div class="sub-row"><span>${esc(acc.label)} <span class="muted">(obligatoire pour les entreprises)</span></span><span>${R.subs[acc.key].active ? `<span class="pill s-cloture">Actif</span> <span class="muted">jusqu’au ${dayFr(R.subs[acc.key].until)}</span>` : state(R.subs[acc.key])}</span></div>
       ${mine.map(o => `<div class="sub-row"><span>${esc(o.label.replace(/^Module /, ''))}</span><span>${state(R.subs[o.key])}</span></div>`).join('')}
@@ -485,12 +486,15 @@ function openPayment(box, pay, done) {
   const drawItems = () => {
     const keep = new Set($$('[data-item]:checked', f).map(c => c.dataset.item));
     const open = new Set($$('details[data-fam][open]', f).map(d => d.dataset.fam));
+    // Un pack comprend l'accès et ses modèles : ils ne sont pas payés en plus
+    const covered = new Set(pay.offers.filter(o => o.pack && keep.has(o.key)).flatMap(o => [...o.covers, 'acces']));
     const line = o => {
       const price = pay.prices[o.key][period()], s = R.subs[o.key];
+      if (covered.has(o.key)) return `<label class="check pay-item off"><input type="checkbox" data-item="${o.key}" disabled><span>${esc(o.label.replace(/^Module /, ''))} <span class="muted">· compris dans le pack</span></span><b>—</b></label>`;
       const short = o.required && s.active && Date.parse(s.until) < Date.now() + (pay.periods[period()].days - 1) * 864e5;
       const locked = o.required && (!s.active || short), on = locked || keep.has(o.key) || (!keep.size && (o.key === 'CDI' || locked));
       return `<label class="check pay-item${price == null ? ' off' : ''}"><input type="checkbox" data-item="${o.key}" ${on && price != null ? 'checked' : ''} ${locked || price == null ? 'disabled' : ''}>
-        <span>${esc(o.label.replace(/^Module /, ''))}${locked ? ` <span class="muted">(obligatoire${short ? ' : votre accès expire avant la fin de la formule' : ''})</span>` : ''}${$('input[name=payas]:checked', f)?.value === 'solo' ? (R.solo[o.key]?.credits?.std + R.solo[o.key]?.credits?.prem ? ` <span class="muted">· ${R.solo[o.key].credits.std + R.solo[o.key].credits.prem} acte(s) déjà disponible(s)</span>` : '') : s.active ? ` <span class="muted">· actif jusqu’au ${dayFr(s.until)}, prolongé</span>` : ''}</span><b>${price == null ? 'Prix non fixé' : money(price)}</b></label>`;
+        <span>${esc(o.label.replace(/^Module /, ''))}${locked ? ` <span class="muted">(obligatoire${short ? ' : votre accès expire avant la fin de la formule' : ''})</span>` : ''}${$('input[name=payas]:checked', f)?.value === 'solo' ? (R.solo[o.key]?.credits?.std + R.solo[o.key]?.credits?.prem ? ` <span class="muted">· ${R.solo[o.key].credits.std + R.solo[o.key].credits.prem} acte(s) déjà disponible(s)</span>` : '') : s.active ? ` <span class="muted">· actif jusqu’au ${dayFr(s.until)}, prolongé</span>` : ''}</span><b>${price == null ? 'Prix non fixé' : money(price)}${price == null ? '' : `<span class="muted" style="font-weight:400"> / ${$('input[name=payas]:checked', f)?.value === 'solo' ? 'acte' : period() === 'semaine' ? 'semaine' : '3 semaines'}</span>`}</b></label>`;
     };
     const solo = $('input[name=payas]:checked', f)?.value === 'solo';
     $$('[data-plabel]', f).forEach(x => { x.textContent = `· ${solo ? `${pay.solo_periods[x.dataset.plabel].label} par modèle` : pay.periods[x.dataset.plabel].label}`; });
@@ -498,7 +502,7 @@ function openPayment(box, pay, done) {
     const cf = $('#pf-c', f)?.closest('.field'); if (cf) cf.hidden = solo;
     $('#pf-items', f).innerHTML = (solo ? '' : pay.offers.filter(o => o.required).map(line).join(''))
       + fams.map(([k, label, list]) => { const n = list.filter(o => keep.has(o.key) || (!keep.size && o.key === 'CDI')).length;
-        return `<details class="pay-fam" data-fam="${k}" ${open.has(k) || list.some(o => keep.has(o.key)) || (!open.size && k === (solo ? 'immobilier' : 'travail')) ? 'open' : ''}><summary>${esc(label)} <span class="muted">· ${list.length} modules${n ? ` · ${n} choisi${n > 1 ? 's' : ''}` : ''}</span></summary>${list.map(line).join('')}</details>`; }).join('');
+        return `<details class="pay-fam" data-fam="${k}" ${open.has(k) || list.some(o => keep.has(o.key)) || (!open.size && k === (solo ? 'immobilier' : 'packs')) ? 'open' : ''}><summary>${esc(label)} <span class="muted">· ${list.length} modules${n ? ` · ${n} choisi${n > 1 ? 's' : ''}` : ''}</span></summary>${list.map(line).join('')}</details>`; }).join('');
     $$('[data-item]', f).forEach(c => c.onchange = () => { drawItems(); });
     total();
   };

@@ -2,7 +2,7 @@
 // la veille de la fin de sa formule — chaque semaine en Standard, toutes les 3 semaines en Premium — puis le jour où elle expire.
 import { all, update } from './store.mjs';
 import { dm } from './discord.mjs';
-import { OFFER_BY_KEY, PERIODS, subState, offerPrice } from '../shared/offers.mjs';
+import { OFFER_BY_KEY, PERIODS, subState, cartAmount, expandItems } from '../shared/offers.mjs';
 import { listCompanies } from './companies.mjs';
 import { postToCompany } from './company-channel.mjs';
 
@@ -19,8 +19,8 @@ export function renewalOf(user, services, now = Date.now()) {
   const items = Object.keys(subs).filter(k => OFFER_BY_KEY[k] && Math.abs(Date.parse(subState(subs[k], now).until || 0) - end) < 2 * DAY);
   if (!items.includes('acces')) items.unshift('acces');
   const period = Object.keys(subs).some(k => items.includes(k) && typeof subs[k] === 'object' && subs[k]?.premium_until && Math.abs(Date.parse(subs[k].premium_until) - end) < 2 * DAY) ? '3semaines' : 'semaine';
-  const amount = items.reduce((t, k) => t + (offerPrice(services, k, period) || 0), 0);
-  return { until: acc.until, end, items, period, amount, label: items.map(k => OFFER_BY_KEY[k]?.short || k).join(', ') };
+  const paid = expandItems(items).paid, amount = cartAmount(services, items, period) || 0;
+  return { until: acc.until, end, items: paid, period, amount, label: paid.map(k => OFFER_BY_KEY[k]?.short || k).join(', ') };
 }
 
 export async function remindRenewals(now = Date.now()) {

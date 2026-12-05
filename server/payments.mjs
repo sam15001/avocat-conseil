@@ -1,6 +1,6 @@
 // Paiements du service documentaire : déclaration par le client avec une preuve, décision d'un avocat, abonnements.
 import { all, get, update, now, getBlob } from './store.mjs';
-import { OFFERS, OFFER_BY_KEY, MODULE_KEYS, SOLO_KEYS, PERIODS, SOLO_PERIODS, periodInfo, subState, extendSub, credits } from '../shared/offers.mjs';
+import { OFFERS, OFFER_BY_KEY, MODULE_KEYS, SOLO_KEYS, PERIODS, SOLO_PERIODS, periodInfo, subState, extendSub, credits, expandItems } from '../shared/offers.mjs';
 import { rtdb } from './store.mjs';
 import { fail } from './http.mjs';
 import { dm, discordFetch } from './discord.mjs';
@@ -63,11 +63,11 @@ export async function decidePayment(id, decision, reason, actor) {
     for (const k of p.items) await rtdb.txn(`tables/users/${user.id}/acts/${k}/${t}`, v => (Number(v) || 0) + 1);
   } else if (decision === 'valide' && user) {
     subs = { ...(user.subs || {}) };
-    for (const k of p.items) subs[k] = extendSub(subs[k], p.period);
+    for (const k of expandItems(p.items).all) subs[k] = extendSub(subs[k], p.period);
     await update('users', user.id, { subs });
   }
   if (user?.discord_id) {
-    const until = p.solo ? `Vous pouvez rédiger 1 acte ${SOLO_PERIODS[p.period]?.tier} de chaque modèle payé.` : subs && Object.entries(subs).filter(([k]) => p.items.includes(k)).map(([k, v]) => `${OFFER_BY_KEY[k]?.short || k} jusqu’au ${new Date(v.until).toLocaleDateString('fr-FR', { timeZone: 'Europe/Paris' })}`).join(' · ');
+    const until = p.solo ? `Vous pouvez rédiger 1 acte ${SOLO_PERIODS[p.period]?.tier} de chaque modèle payé.` : subs && Object.entries(subs).filter(([k]) => p.items.includes(k) || (k === 'acces' && !p.items.some(x => OFFER_BY_KEY[x]?.pack))).map(([k, v]) => `${OFFER_BY_KEY[k]?.short || k} jusqu’au ${new Date(v.until).toLocaleDateString('fr-FR', { timeZone: 'Europe/Paris' })}`).join(' · ');
     await dm(user.discord_id, decision === 'valide'
       ? { title: 'Paiement validé', description: `Votre paiement de **${money(p.amount)}** (${itemsLabel(p)}, ${periodLabel(p)}) est validé par ${by}.\n\n${until}\n\nVous pouvez rédiger vos documents depuis votre espace client.` }
       : { title: 'Paiement refusé', description: `Votre paiement de **${money(p.amount)}** (${itemsLabel(p)}) a été refusé par ${by}.\n\n**Motif :** ${why}\n\nVous pouvez déclarer un nouveau paiement avec une preuve corrigée.` },

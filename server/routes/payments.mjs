@@ -2,7 +2,7 @@
 import { route } from '../router.mjs';
 import { json, readJson, str, int, fail } from '../http.mjs';
 import { all, get, insert, update, remove, now, putBlob, delBlob } from '../store.mjs';
-import { OFFERS, OFFER_BY_KEY, PERIODS, SOLO_PERIODS, FAMILIES, TIER_FEATURES, SOLO_KEYS, offerPrice, extendSub } from '../../shared/offers.mjs';
+import { OFFERS, OFFER_BY_KEY, PERIODS, SOLO_PERIODS, OFFER_FAMILIES as FAMILIES, TIER_FEATURES, SOLO_KEYS, offerPrice, extendSub, expandItems, cartAmount } from '../../shared/offers.mjs';
 import { draftRights, decidePayment, paymentView, proofOf, itemsLabel, money, settlePaymentMessage } from '../payments.mjs';
 import { companiesOf } from '../companies.mjs';
 import { sendFile, dm } from '../discord.mjs';
@@ -21,7 +21,7 @@ route('GET', '/api/payments', async ({ user }) => {
   const prices = Object.fromEntries(OFFERS.map(o => [o.key, Object.fromEntries(Object.keys(PERIODS).map(p => [p, offerPrice(services, o.key, p)]))]));
   const mine = (await all('payments')).filter(p => p.user_id === user.id).sort((a, b) => String(b.created_at).localeCompare(String(a.created_at)))
     .map(p => paymentView({ ...p, items: Array.isArray(p.items) ? p.items : Object.values(p.items || {}) }));
-  return json({ solo_periods: SOLO_PERIODS, offers: OFFERS.map(o => ({ key: o.key, label: o.label, short: o.short, family: o.family || null, required: !!o.required, individual: !!o.individual })), families: FAMILIES, features: TIER_FEATURES, periods: PERIODS, prices, methods: METHODS,
+  return json({ solo_periods: SOLO_PERIODS, offers: OFFERS.map(o => ({ key: o.key, label: o.label, short: o.short, family: o.family || null, required: !!o.required, individual: !!o.individual, ...(o.pack ? { pack: true, covers: o.covers } : {}) })), families: FAMILIES, features: TIER_FEATURES, periods: PERIODS, prices, methods: METHODS,
     rights: draftRights(user), payments: mine, companies: (await companiesOf({ ...user, role: 0 })).map(c => ({ id: c.id, name: c.name })) });
 }, { auth: 'user' });
 
@@ -34,13 +34,14 @@ route('POST', '/api/payments', async ({ req, user }) => {
   const acc = rights.subs.acces;
   // Actes rédigés en son nom propre (particulier) : l'accès au service B2B n'est pas demandé
   const soloOnly = !b.company_id && items.every(k => SOLO_KEYS.includes(k));
-  if (!soloOnly && !items.includes('acces') && !acc.active) fail(400, 'L’accès au service de rédaction est obligatoire : ajoutez-le à votre paiement.');
+  const withPack = items.some(k => OFFER_BY_KEY[k]?.pack);
+  if (!soloOnly && !withPack && !items.includes('acces') && !acc.active) fail(400, 'L’accès au service de rédaction est obligatoire : ajoutez-le à votre paiement.');
   // Les modules ne servent qu'avec l'accès : il doit couvrir toute la durée payée (1 jour de tolérance)
-  if (!soloOnly && !items.includes('acces') && Date.parse(acc.until) < Date.now() + (PERIODS[period].days - 1) * 864e5)
+  if (!soloOnly && !withPack && !items.includes('acces') && Date.parse(acc.until) < Date.now() + (PERIODS[period].days - 1) * 864e5)
     fail(400, `Votre accès au service expire le ${new Date(acc.until).toLocaleDateString('fr-FR', { timeZone: 'Europe/Paris' })}, avant la fin de cette formule : ajoutez l’accès à votre paiement.`);
   const services = await all('services');
-  const prices = items.map(k => offerPrice(services, k, period));
-  if (prices.some(p => p == null)) fail(400, 'Une formule choisie n’a pas de prix au catalogue. Contactez le cabinet.');
+  const total = cartAmount(services, items, period);
+  if (total == null) fail(400, 'Une formule choisie n’a pas de prix au catalogue. Contactez le cabinet.');
   const method = METHODS[b.method] ? b.method : fail(400, 'Choisissez le moyen de paiement.');
   const reference = str(b.reference, 'Référence', { optional: true, max: 120 });
   const pr = b.proof || {};
@@ -50,7 +51,7 @@ route('POST', '/api/payments', async ({ req, user }) => {
   if (mine.length >= 3) fail(429, 'Vous avez déjà 3 paiements en attente : patientez jusqu’à leur validation.');
   let company = null;
   if (b.company_id) company = (await companiesOf({ ...user, role: 0 })).find(c => c.id === Number(b.company_id))?.name || fail(400, 'Entreprise inconnue.');
-  const amount = prices.reduce((t, p) => t + p, 0);
+  const amount = total;
   const row = await insert('payments', { user_id: user.id, user_name: user.rp_name || displayName(user), company, period, items, amount, method, reference,
     status: 'attente', created_at: now(), ...(soloOnly ? { solo: true } : {}) });
   await putBlob(`payments/${row.id}`, { mime: pr.mime, data: pr.data });
@@ -88,11 +89,12 @@ route('GET', '/api/payments/:id/proof', async ({ params, user }) => {
 // ── Administration : abonnement enregistré directement (payé au cabinet en main propre, ou offert)
 async function grantSubscription(userIds, b, actor, company = null) {
   const period = PERIODS[b.period] ? b.period : fail(400, 'Choisissez la formule : Standard (1 semaine) ou Premium (3 semaines).');
-  const items = [...new Set(['acces', ...(Array.isArray(b.items) ? b.items : []).filter(k => OFFER_BY_KEY[k])])];
-  if (items.length < 2) fail(400, 'Choisissez au moins un module (CDI, CDD…).');
+  const chosen = [...new Set((Array.isArray(b.items) ? b.items : []).filter(k => OFFER_BY_KEY[k] && k !== 'acces'))];
+  if (!chosen.length) fail(400, 'Choisissez un pack ou au moins un module (CDI, CDD…).');
+  const items = chosen.some(k => OFFER_BY_KEY[k].pack) ? chosen : ['acces', ...chosen];
   const method = ['especes', 'virement', 'cheque', 'offert'].includes(b.method) ? b.method : 'especes';
   const services = await all('services');
-  const amount = method === 'offert' ? 0 : items.reduce((t, k) => t + (offerPrice(services, k, period) || 0), 0);
+  const amount = method === 'offert' ? 0 : cartAmount(services, items, period) || 0;
   const lawyer = (await all('lawyers')).find(l => l.user_id === actor.id);
   const by = lawyer?.display_name || actor.rp_name || displayName(actor);
   const users = [];
@@ -100,7 +102,7 @@ async function grantSubscription(userIds, b, actor, company = null) {
     const u = await get('users', id);
     if (!u) continue;
     const subs = { ...(u.subs || {}) };
-    for (const k of items) subs[k] = extendSub(subs[k], period);
+    for (const k of expandItems(items).all) subs[k] = extendSub(subs[k], period);
     await update('users', id, { subs });
     users.push(u);
   }

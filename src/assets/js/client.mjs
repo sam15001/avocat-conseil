@@ -15,7 +15,7 @@ function render() {
   app.innerHTML = dashShell({
     label: 'Espace client',
     title: `Bonjour ${esc(firstName(me))},`,
-    sub: 'Voici un aperçu de votre espace client.',
+    sub: `Voici un aperçu de votre espace client. <button type="button" class="btn btn-quiet btn-sm" data-goto-tab="profil" id="edit-name">Modifier mon nom</button>`,
     actions: `${discordBadge()}<button class="btn" data-goto="nouvelle">Nouvelle demande${ICONS.plus}</button>`,
     nav: [
       { key: 'tableau', icon: 'home', label: 'Mon espace' },
@@ -207,10 +207,10 @@ const loaders = {
     p.innerHTML = `<div class="grid-2">
       <div class="card"><h2>Compte Discord</h2>
         <div class="who" style="display:flex;gap:16px;align-items:center;margin:20px 0">${avatar(me).replace('<img', '<img style="width:64px;height:64px;border-radius:50%"')}<div><b>${esc(me.name)}</b><div class="muted">@${esc(me.username)}</div><div class="muted" style="font-size:.85rem">ID ${esc(me.discord_id)}</div></div></div>
-        <p class="muted">Rôle sur le site : <b style="color:var(--paper)">${esc(roleName(me.role))}</b>. Il est déterminé par vos rôles sur le serveur Discord du cabinet à chaque connexion.</p>
+        <p class="muted">Qualité : <b style="color:var(--paper)">${me.role >= 1 ? esc(roleName(me.role)) : `Particulier${companyData.companies.length ? ` · représentant de ${esc(companyData.companies.map(c => c.name).join(', '))}` : ''}`}</b>.${me.role >= 1 ? ' Déterminé par vos rôles sur le serveur Discord du cabinet.' : ' Le cabinet vous rattache à votre entreprise ; vos affaires personnelles restent à votre nom.'}</p>
         <p class="muted">Avocat référent : <b style="color:var(--paper)">${me.referent ? esc(me.referent.name) : 'pas encore attribué'}</b>.</p>
         <p class="muted">Membre depuis le ${fmtDate(me.created_at)}.</p></div>
-      <form class="card form" id="profile-form" novalidate><h2 style="margin:0">Identité RP</h2>
+      <form class="card form" id="profile-form" novalidate><h2 style="margin:0">Mon nom et mes coordonnées</h2>
         <p class="muted" style="margin:0">Ce nom remplace votre pseudo Discord partout sur le site (dossiers, rendez-vous, notifications). Il est transmis à votre avocat.</p>
         <div class="field"><label for="p-rp">Nom et prénom RP</label><input class="input" id="p-rp" name="rp_name" maxlength="80" placeholder="ex. Michael Castellano" value="${esc(me.rp_name || '')}"></div>
         <div class="field"><label for="p-phone">Téléphone en jeu</label><input class="input" id="p-phone" name="phone" maxlength="30" value="${esc(me.phone || '')}"></div>
@@ -223,6 +223,7 @@ const loaders = {
           await api('/me', { method: 'PATCH', body });
           me.rp_name = body.rp_name.trim() || null;
           document.querySelectorAll('.account-name').forEach(n => { n.textContent = me.rp_name || me.name; });
+          const h = document.querySelector('.dash-head h1'); if (h) h.textContent = `Bonjour ${firstName(me)},`;
           toast('Profil enregistré. Ce nom est maintenant affiché partout sur le site.');
         }
         catch (err) { toast(err.message, 'error'); }
