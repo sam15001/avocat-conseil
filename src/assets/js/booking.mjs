@@ -15,7 +15,7 @@ const state = {
   domains: pre ? [pre] : saved.domains || (saved.domain ? [saved.domain] : []),
   picks: pre ? [] : saved.picks || (saved.domain && saved.service ? [{ domain: saved.domain, name: saved.service }] : []),
   lawyer: params.get('avocat') ? Number(params.get('avocat')) : saved.lawyer || null,
-  date: saved.date || null, time: saved.time || null, reason: saved.reason || '', case_number: params.get('dossier') || saved.case_number || ''
+  date: saved.date || null, time: saved.time || null, reason: saved.reason || '', phone: saved.phone || '', case_number: params.get('dossier') || saved.case_number || ''
 };
 const picked = (d, n) => state.picks.some(p => p.domain === d && p.name === n);
 // Prestations du catalogue (hors « Autre demande ») pour des pôles, éventuellement un seul groupe
@@ -57,10 +57,8 @@ function bindNav(next) {
 function stepDomain() {
   const sel = state.domains.map(d => DOMAIN_BY_SLUG[d]).filter(Boolean);
   root.innerHTML = `<h2 tabindex="-1" style="font-size:var(--step-3)">Quels sont vos besoins ?</h2>
-    <p class="muted">Choisissez un ou plusieurs pôles, puis les prestations qui correspondent à votre situation. Vous pouvez en cocher plusieurs.</p>
     <div class="choice-grid domain-choices">${DOMAINS.map(x => `<button class="choice choice-icon" data-v="${x.slug}" aria-pressed="${state.domains.includes(x.slug)}">${ICONS[DOMAIN_ICON[x.slug]]}<strong>${esc(x.name)}</strong><small>${esc(x.tag)}</small></button>`).join('')}</div>
-    ${sel.length ? `<div class="select-all-bar"><button class="btn btn-ghost btn-sm" data-all="*">${allIn(state.domains) ? 'Tout désélectionner' : `Tout sélectionner (${countIn(state.domains)} prestations)`}</button>
-      <span class="muted">Idéal pour une entreprise qui souhaite une couverture complète.</span></div>` : ''}
+    ${sel.length ? `<div class="select-all-bar"><button class="btn btn-ghost btn-sm" data-all="*">${allIn(state.domains) ? 'Tout désélectionner' : `Tout sélectionner (${countIn(state.domains)} prestations)`}</button></div>` : ''}
     ${sel.map(d => `<div class="service-pick" id="services-${d.slug}">
       <div class="pick-head"><h3>${esc(d.name)} : quelles prestations ?</h3><button class="btn btn-quiet btn-sm" data-all="${d.slug}">${allIn([d.slug]) ? 'Tout désélectionner' : 'Tout le pôle'}</button></div>
       ${[...groupServices(catalog, d.slug), { group: 'Autre', items: [{ name: OTHER_SERVICE, description: 'Votre situation ne figure pas dans la liste : l’avocat la qualifiera avec vous.', price: undefined }] }].map(g => `
@@ -106,7 +104,7 @@ function stepLawyer() {
     root.innerHTML = `<h2 tabindex="-1" style="font-size:var(--step-3)">Votre avocat</h2>
       ${l && ref.active ? `<div class="referent-card">${l.photo ? `<img src="${esc(l.photo)}" alt="">` : `<span class="monogram">${esc(initials(l.display_name))}</span>`}
         <div><span class="muted" style="font-size:.85rem">Votre avocat référent</span><h3>Maître ${esc(l.display_name.replace(/^(Me|Maître)\s+/i, ''))}</h3>
-        <p class="muted" style="margin:0">Il suit l’ensemble de vos dossiers et connaît votre situation : vos rendez-vous sont pris avec lui.</p></div></div>
+</div></div>
         ${l.accepts_appointments && l.has_availability ? nav(true, 'Choisir un créneau', true) : `<div class="empty" style="margin-top:20px"><h3>Pas de créneau en ligne</h3><p>Votre avocat ne prend pas de rendez-vous en ligne en ce moment. Déposez une demande : il vous recontactera.</p><a class="btn" href="/espace-client.html?nouvelle=${state.domains[0] || ''}">Déposer une demande</a></div>${nav(true)}`}`
       : `<div class="empty"><h3>Votre avocat référent n’est plus disponible</h3><p>Le cabinet va vous attribuer un nouvel avocat. Contactez-nous ou déposez une demande en attendant.</p><a class="btn" href="/contact.html">Contacter le cabinet</a></div>${nav(true)}`}`;
     state.lawyer = ref.id;
@@ -128,7 +126,6 @@ function stepLawyer() {
       <small style="display:block;margin-top:6px">Reçoit le ${l.weekdays.sort().map(w => WEEKDAYS[w].toLowerCase()).join(', ')}</small></button>`;
   root.innerHTML = `<h2 tabindex="-1" style="font-size:var(--step-3)">Avec quel avocat ?</h2>
     <p class="muted">${state.domains.map(d => esc(domainName(d))).join(' + ')} · ${totalLine()}</p>
-    <p class="muted" style="font-size:.88rem">${n > 1 ? 'Nous vous proposons en priorité l’avocat qui couvre le plus de vos pôles : un seul interlocuteur pour l’ensemble de votre situation. ' : ''}L’avocat choisi devient votre avocat référent : il suivra vos dossiers suivants.</p>
     ${!available.length ? `<div class="empty"><h3>Aucun créneau ouvert</h3><p>Aucun avocat n'a encore publié ses disponibilités. Déposez une demande écrite : le cabinet vous proposera un rendez-vous.</p><a class="btn" href="/espace-client.html?nouvelle=${state.domains[0] || ''}">Déposer une demande</a></div>` : ''}
     ${top.length ? `<h3 class="lawyer-group">${n > 1 ? 'Recommandé pour votre demande' : 'Spécialistes de ce pôle'}</h3><div class="choice-grid">${top.map(card).join('')}</div>`
       : available.length ? '<p>Aucun spécialiste de ces pôles ne prend de rendez-vous en ce moment. Les avocats ci-dessous peuvent vous recevoir.</p>' : ''}
@@ -181,17 +178,20 @@ async function stepConfirm() {
     </dl>
     <form class="form" id="confirm-form" style="margin-top:28px" novalidate>
       ${cases.length ? `<div class="field"><label for="b-case">Rattacher à un dossier (facultatif)</label><select class="input" id="b-case" name="case_number"><option value="">Aucun dossier</option>${cases.map(c => `<option value="${esc(c.number)}" ${state.case_number === c.number ? 'selected' : ''}>${esc(c.number)} — ${esc(c.title)}</option>`).join('')}</select></div>` : ''}
+      <div class="field"><label for="b-phone">Numéro de téléphone</label><input class="input" id="b-phone" name="phone" type="tel" inputmode="tel" required maxlength="30" autocomplete="tel" value="${esc(state.phone || me?.phone || '')}"></div>
       <div class="field"><label for="b-reason">Motif du rendez-vous</label><textarea class="input" id="b-reason" name="reason" required minlength="5" maxlength="500" style="min-height:110px" placeholder="En quelques lignes : votre situation et ce que vous attendez du rendez-vous.">${esc(state.reason)}</textarea></div>
     </form>
     ${me ? nav(true, 'Confirmer le rendez-vous', true) : `${nav(true)}<div class="aside-box" style="position:static;margin-top:24px"><h3>Dernière étape : connexion</h3><p class="muted">Connectez-vous avec Discord pour confirmer. Vos choix sont conservés.</p><a class="btn btn-discord" data-login href="${loginUrl('/rendez-vous.html')}">Se connecter avec Discord</a></div>`}`;
-  const reason = $('#b-reason');
+  const reason = $('#b-reason'), phone = $('#b-phone');
   reason.oninput = () => { state.reason = reason.value; save(); };
+  phone.oninput = () => { state.phone = phone.value; save(); };
   $('[data-login]', root)?.addEventListener('click', () => { state.reason = reason.value; save(); });
   bindNav(async e => {
+    if (!/^[+\d][\d\s.\-()]{2,29}$/.test(phone.value.trim())) { phone.setAttribute('aria-invalid', 'true'); phone.focus(); return toast('Indiquez votre numéro de téléphone.', 'error'); }
     if (!reason.checkValidity()) { reason.setAttribute('aria-invalid', 'true'); reason.focus(); return toast('Indiquez le motif du rendez-vous (5 caractères minimum).', 'error'); }
     await withLoading(e.currentTarget, async () => {
       try {
-        await api('/appointments', { method: 'POST', body: { domain: state.domains[0], services: state.picks, lawyer_id: state.lawyer, date: state.date, time: state.time, reason: reason.value, case_number: $('#b-case')?.value || undefined } });
+        await api('/appointments', { method: 'POST', body: { domain: state.domains[0], services: state.picks, lawyer_id: state.lawyer, date: state.date, time: state.time, reason: reason.value, phone: phone.value.trim(), case_number: $('#b-case')?.value || undefined } });
         sessionStorage.removeItem(KEY);
         $$('#steps li').forEach(li => li.className = 'done');
         root.innerHTML = `<div class="empty" style="border-style:solid"><h3>Rendez-vous confirmé</h3>

@@ -17,7 +17,7 @@ async function apptViews(filter) {
     const u = U.get(a.client_id);
     return { id: a.id, date: a.date, time: a.time, duration: a.duration, domain: a.domain, domains: a.domains || [a.domain], service: a.service, services: a.services || null, reason: a.reason, status: a.status,
       lawyer_name: L.get(a.lawyer_id)?.display_name ?? null, lawyer_id: a.lawyer_id, case_id: a.case_id ?? null, case_number: C.get(a.case_id)?.number ?? null,
-      client_name: displayName(u), client_discord_id: u?.discord_id ?? null, client_id: a.client_id };
+      client_name: displayName(u), client_discord_id: u?.discord_id ?? null, client_id: a.client_id, client_phone: a.client_phone || u?.phone || null };
   });
 }
 const byWhen = (a, b) => (a.date + a.time).localeCompare(b.date + b.time);
@@ -46,7 +46,7 @@ async function book({ user, client, lawyerId, date, time, reason, domain, servic
   const key = slotKey(lawyerId, date, time);
   if (!await lockSlot(key, id)) fail(409, "Ce créneau vient d'être réservé. Choisissez-en un autre.");
   const appt = await insert('appointments', { case_id: caseRow?.id || null, client_id: client.id, lawyer_id: lawyerId, domain, service, ...(picks?.length ? { services: picks, domains: [...new Set(picks.map(x => x.domain))] } : {}), date, time,
-    duration: slot.duration, reason, status: 'confirme', created_by: createdBy.id }, { id });
+    duration: slot.duration, reason, status: 'confirme', created_by: createdBy.id, client_phone: client.phone || null }, { id });
   await setReferentIfNone(client.id, lawyerId);
   if (caseRow && !isClosed(caseRow.status)) {
     await update('cases', caseRow.id, { status: 'rdv', updated_at: now() });
@@ -57,7 +57,7 @@ async function book({ user, client, lawyerId, date, time, reason, domain, servic
   if (sent?.ok && sent.data?.id) await update('appointments', appt.id, { discord_message: sent.data.id });
   await dm(client.discord_id, { title: 'Rendez-vous confirmé', description: `Le ${formatDateFr(date, time)} avec ${lawyer.display_name}.${service ? `\n${picks?.length > 1 ? `Prestations (${picks.length})` : 'Prestation'} : ${service.length > 1500 ? service.slice(0, 1500) + '…' : service}` : ''}\nMotif : ${reason}` }, [['Mes rendez-vous', '/espace-client.html#rendez-vous']]);
   if (lawyer.discord_id && lawyer.discord_id !== client.discord_id) {
-    await dm(lawyer.discord_id, { title: 'Nouveau rendez-vous', description: `${displayName(client)} — ${formatDateFr(date, time)}\n${reason}` }, [['Mon calendrier', '/espace-avocat.html#calendrier']]);
+    await dm(lawyer.discord_id, { title: 'Nouveau rendez-vous', description: `${displayName(client)}${client.phone ? ` · 📞 ${client.phone}` : ''} — ${formatDateFr(date, time)}\n${reason}` }, [['Mon calendrier', '/espace-avocat.html#calendrier']]);
   }
   return appt;
 }
@@ -99,8 +99,12 @@ route('POST', '/api/appointments', async ({ req, user }) => {
   picks = picks.map(x => ({ domain: str(x?.domain, 'Domaine'), name: str(x?.name, 'Prestation', { max: 120 }) }));
   for (const x of picks) if (!DOMAIN_BY_SLUG[x.domain]) fail(400, 'Domaine juridique inconnu.');
   picks = picks.filter((x, i) => picks.findIndex(y => y.domain === x.domain && y.name === x.name) === i);
+  // Téléphone en jeu obligatoire : enregistré aussi sur le profil du client
+  const phone = str(b.phone, 'Numéro de téléphone', { min: 3, max: 30 });
+  if (!/^[+\d][\d\s.\-()]{2,29}$/.test(phone)) fail(400, 'Numéro de téléphone invalide.');
+  if (phone !== user.phone) await update('users', user.id, { phone });
   const appt = await book({
-    user, client: user, createdBy: user, caseRow, domain: picks[0]?.domain || domain, picks,
+    user, client: { ...user, phone }, createdBy: user, caseRow, domain: picks[0]?.domain || domain, picks,
     lawyerId: int(b.lawyer_id, 'Avocat'), date: str(b.date, 'Date'), time: str(b.time, 'Créneau'),
     service: picks.map(x => x.name).join(' · ') || null,
     reason: str(b.reason, 'Motif', { min: 5, max: 500 })
