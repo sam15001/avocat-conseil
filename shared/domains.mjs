@@ -226,16 +226,28 @@ export const PENAL_MODULE = [
     ['Demande de classement sans suite', 14900], ['Recours contre une décision judiciaire', 19900]] }
 ];
 
+// Grille 2026-12 : les prix ci-dessus sont la base d'origine ; ils sont multipliés selon la clientèle visée
+// (salaires de 3 à 6 millions $ par semaine). Le pénal courant reste abordable pour un particulier, le B2B monte davantage.
+export function priceFactor(domain, group) {
+  if (/^Service B2B/.test(group)) return 8;
+  if (/^(Modules documentaires|Rédaction d'actes)/.test(group)) return 4;
+  if (/Représentation continue · Particulier/i.test(group)) return 3;
+  if (domain === 'penal' || /^(Contrats de représentation continue|Conseil juridique|Représentation au tribunal|Suivi sur dossier|Honoraires)/.test(group)) return 5;
+  return 1;
+}
+export const scalePrice = (price, k) => price === null || price === undefined || k === 1 ? price : Math.max(0, Math.round(price * k / 1000) * 1000 - 100);
+
 // Lignes initiales de la table « services » (générées dans db/schema.sql par scripts/seed-services.mjs)
+// base : prix d'origine (avant la grille 2026-12), price : prix en vigueur
 export function seedServiceRows() {
   const rows = [];
   let order = 0;
-  for (const g of PENAL_MODULE) for (const [name, price] of g.items) rows.push({ domain: 'penal', group: g.group, name, description: '', price, unit: '/ acte', sort: order++ });
+  for (const g of PENAL_MODULE) for (const [name, price] of g.items) rows.push({ domain: 'penal', group: g.group, name, description: '', base: price, price: scalePrice(price, priceFactor('penal', g.group)), unit: '/ acte', sort: order++ });
   for (const d of DOMAINS) {
     if (d.slug === 'penal') continue;
     for (const [name, description] of d.services) rows.push({ domain: d.slug, group: 'Accompagnement', name, description, price: null, unit: '', sort: order++ });
   }
-  for (const g of DOC_MODULES) for (const [name, price, unit = M, description = ''] of g.items) rows.push({ domain: g.domain, group: g.group, name, description, price, unit, sort: order++ });
+  for (const g of DOC_MODULES) for (const [name, price, unit = M, description = ''] of g.items) rows.push({ domain: g.domain, group: g.group, name, description, base: price, price: scalePrice(price, priceFactor(g.domain, g.group)), unit, sort: order++ });
   return rows;
 }
 
