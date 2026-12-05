@@ -13,7 +13,7 @@ export const DOMAINS = [
       ['Défense devant le tribunal', "Préparation de l'audience, plaidoirie et gestion des témoins."],
       ['Contestation des accusations', "Analyse des preuves, des rapports de police et des vices de procédure."],
       ['Demande de réduction de peine', "Requêtes motivées auprès du juge, négociation avec le procureur."],
-      ['Libération sous caution', "Demande de mise en liberté lorsque le règlement du serveur le prévoit."]
+      ['Libération sous caution', "Demande de mise en liberté contre caution : possible pour un délit, exclue pour un crime (Code de procédure pénale, art. 405-5)."]
     ]
   },
   {
@@ -220,7 +220,7 @@ export const PENAL_MODULE = [
     ["Défense dans une affaire de trafic", 29900], ['Défense dans une affaire de violences', 24900]] },
   { group: 'Recours et contestations', items: [
     ["Demande d'annulation de procédure", 19900], ["Contestation d'une preuve", 14900], ["Contestation d'une saisie judiciaire", 12900],
-    ['Demande de réduction de peine', 14900], ['Demande de révision de peine', 17900], ['Demande de grâce présidentielle', 29900],
+    ['Demande de réduction de peine', 14900], ['Demande de révision de peine', 17900], ['Demande de grâce auprès du Gouverneur', 29900],
     ['Demande de réexamen judiciaire', 19900]] },
   { group: 'Documents et actes judiciaires', items: [
     ['Lettre de mise en demeure judiciaire', 7900], ['Dépôt de plainte', 5900], ['Constitution de partie civile', 12900],

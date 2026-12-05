@@ -1460,3 +1460,29 @@ table.compta td:not(:first-child), table.compta th:not(:first-child) { text-alig
   .calc-row .field:first-child, .calc-row .calc-s { grid-column: 1 / -1; }
   .calc-row .btn { height: auto; }
 }
+
+/* ── Espace avocat : registre des prestations ─────────────────────────────── */
+.reg-gaps { margin: 0 0 18px; padding: 12px 16px; border: 1px solid var(--line); border-left: 3px solid var(--bronze); border-radius: var(--radius); background: var(--ink); }
+.reg-gaps summary { cursor: pointer; font-weight: 600; }
+.reg-gaps ul { margin: 10px 0 2px; padding-left: 18px; color: var(--paper-dim); line-height: 1.55; }
+.reg-count { margin: 0 0 6px; font-size: .85rem; color: var(--muted); }
+.reg-dom { margin: 26px 0 4px; font-size: 1.35rem; }
+.reg-group { margin: 14px 0 6px; font-size: .72rem; letter-spacing: .14em; text-transform: uppercase; color: var(--bronze); font-weight: 600; }
+.reg-item { border: 1px solid var(--line); border-radius: var(--radius); background: var(--ink); margin-bottom: 6px; }
+.reg-item[open] { border-color: var(--bronze-lo); }
+.reg-item summary { display: flex; justify-content: space-between; gap: 14px; align-items: baseline; padding: 12px 16px; cursor: pointer; list-style: none; }
+.reg-item summary::-webkit-details-marker { display: none; }
+.reg-name { font-weight: 600; }
+.reg-price { flex: none; font-size: .9rem; color: var(--bronze); white-space: nowrap; }
+.reg-body { padding: 0 16px 14px; border-top: 1px solid var(--line); }
+.reg-q { margin: 12px 0 4px; }
+.reg-row { display: grid; grid-template-columns: 150px 1fr; gap: 12px; margin-top: 10px; }
+.reg-row p { margin: 0; }
+.reg-k { font-size: .72rem; letter-spacing: .1em; text-transform: uppercase; color: var(--muted); padding-top: 3px; }
+.reg-row blockquote { margin: 0; padding: 8px 12px; border-left: 3px solid var(--bronze); background: rgba(176,141,87,.08); font-style: italic; }
+.reg-refs { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.reg-refs li { display: flex; flex-wrap: wrap; gap: 4px 10px; }
+.reg-refs a { color: var(--paper); text-decoration: none; border-bottom: 1px solid var(--bronze-lo); }
+.reg-refs span { color: var(--paper-dim); }
+.reg-warn { margin: 12px 0 0; padding: 8px 12px; border-radius: var(--radius); background: rgba(200,120,60,.10); border: 1px solid rgba(200,120,60,.35); font-size: .92rem; }
+@media (max-width: 640px) { .reg-row { grid-template-columns: 1fr; gap: 4px; } }

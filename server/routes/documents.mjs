@@ -49,6 +49,7 @@ async function readDoc(req, user) {
     : (await companiesOf(user)).find(c => c.id === Number(b.company_id)) || fail(403, 'Choisissez une entreprise dont vous êtes représentant auprès du cabinet.');
   const src = b.fields || {};
   const fields = Object.fromEntries(d.fields.map(f => [f.k, fieldValue(f, src[f.k])]));
+  const bad = d.check?.(fields); if (bad) fail(400, bad);
   // L'autre partie (salarié ou cocontractant)
   let party = null;
   if (d.party) {

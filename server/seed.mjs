@@ -1,7 +1,7 @@
 // Contenu de départ, inséré une seule fois dans une base Firebase vide :
 // catalogue des prestations (module pénal + actes) et 3 actualités d'exemple.
 import { rtdb } from './store.mjs';
-import { seedServiceRows, DOC_MODULES } from '../shared/domains.mjs';
+import { seedServiceRows, DOC_MODULES, DOMAINS } from '../shared/domains.mjs';
 import { all, insert } from './store.mjs';
 import { REVERT, ADDED } from './revert-legal.mjs';
 
@@ -81,11 +81,12 @@ async function seedCompanies() {
 //  v6 : catalogue élargi (prestataires, partenaires, particuliers, sur mesure) : toute ligne absente est ajoutée.
 //  v7 : ce qui se paie au rendez-vous (module pénal, consultations, conseil) est facturé « / acte » et non « / mois ».
 //  v8 : grille 2026-12 (prix × 3 à 8 selon la clientèle) : seuls les prix encore à leur valeur d'origine changent.
+//  v10 : conformité LégiFrat : la grâce relève du Gouverneur (Constitution, art. 8), caution selon le CPP 405-5.
 //  v9 : prix d'entrée (consultations, interpellation) et accès B2B revus ; « Heure d'avocat » remplace junior et senior.
 // Ce que le cabinet a déjà modifié (prix, texte) n'est jamais écrasé.
 async function upgradeCatalog() {
   let from = 0;
-  const r = await rtdb.txn('meta/catalog_v', v => { from = Number(v) || 0; return from >= 9 ? undefined : 9; });
+  const r = await rtdb.txn('meta/catalog_v', v => { from = Number(v) || 0; return from >= 10 ? undefined : 10; });
   if (!r.committed) return;
   const services = await all('services');
   const key = (d, n) => `${d}|${String(n).toLowerCase()}`;
@@ -154,6 +155,12 @@ async function upgradeCatalog() {
       const cur = byKey.get(key(row.domain, row.name));
       if (cur && Number(cur.price) === Number(row.base) && !patch[`tables/services/${cur.id}`]) patch[`tables/services/${cur.id}/price`] = row.price;
     }
+  }
+  if (from < 10) {
+    const g = byKey.get(key('penal', 'Demande de grâce présidentielle'));
+    if (g && !byKey.has(key('penal', 'Demande de grâce auprès du Gouverneur'))) patch[`tables/services/${g.id}/name`] = 'Demande de grâce auprès du Gouverneur';
+    const c = byKey.get(key('penal', 'Libération sous caution'));
+    if (c && c.description === 'Demande de mise en liberté lorsque le règlement du serveur le prévoit.') patch[`tables/services/${c.id}/description`] = DOMAINS[0].services.find(x => x[0] === 'Libération sous caution')[1];
   }
   if (from < 9) {
     // Prix ajustés : seulement s'ils sont encore à la valeur de la grille v8 (ou d'origine)

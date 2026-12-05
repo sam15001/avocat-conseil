@@ -1,10 +1,12 @@
 // Espace avocat
+import { loadServices } from './app.mjs';
 import { api, $, $$, esc, toast, tabs, requireRole, statusPill, domainName, fmtDate, fmtDateTime, fmtDay, withLoading, confirmModal, modal, dashShell, discordBadge, kpiCard, sendToEmployee, dollars } from './app.mjs';
 import { conventionModal } from './convention.mjs';
 import { contractsPanel } from './contrats.mjs';
 import { renderAgenda } from './agenda.mjs';
 import { lawyerFields, bindPhoto, readLawyerForm } from './lawyer-form.mjs';
-import { WEEKDAYS, categoryPill } from './domains.mjs';
+import { WEEKDAYS, categoryPill, DOMAINS, fmtPrice } from './domains.mjs';
+import { entryFor, codeName, codeUrl, GAPS, VERIFIED_ON } from './registre.mjs';
 
 const app = $('#app');
 const me = await requireRole(1, app);
@@ -24,6 +26,7 @@ function render() {
       { key: 'disponibilites', icon: 'clock', label: 'Disponibilités' },
       { key: 'contrats', icon: 'pen', label: 'Contrats' },
       { key: 'rediger', icon: 'pen', label: 'Rédiger un acte' },
+      { key: 'registre', icon: 'scales', label: 'Registre des prestations' },
       { key: 'paiements', icon: 'check', label: 'Paiements' },
       { key: 'remuneration', icon: 'coins', label: 'Ma rémunération' },
       { key: 'fiche', icon: 'user', label: 'Ma fiche' },
@@ -56,6 +59,48 @@ const table = list => `<div class="table-wrap"><table class="data stack"><thead>
 document.addEventListener('click', e => { const tr = e.target.closest('tr[data-href]'); if (tr && !e.target.closest('a,button')) location.href = tr.dataset.href; });
 
 const loaders = {
+  // Registre : chaque prestation expliquée, avec ses textes LégiFrat, pour répondre au client
+  async registre() {
+    const p = panel('registre');
+    p.innerHTML = '<span class="loader">Chargement</span>';
+    const list = (await loadServices()).map(s => ({ ...s, e: entryFor(s) }));
+    const doms = DOMAINS.filter(d => list.some(s => s.domain === d.slug));
+    let dom = '';
+    const hay = s => `${s.name} ${s.group_name} ${s.e.q} ${s.e.when} ${s.e.d} ${s.e.w} ${s.e.r.map(x => `${codeName(x[0])} ${x[1]} ${x[2]}`).join(' ')}`.toLowerCase();
+    const ref = ([c, a, t]) => `<li><a href="${codeUrl(c)}" target="_blank" rel="noopener"><b>${esc(codeName(c))}, art. ${esc(a)}</b></a><span>${esc(t)}</span></li>`;
+    const item = s => `<details class="reg-item" data-reg="${esc(s.name)}"><summary><span class="reg-name">${esc(s.name)}</span><span class="reg-price">${esc(fmtPrice(s.price, s.price_unit))}</span></summary>
+      <div class="reg-body">
+        ${s.e.q ? `<p class="reg-q">${esc(s.e.q)}</p>` : ''}
+        ${s.e.when ? `<div class="reg-row"><span class="reg-k">Quand la proposer</span><p>${esc(s.e.when)}</p></div>` : ''}
+        ${s.e.d ? `<div class="reg-row"><span class="reg-k">À dire au client</span><blockquote>« ${esc(s.e.d)} »</blockquote></div>` : ''}
+        <div class="reg-row"><span class="reg-k">Textes LégiFrat</span>${s.e.r.length ? `<ul class="reg-refs">${s.e.r.map(ref).join('')}</ul>` : '<p class="muted">Aucun article applicable.</p>'}</div>
+        ${s.e.w ? `<p class="reg-warn">${esc(s.e.w)}</p>` : ''}
+      </div></details>`;
+    const draw = () => {
+      const q = $('#reg-q', p).value.trim().toLowerCase();
+      const shown = list.filter(s => (!dom || s.domain === dom) && (!q || hay(s).includes(q)));
+      $('#reg-n', p).textContent = `${shown.length} prestation${shown.length > 1 ? 's' : ''}`;
+      const out = [];
+      for (const d of doms) {
+        const ds = shown.filter(s => s.domain === d.slug); if (!ds.length) continue;
+        const groups = [...new Set(ds.map(s => s.group_name))];
+        out.push(`<h3 class="reg-dom">${esc(d.name)}</h3>${groups.map(g => `<p class="reg-group">${esc(g)}</p>${ds.filter(s => s.group_name === g).map(item).join('')}`).join('')}`);
+      }
+      $('#reg-list', p).innerHTML = out.join('') || '<p class="muted">Aucune prestation ne correspond.</p>';
+      if (q && shown.length <= 3) $$('#reg-list details', p).forEach(x => { x.open = true; });
+    };
+    p.innerHTML = `<div class="lib reg">
+      <div class="lib-head"><p class="lib-eyebrow">Registre des prestations</p><h3>Expliquer chaque prestation au client</h3>
+        <p class="muted">Ce qu’elle comprend, quand la proposer, la phrase à dire et les articles de LégiFrat qui s’appliquent. Textes vérifiés sur legifrat.fr le ${esc(VERIFIED_ON)}.</p></div>
+      <label class="lib-search"><span class="sr-only">Rechercher une prestation</span><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+        <input type="search" id="reg-q" placeholder="Garde à vue, caution, bail, licenciement, 610-4…" autocomplete="off"></label>
+      <div class="lib-chips" role="tablist"><button data-dom="" aria-selected="true">Tout</button>${doms.map(d => `<button data-dom="${d.slug}" aria-selected="false">${esc(d.name)}</button>`).join('')}</div>
+      <details class="reg-gaps"><summary>Ce que LégiFrat ne prévoit pas</summary><ul>${GAPS.map(g => `<li>${esc(g)}</li>`).join('')}</ul></details>
+      <p class="reg-count" id="reg-n"></p><div id="reg-list"></div></div>`;
+    $('#reg-q', p).oninput = draw;
+    $$('[data-dom]', p).forEach(b => b.onclick = () => { dom = b.dataset.dom; $$('[data-dom]', p).forEach(x => x.setAttribute('aria-selected', String(x === b))); draw(); });
+    draw();
+  },
   async remuneration() {
     const p = $('[data-panel="remuneration"]');
     p.innerHTML = '<span class="loader">Chargement</span>';

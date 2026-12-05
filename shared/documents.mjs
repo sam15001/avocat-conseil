@@ -49,37 +49,42 @@ const P_REF = { id: 'p_ref', title: 'Relecture par l’avocat référent', text:
 
 // ── Actes immobiliers
 const PREAVIS = ['24 heures', '48 heures', '72 heures', '7 jours'];
+// Code de la propriété immobilière de FratWorld (legifrat.fr) : références vérifiées le 5 décembre 2026
+const CPI = a => `(Code de la propriété immobilière, art. ${a})`;
 const GRACE = ['24 heures', '48 heures', '72 heures'];
 const NATURES = ['Appartement', 'Maison', 'Villa', 'Local commercial', 'Entrepôt', 'Garage', 'Terrain', 'Autre bien'];
-const COPIES = ['Exemplaires', ['Le présent acte est établi par écrit et signé électroniquement par les parties. Chaque partie en conserve un exemplaire, avec la version validée par le cabinet Dominion Law Firm.']];
-const NO_SELF_HELP = 'Le Bailleur s’interdit tout changement de serrure, toute coupure d’accès et toute expulsion de sa propre initiative : la libération forcée des lieux ne peut résulter que d’une décision de justice.';
-const depotTxt = (f, who) => Number(f.depot) > 0 ? [`${who} verse à la signature un dépôt de garantie de ${$$(f.depot)}. Il est restitué dans les 72 heures suivant la remise des clés, déduction faite des seules sommes restant dues et des réparations justifiées par l’état des lieux de sortie.`] : ['Aucun dépôt de garantie n’est demandé.'];
+const COPIES = ['Exemplaires', ['Le présent acte est établi par écrit, en deux exemplaires, et signé électroniquement par les parties. Chaque partie conserve le sien et le présente sur demande des autorités ou d’un juge ; la version validée par le cabinet Dominion Law Firm fait foi.']];
+const NO_SELF_HELP = `Le Bailleur s’interdit tout changement de serrure, toute coupure d’accès et toute expulsion de sa propre initiative : la libération forcée des lieux ne peut résulter que d’une décision de justice ${CPI('710-4 et 710-5')}.`;
+const depotTxt = (f, who) => Number(f.depot) > 0 ? [`${who} verse à la signature un dépôt de garantie de ${$$(f.depot)}, qui n’excède pas une semaine de loyer ${CPI('610-3')}. Il est restitué dans les 72 heures suivant la remise des clés, déduction faite des seules sommes restant dues et des réparations justifiées par l’état des lieux de sortie.`] : ['Aucun dépôt de garantie n’est demandé.'];
 const bailEnd = f => ['Résiliation', [
-  `Chaque partie peut mettre fin au bail par écrit, en respectant un préavis de ${f.preavis || '72 heures'} à compter de la remise du congé.`,
-  `Tout loyer impayé à son échéance, après une mise en demeure écrite restée sans effet pendant ${f.grace || '48 heures'}, permet au Bailleur de résilier le bail sans préavis.`,
+  `Chaque partie peut mettre fin au bail à tout moment par écrit, avec un préavis de 72 heures à compter de la remise du congé ${CPI('610-4')}.`,
+  `Tout loyer impayé à son échéance permet au Bailleur de résilier le bail par écrit, sans préavis ${CPI('610-5')}. Il s’engage toutefois à adresser d’abord une mise en demeure et à laisser au Locataire ${f.grace || '48 heures'} pour payer.`,
   NO_SELF_HELP]];
+// Dépôt de garantie plafonné à une semaine de loyer
+const depotMax = f => Number(f.depot) > Number(f.loyer) ? 'Le dépôt de garantie ne peut pas dépasser une semaine de loyer (Code de la propriété immobilière, art. 610-3).' : null;
 const isLandlord = f => !/locataire|preneur/i.test(String(f.auteur || ''));
 
 const IMMO_DOCS = [
-  { key: 'bail_habitation', individual: true, selfLabel: () => 'LE BAILLEUR', family: 'immobilier', service: 'Bail d\'habitation', title: 'Bail d’habitation', party: TIERS('LE LOCATAIRE', 'Le locataire'),
+  { key: 'bail_habitation', individual: true, selfLabel: () => 'LE BAILLEUR', family: 'immobilier', service: 'Bail d\'habitation', title: 'Bail d’habitation', check: depotMax, party: TIERS('LE LOCATAIRE', 'Le locataire'),
     fields: [T('logement', 'Adresse du logement'), S('nature', 'Type de logement', NATURES.slice(0, 3).concat(['Autre bien'])), S('meuble', 'Logement', ['Vide', 'Meublé']),
       TA('designation', 'Description (pièces, équipements, place de stationnement…)'), M('loyer', 'Loyer par semaine ($)'), opt(T('charges', 'Charges comprises dans le loyer', { placeholder: 'Ex. : eau et électricité' })),
       opt(M('depot', 'Dépôt de garantie ($)')), D('debut', 'Entrée dans les lieux'), T('duree', 'Durée du bail', { placeholder: 'Ex. : 4 semaines, renouvelable' }),
-      S('preavis', 'Préavis de résiliation', PREAVIS, { value: '72 heures' }), S('grace', 'Délai après mise en demeure pour impayé', GRACE, { value: '48 heures' }), opt(N('occupants', 'Nombre maximal d’occupants', { min: 1, max: 20 }))],
+      S('grace', 'Délai laissé après mise en demeure pour impayé', GRACE, { value: '48 heures' }), opt(N('occupants', 'Nombre maximal d’occupants', { min: 1, max: 20 }))],
     body: (f, c) => [
       ['Parties', [...parties(c, 'le Bailleur', 'le Locataire')]],
-      ['Objet et désignation', [`Le Bailleur donne en location au Locataire, à usage exclusif d’habitation, le logement ${f.meuble === 'Meublé' ? 'meublé ' : ''}suivant : ${String(f.nature).toLowerCase()} situé à ${f.logement}.`, ...bullets(f.designation),
+      ['Objet et désignation', [`Le Bailleur donne en location au Locataire, à usage exclusif d’habitation, le logement ${f.meuble === 'Meublé' ? 'meublé ' : ''}suivant : ${String(f.nature).toLowerCase()} situé${/^(maison|villa)/i.test(f.nature) ? 'e' : ''} à ${f.logement}.`, ...bullets(f.designation),
         ...(f.occupants ? [`Le logement est occupé par ${f.occupants} personne(s) au plus.`] : [])]],
       ['Durée', [`Le bail prend effet le ${dFr(f.debut)} pour une durée de ${f.duree}.`]],
       ['Loyer', [`Le loyer est de ${$$(f.loyer)} par semaine, payable d’avance${f.charges ? `, charges comprises (${f.charges})` : ''}. Le Bailleur remet une quittance au Locataire sur simple demande.`]],
       ['Dépôt de garantie', depotTxt(f, 'Le Locataire')],
       ['Obligations du Bailleur', ['Le Bailleur remet un logement en bon état d’usage, en garantit la jouissance paisible et effectue les réparations qui ne relèvent pas de l’entretien courant.']],
-      ['Obligations du Locataire', ['Le Locataire paie le loyer aux échéances, use paisiblement du logement, l’entretient, répond des dégradations qu’il cause et ne le sous-loue pas sans l’accord écrit du Bailleur.', 'Il permet l’accès au logement pour les réparations urgentes, après avoir été prévenu.']],
+      ['Obligations du Locataire', ['Le Locataire paie le loyer aux échéances, use paisiblement du logement, l’entretient, répond des dégradations qu’il cause et ne le sous-loue pas sans l’accord écrit du Bailleur.']],
+      ['Accès au logement', [`Le Bailleur n’entre dans le logement qu’avec l’accord du Locataire, sauf urgence ${CPI('610-6')}.`]],
       ['État des lieux', ['Un état des lieux est établi contradictoirement à l’entrée et à la sortie. À défaut d’état des lieux d’entrée, le logement est présumé remis en bon état.']],
       bailEnd(f), COPIES, LITIGES] },
-  { key: 'bail_commercial', individual: true, selfLabel: () => 'LE BAILLEUR', family: 'immobilier', service: 'Bail commercial immobilier', title: 'Bail commercial', party: TIERS('LE PRENEUR', 'Le preneur'),
+  { key: 'bail_commercial', individual: true, selfLabel: () => 'LE BAILLEUR', family: 'immobilier', service: 'Bail commercial immobilier', title: 'Bail commercial', check: depotMax, party: TIERS('LE PRENEUR', 'Le preneur'),
     fields: [T('local', 'Local loué (adresse)'), opt(TA('designation', 'Description du local')), T('usage', 'Activité autorisée'), M('loyer', 'Loyer par semaine ($)'), opt(M('depot', 'Dépôt de garantie ($)')),
-      D('debut', 'Prise d’effet'), T('duree', 'Durée'), S('preavis', 'Préavis de résiliation', PREAVIS, { value: '7 jours' }), S('grace', 'Délai après mise en demeure pour impayé', GRACE, { value: '48 heures' }),
+      D('debut', 'Prise d’effet'), T('duree', 'Durée'), S('grace', 'Délai laissé après mise en demeure pour impayé', GRACE, { value: '48 heures' }),
       S('travaux', 'Travaux d’aménagement par le Preneur', ['Interdits sans accord écrit', 'Autorisés, à ses frais', 'Autorisés, remise en état en fin de bail'])],
     body: (f, c) => [
       ['Parties', [...parties(c, 'le Bailleur', 'le Preneur')]],
@@ -107,11 +112,11 @@ const IMMO_DOCS = [
       'Cette quittance libère le Locataire du loyer de cette période, sous réserve de l’encaissement effectif du paiement.']]] },
   { key: 'conge_bail', individual: true, selfLabel: f => isLandlord(f) ? 'LE BAILLEUR' : 'LE LOCATAIRE', family: 'immobilier', service: 'Congé et résiliation du bail', title: 'Lettre de congé', party: { ...TIERS('LE DESTINATAIRE', 'Le destinataire'), ack: true },
     fields: [S('auteur', 'Qui donne congé ?', ['Le bailleur donne congé au locataire', 'Le locataire donne congé au bailleur']), T('logement', 'Adresse du bien'), opt(T('bail', 'Bail concerné (date)')),
-      D('date', 'Date de remise du congé'), S('preavis', 'Préavis prévu au bail', PREAVIS, { value: '72 heures' }), opt(TA('motif', 'Motif (facultatif)'))],
+      D('date', 'Date de remise du congé'), opt(TA('motif', 'Motif (facultatif)'))],
     body: (f, c) => { const me = isLandlord(f) ? 'le Bailleur' : 'le Locataire', other = isLandlord(f) ? 'le Locataire' : 'le Bailleur';
       return [['Parties', parties(c, me, other)],
         ['Congé', [`Par la présente, ${me} met fin au bail${f.bail ? ` du ${f.bail}` : ''} portant sur le bien situé à ${f.logement}.`, ...(f.motif ? [`Motif : ${f.motif}.`] : [])]],
-        ['Date de fin', [`Le congé est remis le ${dFr(f.date)}. Conformément au préavis prévu au bail, le bail prend fin ${f.preavis} après cette remise.`]],
+        ['Date de fin', [`Le congé est remis par écrit le ${dFr(f.date)}. Le bail prend fin 72 heures après cette remise ${CPI('610-4')}.`]],
         ['Sortie des lieux', ['Les clés sont restituées et un état des lieux de sortie est établi contradictoirement au plus tard à la date de fin du bail. Le dépôt de garantie est restitué dans les conditions prévues au bail.',
           ...(isLandlord(f) ? [NO_SELF_HELP] : [])]]]; } },
   { key: 'mise_en_demeure_loyer', individual: true, selfLabel: () => 'LE BAILLEUR', family: 'immobilier', service: 'Mise en demeure pour loyers impayés', title: 'Mise en demeure de payer les loyers', party: { ...TIERS('LE LOCATAIRE', 'Le locataire'), ack: true },
@@ -132,7 +137,7 @@ const IMMO_DOCS = [
       ['Engagement', [`Le Vendeur s’engage à vendre à l’Acquéreur, qui s’engage à l’acheter, le bien suivant : ${String(f.nature).toLowerCase()} situé à ${f.bien}.`, ...bullets(f.designation)]],
       ['Prix', [`Le prix est fixé à ${$$(f.prix)}.${Number(f.acompte) > 0 ? ` Un acompte de ${$$(f.acompte)} est versé à la signature et s’impute sur le prix.` : ''}`]],
       ...(f.conditions ? [['Conditions suspensives', bullets(f.conditions)]] : []),
-      ['Acte de vente', [`L’acte de vente est signé au plus tard le ${dFr(f.limite)}. Jusque-là, le Vendeur s’interdit de vendre, louer ou engager le bien au profit d’un tiers.`]],
+      ['Acte de vente', [`L’acte de vente, écrit et signé par les deux parties en deux exemplaires ${CPI('210-2')}, est signé au plus tard le ${dFr(f.limite)}. Jusque-là, le Vendeur s’interdit de vendre, louer ou engager le bien au profit d’un tiers.`]],
       ['Défaillance', [Number(f.acompte) > 0 ? 'Si l’Acquéreur renonce sans motif prévu à la présente promesse, l’acompte reste acquis au Vendeur. Si le Vendeur renonce, il restitue l’acompte et verse une somme égale à titre d’indemnité. Si une condition suspensive n’est pas réalisée, l’acompte est restitué intégralement.' : 'La partie qui renonce sans motif prévu à la présente promesse répond du préjudice causé à l’autre partie.']], COPIES, LITIGES] },
   { key: 'vente_immobiliere', individual: true, selfLabel: () => 'LE VENDEUR', family: 'immobilier', service: 'Acte de vente immobilière', title: 'Acte de vente immobilière', party: TIERS('L’ACQUÉREUR', 'L’acquéreur'),
     fields: [S('nature', 'Nature du bien', NATURES), T('bien', 'Adresse du bien'), TA('designation', 'Description du bien (pièces, surface, annexes)'), opt(T('origine', 'Origine de propriété', { placeholder: 'Ex. : acquis auprès de … le …' })),
@@ -143,7 +148,8 @@ const IMMO_DOCS = [
       ['Prix et paiement', [`La vente est consentie pour un prix de ${$$(f.prix)}, payé ${f.paiement.toLowerCase()}.`, ...(f.paiement.startsWith('En plusieurs') && f.echeancier ? ['Échéancier :', ...bullets(f.echeancier), 'Toute échéance impayée rend immédiatement exigible le solde du prix.'] : []), 'Chaque paiement est inscrit au registre des parties.']],
       ['Transfert de propriété', [`La propriété est transférée à la signature du présent acte. L’Acquéreur entre en jouissance et reçoit les clés le ${dFr(f.jouissance)}.`, `Le bien est vendu ${f.occupation.toLowerCase()}.`]],
       ['Déclarations du Vendeur', ['Le Vendeur déclare être le seul propriétaire du bien, avoir la capacité de le vendre et ne connaître aucun litige le concernant.', f.charges ? 'Il déclare les servitudes, dettes ou charges suivantes :' : 'Il déclare que le bien n’est grevé d’aucune servitude, dette ou charge.', ...(f.charges ? bullets(f.charges) : [])]],
-      ['Formalités', ['Les parties accomplissent les formalités administratives requises pour rendre la vente opposable à tous. Le cabinet peut s’en charger à leur demande.']],
+      ['Paiement du prix', [`Le paiement se prouve par tout moyen, notamment un virement ou un reçu signé du Vendeur ${CPI('210-6')}.`]],
+      ['Enregistrement', [`La vente est inscrite au registre foncier tenu par le Bureau du Gouverneur dans les 7 jours suivant la signature ${CPI('310-2')}. À défaut, elle reste valable entre les parties mais n’est pas opposable aux tiers ${CPI('310-3')}. Le cabinet peut s’en charger à la demande des parties.`]],
       COPIES, LITIGES] },
   { key: 'mandat_immobilier', individual: true, selfLabel: f => /agence/i.test(f?.role || '') ? 'L’AGENCE MANDATAIRE' : 'LE MANDANT', family: 'immobilier', service: 'Mandat immobilier', title: 'Mandat immobilier', titleOf: f => f?.type || null, party: TIERS('L’AUTRE PARTIE', 'L’autre partie'),
     fields: [S('role', 'Vous signez en tant que', ['Propriétaire (mandant)', 'Agence mandataire']), S('type', 'Type de mandat', ['Mandat de vente', 'Mandat de location', 'Mandat de gestion locative']),
@@ -155,6 +161,7 @@ const IMMO_DOCS = [
         ['Missions de l’Agence', [f.type === 'Mandat de gestion locative' ? 'L’Agence recherche les locataires, rédige les baux et états des lieux, encaisse les loyers et les reverse au Mandant sans délai, avec un relevé de gestion.' : 'L’Agence fait visiter le bien, présente les offres au Mandant et prépare les actes. Elle ne peut engager le Mandant sans son accord écrit.']],
         ['Rémunération', [`L’Agence perçoit : ${f.remuneration}. Aucune autre somme n’est due par le Mandant.`]],
         ['Durée et exclusivité', [`Le mandat est conclu pour ${f.duree}. ${f.exclusif === 'Exclusif' ? 'Il est exclusif : pendant sa durée, le Mandant ne confie pas le bien à un autre intermédiaire.' : 'Il n’est pas exclusif.'} Chaque partie peut y mettre fin par écrit avec un préavis de 48 heures.`]],
+        ['Offres', [`L’Agence communique au Mandant toutes les offres reçues et le prix proposé par l’autre partie ${CPI('510-3')}. Ni l’Agence ni ses employés ne peuvent acquérir le bien sans l’accord écrit du Mandant ${CPI('510-4')}.`]],
         ['Fonds reçus', ['Les sommes reçues par l’Agence pour le compte du Mandant lui sont reversées sans délai et ne peuvent être utilisées à d’autres fins.']], LITIGES]; } }
 ];
 
