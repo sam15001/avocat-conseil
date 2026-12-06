@@ -184,14 +184,15 @@ const loaders = {
     // Associé (direction) : pas de commission, sa paie est sa part du bénéfice net du cabinet
     const partnerBlock = (w, title) => { const c = w.cabinet, share = w.partner_share || 0;
       return `<div class="card pay-card"><div class="card-head"><div><h2 style="margin:0">${title}</h2><span class="muted" style="font-size:.85rem">${esc(w.label)}</span></div></div>
-        <div class="big">${dollars(share)}</div><p class="muted" style="margin:4px 0 16px">Votre part d’associé : le bénéfice net du cabinet, après impôt, paies et réserve, partagé entre ${c.partners} associé${c.partners > 1 ? 's' : ''}. Les associés ne touchent pas de commission.</p>
+        <div class="big">${dollars(share)}</div><p class="muted" style="margin:4px 0 16px">Votre part d’associé : le bénéfice net du cabinet, après impôt, paies et réserve, partagé ${c.partners ? `entre ${c.partners} associé${c.partners > 1 ? 's' : ''}` : 'entre les associés'}. Les associés ne touchent pas de commission.</p>
         <dl class="recap" style="border:0;margin:0">
           <div><dt>Chiffre d’affaires</dt><dd>${dollars(c.revenue)} <span class="muted">(honoraires ${dollars(c.fees)} · abonnements ${dollars(c.subs)})</span></dd></div>
           <div><dt>Dépenses</dt><dd>− ${dollars(c.expenses)}</dd></div>
           <div><dt>Impôt</dt><dd>${c.exempt ? '0 $ <span class="muted">(première semaine exonérée)</span>' : `− ${dollars(c.tax)}`}</dd></div>
           <div><dt>Paies des avocats</dt><dd>− ${dollars(c.payroll)}</dd></div>
+          <div><dt>Bénéfice net</dt><dd><b>${dollars(c.net)}</b></dd></div>
           <div><dt>Réserve du cabinet</dt><dd>− ${dollars(c.reserve)}</dd></div>
-          <div><dt>Bénéfice net</dt><dd><b>${dollars(c.net)}</b></dd></div></dl>
+          <div><dt>À partager entre associés</dt><dd><b>${dollars(Math.max(0, c.net - c.reserve))}</b></dd></div></dl>
         ${w.partner_share == null ? '<p class="cf-note" style="margin-top:14px">Aucune part calculée : seuls les membres de la direction qui ont une fiche avocat (onglet « Ma fiche ») sont comptés comme associés. Sans associé, le bénéfice reste dans la trésorerie du cabinet.</p>' : ''}
         ${c.revenue ? '' : '<p class="cf-note" style="margin-top:14px">Aucune recette cette semaine. Un abonnement « offert » ne compte pas : il n’y a pas d’argent encaissé.</p>'}</div>`; };
     const block = (w, title) => {
