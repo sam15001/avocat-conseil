@@ -55,6 +55,7 @@ route('PUT', '/api/admin/compta/config', async ({ req }) => {
   }
   const cfg = { ...old, rate_fees: b.rate_fees !== undefined ? rate(b.rate_fees, 'Commission sur honoraires') : old.rate_fees, rate_subs: b.rate_subs !== undefined ? rate(b.rate_subs, 'Commission sur abonnements') : old.rate_subs,
     reserve: b.reserve !== undefined ? rate(b.reserve, 'Réserve du cabinet') : old.reserve, brackets,
+    exempt_first_week: b.exempt_first_week !== undefined ? b.exempt_first_week !== false : old.exempt_first_week !== false,
     closer_ids: Array.isArray(b.closer_ids) ? [...new Set(b.closer_ids.map(Number).filter(Number.isInteger))] : (old.closer_ids || []),
     capital: b.capital !== undefined ? (amt(b.capital, 'Base financière') ?? 0) : (old.capital ?? 800000), lawyers: b.lawyers ? {} : old.lawyers };
   delete cfg.is_rate;
@@ -194,7 +195,9 @@ route('GET', '/api/lawyer/compta', async ({ user }) => {
     const r = weekReport(lg, cfg, w), line = r.lawyers.find(l => l.id === user.id) || null;
     return { week: w, label: r.label, line, fees: r.entries.fees.filter(f => lg.fees.find(x => x.id === f.id)?.lawyer_id === user.id),
       subs: lg.subs.filter(s => s.week === w && s.lawyer_id === user.id).map(s => ({ at: s.at, amount: s.amount, label: s.label })),
-      partner_share: r.partners.find(p => p.id === user.id)?.share ?? null };
+      partner_share: r.partners.find(p => p.id === user.id)?.share ?? null,
+      // Associé : vue du résultat du cabinet, d'où vient sa part
+      ...(user.role >= 3 ? { cabinet: { revenue: r.revenue.total, subs: r.revenue.subs, fees: r.revenue.fees, expenses: r.expenses_total, tax: r.tax, exempt: !!r.exempt, payroll: r.payroll, reserve: r.reserve, net: r.net, partners: r.partners.length } } : {}) };
   };
   const w = weekOf();
   return json({ current: mine(w), previous: mine(shiftWeek(w, -1)) });

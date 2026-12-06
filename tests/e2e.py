@@ -1488,6 +1488,13 @@ with sync_playwright() as p:
             hi = float('inf') if b['to'] is None else b['to']
             if base > b['from']: t += (min(base, hi) - b['from']) * min(100, max(0, b['rate'] + adj)) / 100
         return round(t) if base > 0 else 0
+    rp0 = api(d, '/admin/compta')[1]['report']
+    check('Première semaine d’activité : exonérée d’impôt par défaut, avec une mention', rp0['tax'] == 0 and rp0['exempt'] and rp0['after_tax'] == rp0['before_tax'] and any('exonérée' in x['text'] for x in rp0['alerts']), {k: rp0[k] for k in ('tax', 'exempt', 'before_tax')})
+    mc = api(d, '/lawyer/compta')[1]['current']
+    check('« Ma rémunération » d’un associé : sa part du bénéfice et le résultat du cabinet (impôt exonéré)', mc.get('cabinet') is not None and mc['cabinet']['exempt'] and mc['cabinet']['net'] > 0, mc.get('cabinet'))
+    d.goto(BASE + '/espace-avocat.html#remuneration'); d.wait_for_selector('.pay-card')
+    d.locator('.pay-card').first.screenshot(path=f'{SHOTS}/73-remuneration-associe.png')
+    api(d, '/admin/compta/config', 'PUT', {'exempt_first_week': False})
     rp = api(d, '/admin/compta')[1]['report']
     off_ = [{'from': 0, 'to': 250000, 'rate': 20}, {'from': 250000, 'to': 1000000, 'rate': 25}, {'from': 1000000, 'to': 5000000, 'rate': 30}, {'from': 5000000, 'to': 10000000, 'rate': 35}, {'from': 10000000, 'to': None, 'rate': 40}]
     check('Impôt au barème progressif officiel (art. 220-2), comme PDM', rp['tax'] == bareme(rp['before_tax'], off_) and rp['after_tax'] == rp['before_tax'] - rp['tax'], rp)

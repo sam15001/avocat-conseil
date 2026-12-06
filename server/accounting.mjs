@@ -8,7 +8,7 @@ import { displayName } from './services.mjs';
 
 // Barème officiel de l'impôt sur les sociétés (art. 220-2), le même que celui de PDM Management
 export const OFFICIAL_BRACKETS = [{ from: 0, to: 250000, rate: 20 }, { from: 250000, to: 1000000, rate: 25 }, { from: 1000000, to: 5000000, rate: 30 }, { from: 5000000, to: 10000000, rate: 35 }, { from: 10000000, to: null, rate: 40 }];
-export const COMPTA_DEFAULTS = { capital: 800000, rate_fees: 40, rate_subs: 15, reserve: 20, brackets: null, lawyers: {}, weeks: {} };
+export const COMPTA_DEFAULTS = { capital: 800000, rate_fees: 40, rate_subs: 15, reserve: 20, brackets: null, lawyers: {}, weeks: {}, exempt_first_week: true };
 export const bracketsOf = cfg => (Array.isArray(cfg.brackets) && cfg.brackets.length ? cfg.brackets : OFFICIAL_BRACKETS);
 export function taxOn(base, brackets, adj = 0) {
   if (base <= 0) return 0;
@@ -57,7 +57,9 @@ export async function ledger() {
   });
   const fee = fees.map(f => ({ ...f, kind: 'honoraires', week: weekOf(f.at), amount: Number(f.amount) }));
   const exp = expenses.map(e => ({ ...e, week: weekOf(e.at), amount: Number(e.amount) }));
-  return { fees: fee, subs, expenses: exp, payouts, primes, users, lawyers, U, L, name };
+  // Première semaine d'activité du cabinet (première recette ou dépense enregistrée)
+  const first_week = [...fee, ...subs, ...exp].map(r => r.week).filter(Boolean).sort()[0] || null;
+  return { fees: fee, subs, expenses: exp, payouts, primes, users, lawyers, U, L, name, first_week };
 }
 
 // Rapport d'une semaine
@@ -81,7 +83,9 @@ function liveReport(lg, cfg, week) {
   const revenue = { fees: sum(fees), subs: sum(subs) }; revenue.total = revenue.fees + revenue.subs;
   const expenses_total = sum(expenses), before_tax = revenue.total - expenses_total;           // bénéfice imposable (art. 220-1)
   const meta = cfg.weeks?.[week] || {}, adj = Math.max(-5, Math.min(5, Number(meta.adj) || 0));
-  const brackets = bracketsOf(cfg), tax = taxOn(before_tax, brackets, adj), after_tax = before_tax - tax;   // reste pour les paies (art. 220-4)
+  // Exonération de la première semaine d'activité (réglage de la direction, activé par défaut)
+  const exempt = cfg.exempt_first_week !== false && lg.first_week === week;
+  const brackets = bracketsOf(cfg), tax = exempt ? 0 : taxOn(before_tax, brackets, adj), after_tax = before_tax - tax;   // reste pour les paies (art. 220-4)
   const roleOf = id => { const u = lg.U.get(id); return Math.max(u?.site_role || 0, u?.discord_role || 0); };
   // Associés (direction) : pas de commission par défaut, ils se partagent le bénéfice net
   // Salaire fixe : seulement pour une semaine où le cabinet a eu une activité (comme PDM : semaine saisie)
@@ -108,9 +112,10 @@ function liveReport(lg, cfg, week) {
   const each = partnerIds.length ? Math.floor(partners_total / partnerIds.length) : 0;
   const alerts = [];
   if (payroll && payroll > Math.max(0, after_tax)) alerts.push({ kind: 'warn', text: `Les paies (${dot(payroll)}) dépassent ce qui reste après l'impôt (${dot(Math.max(0, after_tax))}). L'IRS peut majorer le taux jusqu'à +5 points (art. 220-4 et 220-6).` });
+  if (exempt && before_tax > 0) alerts.push({ kind: 'info', text: 'Première semaine d’activité du cabinet : exonérée d’impôt (réglage de la comptabilité).' });
   if (before_tax < 0) alerts.push({ kind: 'info', text: 'Semaine déficitaire : aucun impôt n’est dû, et le déficit ne se reporte pas (art. 220-1).' });
   return {
-    week, closed: null, number: weekNumber(week), label: weekLabel(week), revenue, expenses_total, before_tax, adj, brackets, tax, effective_rate: before_tax > 0 ? Math.round((tax / before_tax) * 1000) / 10 : null, after_tax,
+    week, closed: null, number: weekNumber(week), label: weekLabel(week), revenue, expenses_total, before_tax, adj, brackets, tax, exempt, effective_rate: before_tax > 0 ? Math.round((tax / before_tax) * 1000) / 10 : null, after_tax,
     commissions, fixes, primes: primes_total, payroll, net, bank: meta.bank ?? null, reserve_rate: Number(cfg.reserve) || 0, reserve, partners_total, partners: partnerIds.map(id => ({ id, name: lg.name(id), share: each })),
     lawyers, alerts, entries: {
       fees: fees.map(f => ({ id: f.id, at: f.at, amount: f.amount, label: f.label, case_number: f.case_number, lawyer: lg.name(f.lawyer_id), by: f.created_by_name })).sort((a, b) => b.at.localeCompare(a.at)),
