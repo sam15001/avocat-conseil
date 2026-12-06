@@ -432,18 +432,52 @@ route('POST', '/api/contracts/:id/send', async ({ req, params, user }) => {
     const tok = crypto.randomBytes(18).toString('base64url');
     await update('contracts', c.id, { sign_token: tok }); c.sign_token = tok;
   }
-  const pdf = await contractPdf(c);
-  const r = await dmFile(to, { embeds: [{ color: GOLD, title: `${titleOf(c)} — ${c.ref}`,
-    description: `**${c.company}** vous a envoyé ${c.doc ? 'un document' : 'un contrat de travail'} à signer.\n\nLisez le PDF joint, puis signez avec le bouton ci-dessous ou sur le site : ${signLink(c)}`,
-    footer: { text: 'Dominion Law Firm - Avocat & Conseil · Signature électronique' } }], components: signButtons(c.id) }, filename(c), pdf);
+  const r = await dmSigner(c, to);
   if (r.ok) return json({ ok: true, sign_link: signLink(c) });
+  return json({ ok: false, reason: dmFailure(r), sign_link: signLink(c) });
+}, { auth: 'user' });
+
+// Message privé au salarié (ou à l'autre partie) avec le PDF et les boutons de signature ; relance si reminder
+export async function dmSigner(c, to, reminder = false) {
+  if (!c.sign_token) {
+    const tok = crypto.randomBytes(18).toString('base64url');
+    await update('contracts', c.id, { sign_token: tok }); c.sign_token = tok;
+  }
+  const pdf = await contractPdf(c);
+  const r = await dmFile(to, { embeds: [{ color: GOLD, title: `${reminder ? '⏰ Rappel : ' : ''}${titleOf(c)} — ${c.ref}`,
+    description: `${reminder ? `**${c.company}** attend toujours votre signature.` : `**${c.company}** vous a envoyé ${c.doc ? 'un document' : 'un contrat de travail'} à signer.`}\n\nLisez le PDF joint, puis signez avec le bouton ci-dessous ou sur le site (aucun compte nécessaire) : ${signLink(c)}`,
+    footer: { text: 'Dominion Law Firm - Avocat & Conseil · Signature électronique' } }], components: signButtons(c.id) }, filename(c), pdf);
+  if (reminder && r.ok) await update('contracts', c.id, { reminded_at: now(), reminders: (Number(c.reminders) || 0) + 1 });
+  return r;
+}
+export function dmFailure(r) {
   const code = r.data?.code;
-  const why = code === 50007 ? 'Discord refuse le message : le salarié a fermé ses messages privés, ou il n’est pas sur le serveur du cabinet. Il doit activer « Autoriser les messages privés des membres du serveur » (Paramètres de confidentialité du serveur).'
+  return code === 50007 ? 'Discord refuse le message : le salarié a fermé ses messages privés, ou il n’est pas sur le serveur du cabinet. Il doit activer « Autoriser les messages privés des membres du serveur » (Paramètres de confidentialité du serveur).'
     : code === 10013 || r.status === 404 ? 'Cet identifiant Discord ne correspond à aucun compte : vérifiez-le.'
     : r.status === 401 || r.status === 403 ? 'Le bot du cabinet n’a pas le droit d’envoyer ce message (jeton du bot ou permissions).'
     : 'Discord n’a pas répondu.';
-  return json({ ok: false, reason: why, sign_link: signLink(c) });
-}, { auth: 'user' });
+}
+
+// Contrats qui attendent la signature du salarié (ou de l'autre partie) et dont on connaît l'identifiant Discord
+const unsigned = async () => (await listContracts()).filter(c => c.status === 'signature' && !c.signatures?.employee && needsCounter(c) && /^\d{15,22}$/.test(c.employee_discord_id || ''));
+// Relance de tous les salariés en attente, depuis l'espace avocat
+route('POST', '/api/lawyer/contracts/remind-all', async () => {
+  const list = await unsigned(), failed = [];
+  let sent = 0;
+  for (const c of list) { const r = await dmSigner(c, c.employee_discord_id, true); if (r.ok) sent++; else failed.push({ ref: c.ref, name: partyName(c), reason: dmFailure(r) }); }
+  const without = (await listContracts()).filter(c => c.status === 'signature' && !c.signatures?.employee && needsCounter(c) && !/^\d{15,22}$/.test(c.employee_discord_id || '')).length;
+  return json({ sent, failed, without_discord: without });
+}, { auth: 1 });
+// Relance automatique (tâche quotidienne) : 24 h après l'envoi, puis toutes les 48 h, 3 rappels au plus
+export async function remindUnsigned() {
+  let sent = 0;
+  for (const c of await unsigned()) {
+    const last = Date.parse(c.reminded_at || c.updated_at || c.created_at), n = Number(c.reminders) || 0;
+    if (n >= 3 || Date.now() - last < (n ? 48 : 24) * 3600e3) continue;
+    if ((await dmSigner(c, c.employee_discord_id, true)).ok) sent++;
+  }
+  return { sent };
+}
 
 // ── Espace avocat : contrats à valider, ceux de mes clients en premier
 // « Mon client » : l'auteur, un représentant de l'entreprise ou un client attribué a l'avocat pour référent, ou le contrat est joint à un de ses dossiers.

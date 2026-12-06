@@ -170,7 +170,9 @@ route('GET', '/api/cron/members', async ({ req }) => {
   const renewals = await remindRenewals().catch(e => ({ error: e.message }));
   const { runReminders, dailyDigest } = await import('../agenda.mjs');
   const agenda = { digest: await dailyDigest().catch(e => ({ error: e.message })), reminders: await runReminders().catch(e => ({ error: e.message })) };
-  return json({ members, renewals, agenda });
+  const unsigned = await (await import('./contracts.mjs')).remindUnsigned().catch(e => ({ error: e.message }));
+  const legal_news = await (await import('../legal-news.mjs')).announceLegalNews().catch(e => ({ error: e.message }));
+  return json({ members, renewals, agenda, unsigned, legal_news });
 });
 // Relance manuelle des échéances (mêmes règles que la tâche quotidienne, jamais deux fois le même message)
 route('POST', '/api/admin/renewals/remind', async () => json(await remindRenewals()), { auth: 2 });

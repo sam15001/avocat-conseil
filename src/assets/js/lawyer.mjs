@@ -237,7 +237,7 @@ const loaders = {
     p.innerHTML = `<div class="conv-bar card"><div><b>Conventions avec nos entreprises clientes</b><br><span class="muted" style="font-size:.88rem">Les prestations du cabinet, signées par vous puis par l’entreprise.</span></div><button class="btn btn-sm" id="new-conv">Nouvelle convention</button></div><p class="muted" style="margin-top:0;max-width:72ch">Les contrats de vos clients (dont vous êtes l’avocat référent, ou joints à vos dossiers) sont en tête. Validez-les une fois signés par l’entreprise et le salarié : chacun reçoit la version définitive.</p>
       <h2 style="font-size:1.6rem">À valider (${todo.length})</h2>${tbl(todo, 'Aucun contrat à valider.')}
       ${held.length ? `<h2 style="font-size:1.6rem;margin-top:36px">À signer par le client (${held.length})</h2><p class="muted" style="margin-top:-6px">Préparés par le cabinet. Si le client ne veut pas signer sur le site, recueillez sa signature en jeu et attestez-la ici.</p>${tbl(held, 'Aucun.')}` : ''}
-      <h2 style="font-size:1.6rem;margin-top:36px">En attente de signature (${wait.length})</h2><p class="muted" style="margin-top:-6px">Le salarié n’a pas encore signé : renvoyez-lui le contrat ou son lien.</p>${tbl(wait, 'Aucun.')}
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin-top:36px"><h2 style="font-size:1.6rem;margin:0">En attente de signature (${wait.length})</h2>${wait.some(c => c.has_discord) ? '<button class="btn btn-sm" id="remind-all">Relancer tous les salariés sur Discord</button>' : ''}</div><p class="muted" style="margin-top:-6px">Le salarié n’a pas encore signé : renvoyez-lui le contrat ou son lien.</p>${tbl(wait, 'Aucun.')}
       <h2 style="font-size:1.6rem;margin-top:36px">Validés récemment</h2>${tbl(done, 'Aucun.')}`;
     $('#new-conv', p).onclick = async () => { if (await conventionModal()) loaders.contrats(); };
     $$('[data-validate]', p).forEach(b => b.onclick = async () => {
@@ -247,6 +247,15 @@ const loaders = {
     });
     $$('[data-send]', p).forEach(b => b.onclick = async () => { if (await sendToEmployee(contracts.find(x => x.id === +b.dataset.send))) loaders.contrats(); });
     $$('[data-share]', p).forEach(b => b.onclick = async () => { try { await api(`/contracts/${b.dataset.share}/share-company`, { method: 'POST' }); toast('Document envoyé dans le salon de l’entreprise.'); } catch (e) { toast(e.message, 'error'); } });
+    const ra = $('#remind-all', p);
+    if (ra) ra.onclick = async () => {
+      ra.disabled = true;
+      try {
+        const r = await api('/lawyer/contracts/remind-all', { method: 'POST' });
+        toast(`${r.sent} rappel${r.sent > 1 ? 's' : ''} envoyé${r.sent > 1 ? 's' : ''} en message privé.${r.failed.length ? ` ${r.failed.length} échec${r.failed.length > 1 ? 's' : ''} : ${r.failed.map(f => `${f.name} (${f.reason})`).join(' ; ')}` : ''}${r.without_discord ? ` ${r.without_discord} sans identifiant Discord : copiez leur lien.` : ''}`, r.failed.length ? 'error' : undefined);
+      } catch (e) { toast(e.message, 'error'); }
+      ra.disabled = false;
+    };
     $$('[data-off]', p).forEach(b => b.onclick = async () => {
       const c = contracts.find(x => x.id === +b.dataset.off), ent = b.dataset.party === 'entreprise';
       const r = await modal({ title: `Signature hors site — ${c.ref}`, confirm: 'Attester la signature',
