@@ -49,11 +49,15 @@ export async function ledger() {
   // Abonnement : crédité à l'avocat du dossier « Service documentaire » de l'entreprise, sinon au référent du client
   const coByName = new Map(companies.map(c => [String(c.name).toLowerCase(), c]));
   const docsLawyer = new Map(cases.filter(c => c.docs_company_id && c.lawyer_id).map(c => [c.docs_company_id, c.lawyer_id]));
-  const subs = payments.filter(p => p.status === 'valide' && Number(p.amount) > 0).map(p => {
+  // Un abonnement est compté (et rémunéré) sur chaque semaine qu'il couvre : 1 semaine en Standard, 3 en Premium.
+  // Le montant est réparti à parts égales, le reste éventuel sur la première semaine. Un acte payé à l'unité compte en une fois.
+  const subs = payments.filter(p => p.status === 'valide' && Number(p.amount) > 0).flatMap(p => {
     const co = p.company ? coByName.get(String(p.company).toLowerCase()) : null;
     const lawyer_id = (co && docsLawyer.get(co.id)) || U.get(p.user_id)?.referent_lawyer_id || null;
-    const at = p.decided_at || p.created_at;
-    return { id: p.id, kind: 'abonnement', at, week: weekOf(at), amount: Number(p.amount), lawyer_id, label: `${p.company || p.user_name || 'Client'} — abonnement` };
+    const at = p.decided_at || p.created_at, total = Number(p.amount), n = p.solo ? 1 : (p.period === '3semaines' ? 3 : 1);
+    const part = Math.floor(total / n), first = total - part * (n - 1), w0 = weekOf(at);
+    return Array.from({ length: n }, (_, i) => ({ id: n > 1 ? `${p.id}-${i + 1}` : p.id, payment_id: p.id, kind: 'abonnement', at: i ? `${shiftWeek(w0, i)}T12:00:00.000Z` : at, week: shiftWeek(w0, i),
+      amount: i ? part : first, lawyer_id, label: `${p.company || p.user_name || 'Client'} — abonnement${n > 1 ? ` (semaine ${i + 1}/${n})` : ''}` }));
   });
   const fee = fees.map(f => ({ ...f, kind: 'honoraires', week: weekOf(f.at), amount: Number(f.amount) }));
   const exp = expenses.map(e => ({ ...e, week: weekOf(e.at), amount: Number(e.amount) }));
