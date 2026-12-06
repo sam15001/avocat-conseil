@@ -38,7 +38,7 @@ export async function companyDossiers(user) {
   const L = new Map(lawyers.map(l => [l.user_id, l.display_name]));
   return cos.filter(c => !c.internal && (user.role ?? 0) < 1 && c.rep_ids.includes(user.id)).map(co => {
     const list = cases.filter(k => !k.archived && companyIdOf(k, cos) === co.id).sort((a, b) => String(b.updated_at).localeCompare(String(a.updated_at)));
-    return { id: co.id, name: co.name, channel: !!co.channel_id,
+    return { id: co.id, name: co.name, channel: !!co.channel_id, profile: co.profile || null, sector: co.sector, activity: co.activity || '',
       open: list.filter(k => !CLOSED.includes(k.status)).length, closed: list.filter(k => CLOSED.includes(k.status)).length,
       cases: list.map(k => { const ar = archives.find(a => a.case_id === k.id);
         return { number: k.number, title: k.title, status: k.status, status_label: STATUS_BY_KEY[k.status]?.label || k.status, category: categoryOf(k), category_label: CATEGORY_BY_KEY[categoryOf(k)]?.label || '',

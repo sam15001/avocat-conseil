@@ -4,9 +4,9 @@ import { OFFERS, OFFER_BY_KEY, MODULE_KEYS, SOLO_KEYS, PERIODS, SOLO_PERIODS, pe
 import { rtdb } from './store.mjs';
 import { fail } from './http.mjs';
 import { dm, discordFetch } from './discord.mjs';
-import { getSettings } from './config.mjs';
+import { getSettings, SITE_URL } from './config.mjs';
 
-export const PAY_STATUS = { attente: 'En attente de validation', valide: 'Validé', refuse: 'Refusé' };
+export const PAY_STATUS = { attente: 'En attente de validation', infos: 'Informations demandées', valide: 'Validé', refuse: 'Refusé' };
 const money = n => `${Number(n).toLocaleString('fr-FR').replace(/ | /g, ' ')} $`;
 
 // Droits de rédaction : l'équipe et les accès offerts (case « Accès au service de rédaction ») ouvrent tout, en Premium ;
@@ -42,18 +42,27 @@ export const itemsLabel = p => p.items.map(k => OFFER_BY_KEY[k]?.short || k).joi
 export const periodLabel = p => { const i = p.solo ? SOLO_PERIODS[p.period] : periodInfo(p.period); return i ? `${i.label} · ${i.tier}` : p.period; };
 export const paymentView = (p, U) => ({ id: p.id, user_id: p.user_id, user_name: U?.get(p.user_id) ?? p.user_name, company: p.company || null, period: p.period, period_label: periodLabel(p), solo: !!p.solo,
   items: p.items, items_label: itemsLabel(p), amount: p.amount, method: p.method, reference: p.reference || null, status: p.status, status_label: PAY_STATUS[p.status],
-  manual: !!p.manual, reason: p.reason || null, decided_by: p.decided_by || null, decided_at: p.decided_at || null, created_at: p.created_at });
+  manual: !!p.manual, reason: p.reason || null, exchanges: Array.isArray(p.exchanges) ? p.exchanges : Object.values(p.exchanges || {}), decided_by: p.decided_by || null, decided_at: p.decided_at || null, created_at: p.created_at });
 
 // Décision d'un avocat (site ou bouton Discord). Un refus doit être motivé.
 export async function decidePayment(id, decision, reason, actor) {
   const p = await get('payments', id);
   if (!p) fail(404, 'Paiement introuvable.');
   p.items = Array.isArray(p.items) ? p.items : Object.values(p.items || {});
-  if (p.status !== 'attente') fail(400, `Ce paiement est déjà ${p.status === 'valide' ? 'validé' : 'refusé'}${p.decided_by ? ` par ${p.decided_by}` : ''}.`);
+  if (!['attente', 'infos'].includes(p.status)) fail(400, `Ce paiement est déjà ${p.status === 'valide' ? 'validé' : 'refusé'}${p.decided_by ? ` par ${p.decided_by}` : ''}.`);
   const why = String(reason || '').trim().slice(0, 500);
   if (decision === 'refuse' && why.length < 5) fail(400, 'Indiquez le motif du refus (5 caractères minimum).');
-  if (!['valide', 'refuse'].includes(decision)) fail(400, 'Décision inconnue.');
+  if (!['valide', 'refuse', 'infos'].includes(decision)) fail(400, 'Décision inconnue.');
   const by = actor.name;
+  // Demande d'informations : la souscription reste ouverte, le client répond depuis son espace
+  if (decision === 'infos') {
+    if (why.length < 5) fail(400, 'Précisez les informations demandées (5 caractères minimum).');
+    const exchanges = [...(Array.isArray(p.exchanges) ? p.exchanges : Object.values(p.exchanges || {})), { by, from: 'cabinet', text: why, at: now() }];
+    await update('payments', id, { status: 'infos', exchanges });
+    const u = await get('users', p.user_id);
+    if (u?.discord_id) await dm(u.discord_id, { content: `❔ **Le cabinet a besoin d’informations sur votre souscription** (${itemsLabel(p)}).\n> ${why}\nRépondez depuis votre espace client, onglet Contrats : ${SITE_URL}/espace-client.html#contrats` }).catch(() => null);
+    return { ...p, status: 'infos', exchanges };
+  }
   await update('payments', id, { status: decision, reason: why || null, decided_by: by, decided_by_id: actor.id ?? null, decided_at: now() });
   const user = await get('users', p.user_id);
   let subs = null;

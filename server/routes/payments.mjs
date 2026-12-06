@@ -4,8 +4,8 @@ import { json, readJson, str, int, fail } from '../http.mjs';
 import { all, get, insert, update, remove, now, putBlob, delBlob } from '../store.mjs';
 import { OFFERS, OFFER_BY_KEY, PERIODS, SOLO_PERIODS, OFFER_FAMILIES as FAMILIES, TIER_FEATURES, SOLO_KEYS, offerPrice, extendSub, expandItems, cartAmount } from '../../shared/offers.mjs';
 import { draftRights, decidePayment, paymentView, proofOf, itemsLabel, money, settlePaymentMessage } from '../payments.mjs';
-import { companiesOf } from '../companies.mjs';
-import { sendFile, dm } from '../discord.mjs';
+import { companiesOf, listCompanies } from '../companies.mjs';
+import { sendFile, dm, postMessage } from '../discord.mjs';
 import { postToCompany } from '../company-channel.mjs';
 import { getSettings } from '../config.mjs';
 import { displayName } from '../services.mjs';
@@ -118,6 +118,36 @@ async function grantSubscription(userIds, b, actor, company = null) {
   return { amount, users: users.length };
 }
 
+// Réponse du client à une demande d'informations : la souscription repasse en attente de validation
+route('POST', '/api/payments/:id/reply', async ({ req, params, user }) => {
+  const p = await get('payments', int(params.id, 'id'));
+  if (!p || p.user_id !== user.id) fail(404, 'Souscription introuvable.');
+  if (p.status !== 'infos') fail(400, 'Le cabinet n’attend pas de réponse sur cette souscription.');
+  const text = str((await readJson(req, 4000)).text, 'Réponse', { min: 2, max: 800 });
+  const exchanges = [...(Array.isArray(p.exchanges) ? p.exchanges : Object.values(p.exchanges || {})), { by: user.rp_name || displayName(user), from: 'client', text, at: now() }];
+  await update('payments', p.id, { status: 'attente', exchanges });
+  const s = await getSettings();
+  if (s.channel_requests) await postMessage(s.channel_requests, { content: `💬 **${user.rp_name || displayName(user)}** a répondu à votre demande d’informations (souscription n° ${p.id}) :\n> ${text}` }).catch(() => null);
+  return json({ ok: true });
+}, { auth: 'user' });
+
+// Entreprises clientes et leurs abonnements (espace avocat) : l'avocat active, prolonge et suit sans passer par l'administration
+route('GET', '/api/lawyer/companies', async () => {
+  const [cos, users, payments] = await Promise.all([listCompanies(), all('users'), all('payments')]);
+  const U = new Map(users.map(u => [u.id, u]));
+  const companies = cos.filter(c => !c.internal).map(c => {
+    const reps = c.rep_ids.map(id => U.get(id)).filter(Boolean);
+    const R = reps.map(u => draftRights(u));
+    const best = k => R.map(r => r.subs[k]).filter(Boolean).sort((a, b) => String(b.until || '').localeCompare(String(a.until || '')))[0] || null;
+    const active = OFFERS.filter(o => !o.required).map(o => ({ key: o.key, label: o.short || o.label, pack: !!o.pack, ...best(o.key) })).filter(x => x.active);
+    const inPack = new Set(OFFERS.filter(o => o.pack && active.some(a => a.key === o.key)).flatMap(o => o.covers));
+    return { id: c.id, name: c.name, sector: c.sector, activity: c.activity || '', profile: c.profile || null,
+      reps: reps.map(u => ({ id: u.id, name: u.rp_name || displayName(u) })), access: best('acces'),
+      active: active.filter(a => a.pack || !inPack.has(a.key)), pending: payments.filter(p => ['attente', 'infos'].includes(p.status) && (p.company === c.name || c.rep_ids.includes(p.user_id))).length };
+  }).sort((a, b) => (b.access?.active ? 1 : 0) - (a.access?.active ? 1 : 0) || a.name.localeCompare(b.name, 'fr'));
+  return json({ companies });
+}, { auth: 1 });
+
 route('POST', '/api/admin/companies/:id/subscription', async ({ req, params, user }) => {
   const b = await readJson(req, 10000);
   const co = await get('companies', int(params.id, 'id'));
@@ -126,13 +156,13 @@ route('POST', '/api/admin/companies/:id/subscription', async ({ req, params, use
   if (!reps.length) fail(400, 'Ajoutez d’abord un représentant à cette entreprise (bouton Modifier) : l’abonnement est attaché à son compte.');
   const r = await grantSubscription(reps, b, user, co.name);
   return json({ ok: true, amount: r.amount, reps: r.users });
-}, { auth: 2 });
+}, { auth: 1 });
 
 route('POST', '/api/admin/users/:id/subscription', async ({ req, params, user }) => {
   const b = await readJson(req, 10000);
   const r = await grantSubscription([int(params.id, 'id')], b, user, str(b.company, 'Entreprise', { optional: true, max: 80 }) || null);
   return json({ ok: true, amount: r.amount });
-}, { auth: 2 });
+}, { auth: 1 });
 
 // ── Avocats : liste et décision
 route('GET', '/api/lawyer/payments', async () => {
@@ -146,6 +176,6 @@ route('POST', '/api/lawyer/payments/:id/decide', async ({ req, params, user }) =
   const b = await readJson(req, 4000);
   const lawyer = (await all('lawyers')).find(l => l.user_id === user.id);
   const p = await decidePayment(int(params.id, 'id'), b.decision, b.reason, { id: user.id, name: lawyer?.display_name || user.rp_name || displayName(user) });
-  await settlePaymentMessage({ ...(await get('payments', p.id)) });
+  if (p.status !== 'infos') await settlePaymentMessage({ ...(await get('payments', p.id)) });
   return json({ ok: true, status: p.status });
 }, { auth: 1 });

@@ -1490,3 +1490,28 @@ table.compta td:not(:first-child), table.compta th:not(:first-child) { text-alig
 /* Packs : mise en avant du Pack Intégral */
 .pack-best { display: inline-block; font-size: .68rem; letter-spacing: .1em; text-transform: uppercase; color: var(--ink); background: var(--bronze); border-radius: 20px; padding: 2px 8px; margin-right: 4px; vertical-align: 1px; }
 .pack-perk { font-size: .8rem; color: var(--bronze); }
+
+/* ── Archives documentaires ─────────────────────────────────────────────── */
+.arch-tools { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin-bottom: 12px; }
+.arch-tools .lib-search { flex: 1; min-width: 240px; margin: 0; }
+.arch-tools select.input { width: auto; }
+.arch-group { margin-top: 26px; }
+.arch-group-head { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; border-bottom: 1px solid var(--line); padding-bottom: 6px; margin-bottom: 10px; }
+.arch-group-head h3 { margin: 0; font-size: 1.25rem; }
+.arch-doc { display: flex; justify-content: space-between; gap: 16px; padding: 14px 16px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--ink); margin-bottom: 8px; }
+.arch-doc.is-archived { opacity: .7; border-style: dashed; }
+.arch-doc h4 { margin: 4px 0; font-family: var(--sans); font-size: 1rem; }
+.arch-doc h4 .muted { font-weight: 400; font-size: .82rem; }
+.arch-doc p { margin: 0; font-size: .85rem; }
+.arch-cat { font-size: .68rem; letter-spacing: .14em; text-transform: uppercase; color: var(--bronze); font-weight: 600; }
+.arch-doc-side { display: flex; flex-direction: column; align-items: flex-end; gap: 8px; flex: none; }
+.arch-doc-actions { display: flex; gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
+.arch-h { font-family: var(--sans); font-size: .9rem; color: var(--bronze); margin: 16px 0 6px; }
+.arch-versions li, .arch-events li { display: flex; justify-content: space-between; gap: 12px; align-items: center; padding: 6px 0; border-bottom: 1px solid var(--line); }
+@media (max-width: 640px) { .arch-doc { flex-direction: column; } .arch-doc-side { align-items: flex-start; } .arch-doc-actions { justify-content: flex-start; } }
+/* ── Entreprises et abonnements (espace avocat), profil d'entreprise ───────── */
+.co-subs { display: grid; gap: 12px; }
+.co-mods { display: flex; flex-wrap: wrap; gap: 6px; }
+.profile-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px 16px; }
+.profile-grid .field.wide { grid-column: 1 / -1; }
+@media (max-width: 640px) { .profile-grid { grid-template-columns: 1fr; } }

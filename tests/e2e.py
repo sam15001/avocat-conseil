@@ -889,8 +889,8 @@ with sync_playwright() as p:
     jid = api(j3, '/me')[1]['user']['id']
     api(r, f'/admin/companies/{bar_id}', 'PUT', {'name': 'Bahama Mamas', 'sector': 'restauration', 'activity': 'Bar et boîte de nuit', 'address': 'Del Perro', 'rep_ids': [cid, jid]})
     st, pay = api(j3, '/payments')
-    check('Sans paiement : rédaction fermée, prix à la semaine (accès 99.900 $, CDI 49.900 $, Pack Intégral 949.900 $)', st == 200 and pay['rights']['access'] is False and pay['prices']['acces']['semaine'] == 99900 and pay['prices']['CDI']['semaine'] == 49900
-          and pay['prices']['acces']['3semaines'] == 299700 and pay['prices']['CDI']['3semaines'] == 149700 and pay['prices']['pack_integral']['semaine'] == 949900, pay.get('prices'))
+    check('Sans paiement : rédaction fermée, prix à la semaine (accès 99.900 $, CDI 49.900 $, Pack Intégral 499.900 $)', st == 200 and pay['rights']['access'] is False and pay['prices']['acces']['semaine'] == 99900 and pay['prices']['CDI']['semaine'] == 49900
+          and pay['prices']['acces']['3semaines'] == 299700 and pay['prices']['CDI']['3semaines'] == 149700 and pay['prices']['pack_integral']['semaine'] == 499900, pay.get('prices'))
     check('86 modules proposés au paiement (contrats de travail, RH, rupture, commercial, sociétés, immobilier)', len([o for o in pay['offers'] if not o['required'] and not o.get('pack')]) == 86 and len([o for o in pay['offers'] if o.get('pack')]) == 3 and set(pay['families']) >= {'rh', 'rupture', 'commercial', 'societe', 'immobilier'}, len(pay['offers']))
     check('Ancienne formule « 1 mois » refusée', api(j3, '/payments', 'POST', {'period': 'mois', 'items': ['acces'], 'method': 'virement', 'proof': {'mime': 'image/png', 'data': PNG}})[0] == 400)
     check('Sans paiement : création de contrat refusée', api(j3, '/contracts', 'POST', {**base, 'company_id': bar_id})[0] == 403)
@@ -1029,7 +1029,7 @@ with sync_playwright() as p:
     print('\n[Tarifs] Affichage à la semaine et à l’acte, « par mois » dans les paramètres')
     sv = api(a1, '/public/services')[1]
     f = lambda n: next((x for x in sv['services'] if x['name'] == n), None)
-    check('Par défaut : bail d’habitation 49.900 $ / acte, CDI 49.900 $ / semaine, accès 99.900 $ / semaine, Pack Intégral 949.900 $ / semaine', sv['price_display'] == 'semaine' and (f("Bail d'habitation")['price'], f("Bail d'habitation")['price_unit']) == (49900, '/ acte') and (f('Contrat à Durée Indéterminée (CDI)')['price'], f('Contrat à Durée Indéterminée (CDI)')['price_unit']) == (49900, '/ semaine') and f('Accès au service de rédaction')['price'] == 99900 and f('Pack Intégral')['price'] == 949900, [f("Bail d'habitation"), f('Contrat à Durée Indéterminée (CDI)')])
+    check('Par défaut : bail d’habitation 49.900 $ / acte, CDI 49.900 $ / semaine, accès 99.900 $ / semaine, Pack Intégral 499.900 $ / semaine', sv['price_display'] == 'semaine' and (f("Bail d'habitation")['price'], f("Bail d'habitation")['price_unit']) == (49900, '/ acte') and (f('Contrat à Durée Indéterminée (CDI)')['price'], f('Contrat à Durée Indéterminée (CDI)')['price_unit']) == (49900, '/ semaine') and f('Accès au service de rédaction')['price'] == 99900 and f('Pack Intégral')['price'] == 499900, [f("Bail d'habitation"), f('Contrat à Durée Indéterminée (CDI)')])
     check('… accès trimestriel masqué (doublon à la semaine), consultations inchangées', f('Accès au service de rédaction — formule trimestrielle') is None and f('Consultation juridique pénale')['price_unit'] == '/ acte')
     check('… réglage réservé à la direction', api(r, '/admin/settings/price-display', 'PUT', {'mode': 'mois'})[0] == 403)
     d.goto(BASE + '/administration.html#parametres'); d.wait_for_selector('#price-form')
@@ -1064,10 +1064,10 @@ with sync_playwright() as p:
     st, tco = api(r, '/admin/companies', 'POST', {'name': 'Garage Test Pack', 'sector': co_x['sector'], 'activity': 'Garage', 'address': 'Paleto', 'rep_ids': [pp['id']]})
     st, gp = api(r, f"/admin/companies/{tco['company']['id']}/subscription", 'POST', {'period': 'semaine', 'items': ['pack_employeur'], 'method': 'especes'})
     rg = api(r, f"/admin/clients/{pp['id']}")[1]['rights']
-    check('Pack Employeur enregistré : 449.900 $, accès + 20 modèles salariés, sans licenciement ni Premium', st == 200 and gp['amount'] == 449900 and rg['access_until'] and {'CDI', 'reglement_interieur'} <= {m['key'] for m in rg['modules']} and not {'licenciement_faute', 'nda'} & {m['key'] for m in rg['modules']} and not any(m['premium'] for m in rg['modules']), (gp, [m['key'] for m in rg['modules']][:8]))
+    check('Pack Employeur enregistré : 299.900 $, accès + 20 modèles salariés, sans licenciement ni Premium', st == 200 and gp['amount'] == 299900 and rg['access_until'] and {'CDI', 'reglement_interieur'} <= {m['key'] for m in rg['modules']} and not {'licenciement_faute', 'nda'} & {m['key'] for m in rg['modules']} and not any(m['premium'] for m in rg['modules']), (gp, [m['key'] for m in rg['modules']][:8]))
     st, gi = api(r, f"/admin/companies/{tco['company']['id']}/subscription", 'POST', {'period': 'semaine', 'items': ['pack_integral'], 'method': 'especes'})
     mods_ = {m['key']: m for m in api(r, f"/admin/clients/{pp['id']}")[1]['rights']['modules']}
-    check('Pack Intégral (1 semaine) : 949.900 $, les 86 modèles dont licenciements, clauses Premium comprises', st == 200 and gi['amount'] == 949900 and len(mods_) >= 86 and mods_['CDI']['premium'] and mods_['licenciement_faute']['premium'] and mods_['nda']['premium'], (gi, len(mods_)))
+    check('Pack Intégral (1 semaine) : 499.900 $, les 86 modèles dont licenciements, clauses Premium comprises', st == 200 and gi['amount'] == 499900 and len(mods_) >= 86 and mods_['CDI']['premium'] and mods_['licenciement_faute']['premium'] and mods_['nda']['premium'], (gi, len(mods_)))
     j3.goto(BASE + '/espace-client.html'); j3.wait_for_selector('#edit-name'); j3.click('#edit-name'); j3.wait_for_selector('#p-rp')
     old_name = j3.input_value('#p-rp'); j3.fill('#p-rp', 'Jade Morel-Test'); j3.click('#profile-form button'); j3.wait_for_timeout(400)
     check('Client : bouton « Modifier mon nom » → profil, nom changé partout (accueil compris)', api(j3, '/me')[1]['user'].get('rp_name') == 'Jade Morel-Test' and 'Jade' in j3.inner_text('.dash-head h1'))
@@ -1151,7 +1151,7 @@ with sync_playwright() as p:
     # Interfaces
     j3.goto(BASE + '/espace-client.html#contrats'); j3.wait_for_selector('#pay-new'); j3.click('#pay-new'); j3.wait_for_selector('#pf')
     j3.check('[data-item="pack_employeur"]'); j3.wait_for_timeout(150)
-    check('Paiement : Pack Employeur coché → accès et modèles salariés « compris dans le pack »', j3.locator('[data-item=CDI][disabled]').count() == 1 and j3.locator('[data-item=acces]:checked').count() == 0 and '449' in j3.inner_text('#pf-total'), j3.inner_text('#pf-total'))
+    check('Paiement : Pack Employeur coché → accès et modèles salariés « compris dans le pack »', j3.locator('[data-item=CDI][disabled]').count() == 1 and j3.locator('[data-item=acces]:checked').count() == 0 and '299' in j3.inner_text('#pf-total'), j3.inner_text('#pf-total'))
     j3.locator('#pf').screenshot(path=f'{SHOTS}/64-packs-paiement.png')
     j3.uncheck('[data-item="pack_employeur"]'); j3.wait_for_timeout(150)
     j3.evaluate("document.querySelector('details[data-fam=travail]').open = true"); j3.check('[data-item="CDD"]'); j3.set_input_files('#pf-file', proof_file); j3.wait_for_selector('#pf-prev:not([hidden])')
@@ -1215,6 +1215,53 @@ with sync_playwright() as p:
     tri = flat(pdf_text(d, f"/contracts/{dri['contract']['id']}/pdf"))
     check('PDF : obligations du secteur « vie nocturne » d’office (CP 430-3), 2 signatures seulement', '430-3' in tri and '410-4' in tri and 'LE SALARIÉ' not in tri and 'POUR LE CABINET' in tri, tri[-1200:])
     check('Un avocat valide le document depuis le site', api(a1, f"/admin/contracts/{dri['contract']['id']}/validate", 'POST')[1].get('status') == 'valide')
+
+    print('\n[Profil d’entreprise et archives documentaires]')
+    PROF = {'activite': 'Club de nuit et cabaret', 'effectif': '12', 'niveaux': 'Gérant\nResponsable de salle\nDanseuses et serveurs', 'materiel': 'Caisse enregistreuse\nTalkies-walkies',
+            'regles': 'Aucune boisson offerte sans accord du responsable', 'contraintes': 'Clients alcoolisés\nTransport des recettes'}
+    check('Profil d’entreprise : refusé à un client qui ne la représente pas', api(c, f"/companies/{vu['id']}/profile", 'PUT', PROF)[0] == 403)
+    st, pr = api(j3, f"/companies/{vu['id']}/profile", 'PUT', PROF)
+    check('… enregistré par son représentant', st == 200 and pr['profile']['effectif'] == '12', pr)
+    st, dri2 = api(j3, '/documents', 'POST', {**RI, 'fields': {**RI['fields'], 'horaires': '', 'tenue': ''}})
+    t2 = flat(pdf_text(j3, f"/contracts/{dri2['contract']['id']}/pdf"))
+    check('Règlement intérieur adapté au profil : présentation, hiérarchie, matériel, sécurité, signalement', st == 201 and all(x in t2 for x in ['Club de nuit et cabaret', 'Responsable de salle', 'UTILISATION DU MATÉRIEL', 'SÉCURITÉ ET PRÉVENTION', 'SIGNALEMENT', 'CONFIDENTIALITÉ']), t2[1200:3500])
+    ar = api(j3, '/doc-archives')[1]
+    gv = next((x for x in ar['groups'] if x['id'] == vu['id']), {'docs': []})
+    check('Archives : le règlement validé y figure, classé et « Signé et validé »', any(x['id'] == dri['contract']['id'] and x['state'] == 'signe' and x['category'] for x in gv['docs']), gv['docs'][:3])
+    check('… cloisonnement : un autre client ne voit ni l’entreprise ni le PDF', not any(x['id'] == vu['id'] for x in api(c, '/doc-archives')[1]['groups']) and c.request.get(BASE + f"/api/contracts/{dri['contract']['id']}/pdf").status == 404)
+    st, ac = api(j3, f"/contracts/{dri2['contract']['id']}/archive", 'POST', {'archived': True})
+    check('… archivage : conservé, marqué « Archivé »', st == 200 and any(x['id'] == dri2['contract']['id'] and x['state'] == 'archive' for x in next(x for x in api(j3, '/doc-archives')[1]['groups'] if x['id'] == vu['id'])['docs']))
+    check('… refusé à un client étranger', api(c, f"/contracts/{dri['contract']['id']}/archive", 'POST', {'archived': True})[0] == 404)
+    hc, hl = api(j3, f"/contracts/{dri['contract']['id']}/history")[1], api(a1, f"/contracts/{dri['contract']['id']}/history")[1]
+    check('Historique : événements pour le client, journal des téléchargements réservé au cabinet', 'access' not in hc and len(hl['access']) >= 1 and any('Validation' in e['what'] for e in hc['events']), (hc, hl.get('access')))
+    j3.goto(BASE + '/espace-client.html#archives'); j3.wait_for_selector('.arch-doc')
+    j3.evaluate('window.scrollTo(0,0)'); j3.screenshot(path=f'{SHOTS}/66-archives-client.png', full_page=True)
+    j3.click(f'[data-hist="{dri["contract"]["id"]}"]'); j3.wait_for_selector('.arch-events')
+    j3.locator('.modal').screenshot(path=f'{SHOTS}/67-archives-historique.png'); j3.keyboard.press('Escape')
+
+    print('\n[Espace avocat] Entreprises, abonnements et demandes de souscription')
+    lc = api(a1, '/lawyer/companies')[1]['companies']
+    cvu = next(x for x in lc if x['id'] == vu['id'])
+    check('Avocat : entreprises clientes avec abonnement et profil', cvu['profile']['activite'] == 'Club de nuit et cabaret' and any(m['key'] == 'reglement_interieur' for m in cvu['active']), cvu)
+    st, ga = api(a1, f"/admin/companies/{vu['id']}/subscription", 'POST', {'period': 'semaine', 'items': ['CDI'], 'method': 'offert'})
+    check('… l’avocat active un abonnement sans passer par l’administration', st == 200, ga)
+    st, py = api(j3, '/payments', 'POST', {**P, 'items': ['acces', 'nda'], 'reference': 'VIR-TEST'})
+    if st == 201:
+        pid = py['payment']['id']
+        st, _ = api(a1, f"/lawyer/payments/{pid}/decide", 'POST', {'decision': 'infos', 'reason': 'La capture ne montre pas le montant.'})
+        mine_ = next(x for x in api(j3, '/payments')[1]['payments'] if x['id'] == pid)
+        check('Demande de souscription : l’avocat demande des informations, le client la voit', st == 200 and mine_['status'] == 'infos' and mine_['exchanges'][0]['text'].startswith('La capture'), mine_)
+        st, _ = api(j3, f"/payments/{pid}/reply", 'POST', {'text': 'Voici le reçu : 49.900 $ versés.'})
+        mine_ = next(x for x in api(j3, '/payments')[1]['payments'] if x['id'] == pid)
+        check('… le client répond depuis son espace : la demande repasse en attente', st == 200 and mine_['status'] == 'attente' and len(mine_['exchanges']) == 2)
+        api(a1, f"/lawyer/payments/{pid}/decide", 'POST', {'decision': 'refuse', 'reason': 'Test terminé.'})
+    else:
+        check('Demande de souscription créée par le client', False, (st, py))
+    a1.goto(BASE + '/espace-avocat.html#entreprises'); a1.wait_for_selector('.co-sub')
+    a1.evaluate('window.scrollTo(0,0)'); a1.screenshot(path=f'{SHOTS}/68-avocat-entreprises.png', full_page=True)
+    a1.click(f'[data-prof="{vu["id"]}"]'); a1.wait_for_selector('#pf-activite')
+    check('… profil de l’entreprise modifiable par l’avocat (questionnaire prérempli)', a1.input_value('#pf-activite') == 'Club de nuit et cabaret')
+    a1.locator('.modal').screenshot(path=f'{SHOTS}/69-profil-entreprise.png'); a1.keyboard.press('Escape')
     st, adm = api(r, '/admin/contracts')
     check('Administration : documents listés avec leur titre', any(x['type'] == 'Règlement intérieur' and x['status'] == 'valide' for x in adm['contracts']))
     tok = dav['sign_link'].split('t=')[1]
@@ -1262,7 +1309,7 @@ with sync_playwright() as p:
     check('Administration : bouton « Renvoyer au salarié » et raison de l’attente', r.locator(f'#ct-body [data-send="{ks["contract"]["id"]}"]').count() == 1 and 'la validation s’ouvre ensuite' in r.inner_text('#ct-body'))
     r.screenshot(path=f'{SHOTS}/35-admin-envoyer-salarie.png')
     api(c, f"/contracts/{ks['contract']['id']}", 'DELETE')
-    check('Abonnement par l’administration : interdit à un avocat', api(a1, f'/admin/companies/{pdm_id}/subscription', 'POST', {'period': 'semaine', 'items': ['CDI']})[0] == 403)
+    check('Abonnement d’une entreprise : interdit à un client (réservé au cabinet)', api(c, f'/admin/companies/{pdm_id}/subscription', 'POST', {'period': 'semaine', 'items': ['CDI']})[0] == 403)
     st, noRep = api(r, '/admin/companies', 'POST', {'name': 'Go Postal', 'sector': 'transport', 'activity': 'Livraison', 'rep_ids': []})
     check('Abonnement sans représentant : refusé avec explication', api(r, f"/admin/companies/{noRep['company']['id']}/subscription", 'POST', {'period': 'semaine', 'items': ['CDI']})[0] == 400)
     st, sub = api(r, f'/admin/companies/{pdm_id}/subscription', 'POST', {'period': '3semaines', 'items': ['CDI', 'CDD'], 'method': 'especes'})
@@ -1277,12 +1324,12 @@ with sync_playwright() as p:
     for k_ in ['CDI', 'CDD', 'CTT']: r.check(f'[data-sub-item="{k_}"]')
     check('Fenêtre abonnement : total Premium recalculé (accès + CDI + CDD + CTT)', r.inner_text('#sub-total').replace('\u202f', ' ').replace('\xa0', ' ').startswith('706 800 $'), r.inner_text('#sub-total'))
     r.check('[data-sub-item="pack_employeur"]'); r.wait_for_timeout(100)
-    check('… Pack Employeur coché : modèles salariés « compris dans le pack », total = le pack seul (1.349.700 $ en Premium)', r.locator('[data-sub-item=CDI][disabled]').count() == 1 and r.inner_text('#sub-total').replace('\u202f', ' ').replace('\xa0', ' ').startswith('1 349 700 $'), r.inner_text('#sub-total'))
+    check('… Pack Employeur coché : modèles salariés « compris dans le pack », total = le pack seul (899.700 $ en Premium)', r.locator('[data-sub-item=CDI][disabled]').count() == 1 and r.inner_text('#sub-total').replace('\u202f', ' ').replace('\xa0', ' ').startswith('899 700 $'), r.inner_text('#sub-total'))
     r.locator('.modal').screenshot(path=f'{SHOTS}/65-abonnement-pack.png')
     r.screenshot(path=f'{SHOTS}/36-abonnement-entreprise.png')
     r.keyboard.press('Escape')
     jid_ = api(j3, '/me')[1]['user']['id']
-    check('Paiement direct sur un client : interdit à un avocat', api(a1, f'/admin/users/{jid_}/subscription', 'POST', {'period': 'semaine', 'items': ['CTT']})[0] == 403)
+    check('Paiement direct sur un client : interdit à un client', api(c, f'/admin/users/{jid_}/subscription', 'POST', {'period': 'semaine', 'items': ['CTT']})[0] == 403)
     mock('/mock/messages', 'DELETE')
     st, us = api(r, f'/admin/users/{jid_}/subscription', 'POST', {'period': 'semaine', 'items': ['CTT', 'bail_commercial'], 'method': 'offert'})
     Rj = api(j3, '/contracts/context')[1]['rights']
@@ -1580,6 +1627,8 @@ with sync_playwright() as p:
     check('Un autre client ne peut pas le modifier', api(j3, f"/contracts/{ke['contract']['id']}/edit")[0] == 404)
     mock('/mock/messages', 'DELETE')
     st, ke2 = api(c, f"/contracts/{ke['contract']['id']}", 'PUT', {**base, 'employee': {**base['employee'], 'first_name': 'Tony', 'last_name': 'Castellano', 'discord_id': CIT2}, 'salary': 3100})
+    hv = api(c, f"/contracts/{ke['contract']['id']}/history")[1]
+    check('Modification : l’ancienne version est conservée (version 1 en PDF, version 2 actuelle)', hv['current'] == 2 and len(hv['versions']) == 1 and c.request.get(BASE + f"/api/contracts/{ke['contract']['id']}/pdf/1").body()[:5] == b'%PDF-', hv)
     tke = flat(pdf_text(c, f"/contracts/{ke['contract']['id']}/pdf"))
     check('Modification : même référence, nouveau salarié et salaire, signature entreprise refaite, salarié à re-signer', st == 200 and ke2['contract']['ref'] == ke['contract']['ref']
           and ke2['contract']['employee_name'] == 'Tony Castellano' and ke2['contract']['status'] == 'signature' and 'Tony Castellano' in tke and '3.100 $' in tke, (st, ke2))

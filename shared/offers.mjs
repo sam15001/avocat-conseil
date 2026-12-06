@@ -30,7 +30,7 @@ export const PACKS = [
   { key: 'pack_commerce', label: 'Pack Commerce', short: 'Pack Commerce', service: 'Pack Commerce', families: ['commercial'],
     perk: 'Contrats commerciaux et prestataires (28 modèles), Standard. Sans les statuts, cessions ni PV.' },
   { key: 'pack_integral', label: 'Pack Intégral', short: 'Pack Intégral', service: 'Pack Intégral', families: ALL_FAMS, best: true, premium: true,
-    perk: 'Recommandé · les 86 modèles, licenciements et société compris · clauses Premium dès la 1re semaine · moins cher que Employeur + Commerce (999.800 $)' }
+    perk: 'Recommandé · les 86 modèles, licenciements et société compris · clauses Premium dès la 1re semaine · 1 million les 2 semaines · moins cher que Employeur + Commerce (649.800 $)' }
 ].sort((a, b) => (b.best ? 1 : 0) - (a.best ? 1 : 0)).map(p => ({ ...p, family: 'packs', pack: true, covers: OFFERS.filter(o => !o.required && p.families.includes(o.family)).map(o => o.key) }));
 OFFERS.push(...PACKS);
 export const OFFER_BY_KEY = Object.fromEntries(OFFERS.map(o => [o.key, o]));

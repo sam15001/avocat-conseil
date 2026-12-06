@@ -1,0 +1,81 @@
+// Archives documentaires (espace client et espace avocat) : tous les actes d'une entreprise, classés par catégorie,
+// avec statut, dates, versions, PDF et archivage. Le serveur ne renvoie que ce que l'utilisateur a le droit de voir.
+import { api, $, $$, esc, toast, modal } from './app.mjs';
+
+const PILL = { attente: 's-attente_docs', signe: 's-cloture', refuse: 's-refuse', expire: 's-refuse', archive: 's-recue' };
+const STATES = { '': 'Tous les statuts', attente: 'En attente', signe: 'Signés et validés', refuse: 'Refusés', expire: 'Expirés', archive: 'Archivés' };
+const dt = iso => iso ? new Date(iso).toLocaleDateString('fr-FR', { day: 'numeric', month: 'short', year: 'numeric' }) : '—';
+const dtt = iso => iso ? new Date(iso).toLocaleString('fr-FR', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : '—';
+const norm = v => String(v ?? '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
+
+async function historyModal(doc) {
+  const h = await api(`/contracts/${doc.id}/history`);
+  return modal({ title: `Historique — ${doc.title}`, confirm: 'OK', cancel: 'Fermer', wide: true,
+    body: `<p class="muted" style="margin:0 0 10px">${esc(h.ref)} · version actuelle : ${h.current}</p>
+      <h4 class="arch-h">Versions</h4>
+      <ul class="list-plain arch-versions">
+        <li><span><b>Version ${h.current}</b> <span class="muted">(actuelle)</span></span><a class="btn btn-ghost btn-sm" href="/api/contracts/${doc.id}/pdf" target="_blank" rel="noopener">PDF</a></li>
+        ${h.versions.slice().reverse().map(v => `<li><span>Version ${v.version} <span class="muted">· remplacée le ${dtt(v.saved_at)}${v.by ? ` par ${esc(v.by)}` : ''} · ${esc(v.status)}</span></span><a class="btn btn-ghost btn-sm" href="/api/contracts/${doc.id}/pdf/${v.version}" target="_blank" rel="noopener">PDF</a></li>`).join('')}
+      </ul>
+      <h4 class="arch-h">Événements</h4>
+      <ul class="list-plain arch-events">${h.events.map(e => `<li><span>${esc(e.what)}${e.by ? ` <span class="muted">· ${esc(e.by)}</span>` : ''}</span><span class="muted">${dtt(e.at)}</span></li>`).join('')}</ul>
+      ${h.access ? `<h4 class="arch-h">Consultations et téléchargements <span class="muted" style="font-weight:400">(visible par le cabinet)</span></h4>
+        <ul class="list-plain arch-events">${h.access.length ? h.access.map(a => `<li><span>${esc(a.by)}${a.version ? ` <span class="muted">· version ${a.version}</span>` : ''}</span><span class="muted">${dtt(a.at)}</span></li>`).join('') : '<li class="muted">Aucune consultation enregistrée.</li>'}</ul>` : ''}`,
+    onSubmit: () => true });
+}
+
+export async function archivesPanel(p, { staff = false } = {}) {
+  p.innerHTML = '<span class="loader">Chargement</span>';
+  let data = await api('/doc-archives');
+  const f = { q: '', cat: '', state: '', archived: false, company: '' };
+  const cats = () => [...new Set(data.groups.flatMap(g => g.docs.map(d => d.family)))];
+  const shell = () => {
+    p.innerHTML = `<div class="lib arch-docs">
+      <div class="lib-head"><p class="lib-eyebrow">Archives documentaires</p><h3>${staff ? 'Les documents des entreprises clientes' : 'Tous les documents de votre entreprise'}</h3>
+        <p class="muted">Contrats, règlements, actes et courriers établis avec le cabinet, classés automatiquement. Chaque modification garde l’ancienne version ; un document archivé est conservé définitivement.</p></div>
+      <div class="arch-tools">
+        <label class="lib-search"><span class="sr-only">Rechercher un document</span><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+          <input type="search" id="ad-q" placeholder="Nom du document, référence, salarié…" autocomplete="off"></label>
+        ${staff ? `<select class="input" id="ad-co" aria-label="Entreprise"><option value="">Toutes les entreprises</option>${data.groups.map(g => `<option value="${g.id}">${esc(g.name)}</option>`).join('')}</select>` : ''}
+        <select class="input" id="ad-state" aria-label="Statut">${Object.entries(STATES).map(([k, l]) => `<option value="${k}">${l}</option>`).join('')}</select>
+        <label class="check"><input type="checkbox" id="ad-arch"> Afficher les archivés</label>
+      </div>
+      <div class="lib-chips" role="tablist"><button data-cat="" aria-selected="true">Toutes les catégories</button>${cats().map(k => `<button data-cat="${k}" aria-selected="false">${esc(data.categories[k] || k)}</button>`).join('')}</div>
+      <div id="ad-list"></div></div>`;
+    $('#ad-q', p).oninput = e => { f.q = e.target.value; draw(); };
+    $('#ad-state', p).onchange = e => { f.state = e.target.value; if (f.state === 'archive') { f.archived = true; $('#ad-arch', p).checked = true; } draw(); };
+    $('#ad-arch', p).onchange = e => { f.archived = e.target.checked; draw(); };
+    $('#ad-co', p)?.addEventListener('change', e => { f.company = e.target.value; draw(); });
+    $$('[data-cat]', p).forEach(b => b.onclick = () => { f.cat = b.dataset.cat; $$('[data-cat]', p).forEach(x => x.setAttribute('aria-selected', String(x === b))); draw(); });
+  };
+  const row = d => `<article class="arch-doc${d.archived ? ' is-archived' : ''}" data-doc="${d.id}">
+      <div class="arch-doc-main"><span class="arch-cat">${esc(d.category)}</span>
+        <h4>${esc(d.title)} <span class="muted">${esc(d.ref)}</span></h4>
+        <p class="muted">${d.party ? `${esc(d.party)} · ` : ''}créé le ${dt(d.created_at)} · modifié le ${dt(d.updated_at)} · version ${d.version}${d.tier === 'premium' ? ' · Premium' : ''}</p></div>
+      <div class="arch-doc-side"><span class="pill ${PILL[d.state] || ''}">${esc(d.state_label)}</span>
+        <div class="arch-doc-actions"><a class="btn btn-ghost btn-sm" href="/api/contracts/${d.id}/pdf" target="_blank" rel="noopener">PDF</a>
+          <button class="btn btn-quiet btn-sm" data-hist="${d.id}">Historique</button>
+          <button class="btn btn-quiet btn-sm" data-arch="${d.id}" data-on="${d.archived ? '0' : '1'}">${d.archived ? 'Désarchiver' : 'Archiver'}</button></div></div>
+    </article>`;
+  const draw = () => {
+    const out = [];
+    for (const g of data.groups) {
+      if (f.company && String(g.id) !== f.company) continue;
+      const docs = g.docs.filter(d => (f.archived || !d.archived) && (!f.cat || d.family === f.cat) && (!f.state || d.state === f.state)
+        && (!f.q || norm(`${d.title} ${d.ref} ${d.party} ${d.category}`).includes(norm(f.q))));
+      const total = g.docs.filter(d => !d.archived).length;
+      out.push(`<section class="arch-group"><div class="arch-group-head"><h3>${esc(g.name)}</h3><span class="muted">${total} document${total > 1 ? 's' : ''} actif${total > 1 ? 's' : ''}${g.docs.length - total ? ` · ${g.docs.length - total} archivé${g.docs.length - total > 1 ? 's' : ''}` : ''}</span></div>
+        ${docs.length ? docs.map(row).join('') : `<p class="muted">${g.docs.length ? 'Aucun document ne correspond.' : 'Aucun document pour le moment : les actes établis avec le cabinet apparaîtront ici automatiquement.'}</p>`}</section>`);
+    }
+    $('#ad-list', p).innerHTML = out.join('') || `<div class="empty"><h3>Aucune archive</h3><p>${staff ? 'Aucune entreprise cliente enregistrée.' : 'Vos archives apparaissent dès que vous représentez une entreprise ou établissez un acte en votre nom.'}</p></div>`;
+    $$('[data-hist]', p).forEach(b => b.onclick = () => historyModal(data.groups.flatMap(g => g.docs).find(d => d.id === +b.dataset.hist)).catch(e => toast(e.message, 'error')));
+    $$('[data-arch]', p).forEach(b => b.onclick = async () => {
+      try {
+        await api(`/contracts/${b.dataset.arch}/archive`, { method: 'POST', body: { archived: b.dataset.on === '1' } });
+        toast(b.dataset.on === '1' ? 'Document archivé : il reste consultable avec « Afficher les archivés ».' : 'Document remis dans la liste active.');
+        data = await api('/doc-archives'); draw();
+      } catch (e) { toast(e.message, 'error'); }
+    });
+  };
+  shell(); draw();
+}

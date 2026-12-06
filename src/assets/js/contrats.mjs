@@ -128,6 +128,11 @@ export async function contractsPanel(p) {
   $('#docs-more', p)?.addEventListener('click', e => { $$('.doc-row[hidden]', p).forEach(r => { r.hidden = false; }); e.currentTarget.remove(); });
   $('#pay-new', p)?.addEventListener('click', () => { openPayment(formBox, pay, reload); show(); });
   $$('[data-pay-cancel]', p).forEach(b => b.onclick = async () => { try { await api(`/payments/${b.dataset.payCancel}`, { method: 'DELETE' }); toast('Déclaration annulée.'); reload(); } catch (e) { toast(e.message, 'error'); } });
+  $$('[data-reply]', p).forEach(b => b.onclick = async () => {
+    const text = $(`[data-reply-text="${b.dataset.reply}"]`, p).value.trim();
+    if (text.length < 2) return toast('Écrivez votre réponse.', 'error');
+    try { await api(`/payments/${b.dataset.reply}/reply`, { method: 'POST', body: { text } }); toast('Réponse envoyée au cabinet.'); reload(); } catch (e) { toast(e.message, 'error'); }
+  });
   $$('[data-copy]', p).forEach(b => b.onclick = () => copy(b.dataset.copy));
   const openEdit = async id => {
     try { const { contract } = await api(`/contracts/${id}/edit`); openForm(formBox, ctx, reload, contract); show(); }
@@ -418,13 +423,14 @@ function openForm(box, ctx, done, edit = null) {
 
 // ── Abonnement au service de rédaction (payé, puis validé par un avocat)
 const money = n => `${Number(n).toLocaleString('fr-FR')} $`;
-const PAY_PILL = { attente: 's-attente_docs', valide: 's-cloture', refuse: 's-refuse' };
+const PAY_PILL = { attente: 's-attente_docs', infos: 's-attribue', valide: 's-cloture', refuse: 's-refuse' };
 const dayFr = iso => new Date(iso).toLocaleDateString('fr-FR', { day: 'numeric', month: 'long', year: 'numeric' });
 
 function subscriptionCard(pay) {
   const R = pay.rights;
   if (R.staff) return '';
   const pending = pay.payments.filter(x => x.status === 'attente');
+  const asked = pay.payments.filter(x => x.status === 'infos');
   const state = s => s.active ? `${tierPill(s.premium)} <span class="muted">jusqu’au ${dayFr(s.until)} · ${s.days_left} j</span>`
     : s.until ? `<span class="pill s-refuse">Expiré le ${dayFr(s.until)}</span>` : '<span class="pill s-recue">Non souscrit</span>';
   const acc = pay.offers.find(o => o.required), mods = pay.offers.filter(o => !o.required);
@@ -439,6 +445,7 @@ function subscriptionCard(pay) {
       ${acts.length ? `<div class="sub-acts">${acts.map(([k, c]) => `<div class="sub-row" data-acts="${k}"><span>${esc(pay.offers.find(o => o.key === k)?.short || k)} <span class="muted">(en mon nom)</span></span><span><span class="pill s-cloture">${c.std + c.prem} acte${c.std + c.prem > 1 ? 's' : ''} disponible${c.std + c.prem > 1 ? 's' : ''}</span>${c.prem ? ` ${tierPill(true)}` : ''}</span></div>`).join('')}</div>` : ''}`;
   return `<div class="card"><div class="card-head"><h3>Mon abonnement au service de rédaction</h3>${R.offered ? '' : '<button class="btn" id="pay-new">Payer ou renouveler</button>'}</div>
     <div class="sub-rows">${rows}</div>
+    ${asked.length ? `<p class="cf-note" style="margin-top:14px;border-color:var(--bronze)">Le cabinet vous demande des informations sur ${asked.length > 1 ? `${asked.length} souscriptions` : 'une souscription'} : répondez dans « Mes paiements » ci-dessous.</p>` : ''}
     ${pending.length ? `<p class="cf-note" style="margin-top:14px">${pending.length} paiement${pending.length > 1 ? 's' : ''} en attente de validation par un avocat du cabinet. Vous serez prévenu sur Discord.</p>` : ''}
     ${!R.access && !pending.length ? '<p class="muted" style="margin:14px 0 0;font-size:.9rem">Pour rédiger, payez l’accès au service et le module de chaque document voulu, en formule Standard (1 semaine) ou Premium (3 semaines), puis déclarez le paiement ici avec sa preuve. Un avocat le valide et le générateur s’ouvre aussitôt.</p>' : ''}
   </div>`;
@@ -447,7 +454,7 @@ function subscriptionCard(pay) {
 function paymentsCard(pay) {
   return `<div class="card"><h3 style="margin-top:0">Mes paiements</h3><div class="table-wrap"><table class="data stack"><thead><tr><th>Date</th><th>Formule</th><th>Montant</th><th>État</th><th></th></tr></thead><tbody>
     ${pay.payments.map(x => `<tr><td data-label="Date">${fmtDateTime(x.created_at)}</td><td data-label="Formule">${esc(x.items_label)}<br><span class="muted" style="font-size:.82rem">${esc(x.period_label)}${x.company ? ` · ${esc(x.company)}` : ''}</span></td>
-      <td data-label="Montant">${money(x.amount)}</td><td data-label="État"><span class="pill ${PAY_PILL[x.status]}">${esc(x.status_label)}</span>${x.reason && x.status === 'refuse' ? `<br><span class="muted" style="font-size:.82rem">Motif : ${esc(x.reason)}</span>` : ''}${x.decided_by ? `<br><span class="muted" style="font-size:.82rem">par ${esc(x.decided_by)}</span>` : ''}</td>
+      <td data-label="Montant">${money(x.amount)}</td><td data-label="État"><span class="pill ${PAY_PILL[x.status]}">${esc(x.status_label)}</span>${x.reason && x.status === 'refuse' ? `<br><span class="muted" style="font-size:.82rem">Motif : ${esc(x.reason)}</span>` : ''}${x.decided_by ? `<br><span class="muted" style="font-size:.82rem">par ${esc(x.decided_by)}</span>` : ''}${(x.exchanges || []).map(m => `<p class="pay-msg ${m.from}" style="margin:6px 0 0;font-size:.85rem"><b>${esc(m.from === 'cabinet' ? `${m.by} (cabinet)` : 'Vous')} :</b> ${esc(m.text)}</p>`).join('')}${x.status === 'infos' ? `<div class="pay-reply" style="margin-top:8px;display:grid;gap:6px"><textarea class="input" rows="2" maxlength="800" data-reply-text="${x.id}" placeholder="Votre réponse au cabinet"></textarea><button type="button" class="btn btn-sm" data-reply="${x.id}">Répondre</button></div>` : ''}</td>
       <td><div style="display:flex;gap:6px;flex-wrap:wrap">${x.manual ? '<span class="muted" style="font-size:.82rem">Enregistré par le cabinet</span>' : `<a class="btn btn-ghost btn-sm" href="/api/payments/${x.id}/proof" target="_blank" rel="noopener">Preuve</a>`}${x.status === 'attente' ? `<button class="btn btn-quiet btn-sm" data-pay-cancel="${x.id}">Annuler</button>` : ''}</div></td></tr>`).join('')}
   </tbody></table></div></div>`;
 }

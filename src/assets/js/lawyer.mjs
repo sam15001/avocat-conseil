@@ -2,6 +2,9 @@
 import { loadServices } from './app.mjs';
 import { api, $, $$, esc, toast, tabs, requireRole, statusPill, domainName, fmtDate, fmtDateTime, fmtDay, withLoading, confirmModal, modal, dashShell, discordBadge, kpiCard, sendToEmployee, dollars } from './app.mjs';
 import { conventionModal } from './convention.mjs';
+import { subscriptionModal } from './subscription.mjs';
+import { archivesPanel } from './doc-archives.mjs';
+import { profileModal } from './profile.mjs';
 import { contractsPanel } from './contrats.mjs';
 import { renderAgenda } from './agenda.mjs';
 import { lawyerFields, bindPhoto, readLawyerForm } from './lawyer-form.mjs';
@@ -26,8 +29,10 @@ function render() {
       { key: 'disponibilites', icon: 'clock', label: 'Disponibilités' },
       { key: 'contrats', icon: 'pen', label: 'Contrats' },
       { key: 'rediger', icon: 'pen', label: 'Rédiger un acte' },
+      { key: 'archives', icon: 'folder', label: 'Archives documentaires' },
       { key: 'registre', icon: 'scales', label: 'Registre des prestations' },
-      { key: 'paiements', icon: 'check', label: 'Paiements' },
+      { key: 'entreprises', icon: 'building', label: 'Entreprises et abonnements' },
+      { key: 'paiements', icon: 'check', label: 'Demandes de souscription' },
       { key: 'remuneration', icon: 'coins', label: 'Ma rémunération' },
       { key: 'fiche', icon: 'user', label: 'Ma fiche' },
       { sep: true },
@@ -35,7 +40,8 @@ function render() {
       ...(me.role >= 2 ? [{ href: '/administration.html', icon: 'settings', label: 'Administration' }] : [])
     ]
   });
-  tabs(app, name => loaders[name]());
+  const show = tabs(app, name => loaders[name]());
+  app.addEventListener('click', e => { const g = e.target.closest('[data-goto-tab]'); if (g && show) { e.preventDefault(); show(g.dataset.gotoTab); } });
   api('/lawyer/payments').then(({ payments }) => setPayCount(payments.filter(x => x.status === 'attente').length)).catch(() => {});
   api('/lawyer/contracts').then(({ contracts }) => setCount('contrats', contracts.filter(x => x.status === 'validation').length)).catch(() => {});
 }
@@ -59,6 +65,42 @@ const table = list => `<div class="table-wrap"><table class="data stack"><thead>
 document.addEventListener('click', e => { const tr = e.target.closest('tr[data-href]'); if (tr && !e.target.closest('a,button')) location.href = tr.dataset.href; });
 
 const loaders = {
+  async archives() { await archivesPanel(panel('archives'), { staff: true }); },
+  // Entreprises clientes : abonnements actifs, échéances, activation et profil (sans passer par l'administration)
+  async entreprises() {
+    const p = panel('entreprises');
+    p.innerHTML = '<span class="loader">Chargement</span>';
+    const { companies } = await api('/lawyer/companies');
+    const day = iso => new Date(iso).toLocaleDateString('fr-FR', { day: 'numeric', month: 'long' });
+    p.innerHTML = `<p class="muted" style="margin-top:0;max-width:72ch">Activez ou prolongez l’abonnement d’une entreprise cliente, suivez ses échéances et complétez son profil : il sert à adapter ses contrats et son règlement intérieur.</p>
+      <input class="input search" type="search" id="co-q" placeholder="Rechercher une entreprise" aria-label="Rechercher une entreprise" style="max-width:360px;margin-bottom:14px">
+      <div id="co-list" class="co-subs"></div>`;
+    const draw = () => {
+      const q = $('#co-q', p).value.trim().toLowerCase();
+      const shown = companies.filter(c => !q || c.name.toLowerCase().includes(q));
+      $('#co-list', p).innerHTML = shown.map(c => `<div class="card co-sub" data-co="${c.id}">
+        <div class="card-head" style="margin-bottom:6px"><h3 style="margin:0">${esc(c.name)}</h3>
+          <span>${c.access?.active ? `<span class="pill s-cloture">Abonnée jusqu’au ${day(c.access.until)}</span>` : c.access?.until ? `<span class="pill s-refuse">Expiré le ${day(c.access.until)}</span>` : '<span class="pill s-recue">Sans abonnement</span>'}${c.pending ? ` <span class="pill s-attente_docs">${c.pending} demande${c.pending > 1 ? 's' : ''}</span>` : ''}</span></div>
+        <p class="muted" style="margin:0 0 8px;font-size:.88rem">${c.reps.length ? `Représentant${c.reps.length > 1 ? 's' : ''} : ${esc(c.reps.map(r => r.name).join(', '))}` : 'Aucun représentant : ajoutez-le depuis la fiche du client (Administration › Clients).'}</p>
+        ${c.active.length ? `<div class="co-mods">${c.active.map(a => `<span class="pill ${a.pack ? 's-cloture' : ''}" title="jusqu’au ${day(a.until)}">${esc(a.label)}${a.premium ? ' · Premium' : ''} · ${day(a.until)}</span>`).join(' ')}</div>` : ''}
+        <p class="muted" style="margin:8px 0 0;font-size:.85rem">Profil : ${c.profile?.updated_at ? `complété le ${day(c.profile.updated_at)}` : '<b>à compléter</b> (règlement intérieur et contrats adaptés à l’activité)'}</p>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:12px">
+          <button class="btn btn-sm" data-sub="${c.id}" ${c.reps.length ? '' : 'disabled'}>Activer ou prolonger</button>
+          <button class="btn btn-quiet btn-sm" data-prof="${c.id}">Profil de l’entreprise</button>
+          <a class="btn btn-quiet btn-sm" href="#rediger" data-goto-tab="rediger">Rédiger pour elle</a>
+        </div></div>`).join('') || '<div class="empty"><h3>Aucune entreprise</h3><p>Les entreprises clientes enregistrées apparaissent ici.</p></div>';
+      $$('[data-sub]', p).forEach(b => b.onclick = async () => {
+        const c = companies.find(x => x.id === +b.dataset.sub);
+        if (await subscriptionModal({ title: `Abonnement — ${c.name}`, who: c.reps.map(x => x.name).join(', '), url: `/admin/companies/${c.id}/subscription` })) { toast(`Abonnement activé pour ${c.name}.`); loaders.entreprises(); }
+      });
+      $$('[data-prof]', p).forEach(b => b.onclick = async () => {
+        const c = companies.find(x => x.id === +b.dataset.prof);
+        if (await profileModal(c)) { toast(`Profil de ${c.name} enregistré.`); loaders.entreprises(); }
+      });
+    };
+    $('#co-q', p).oninput = draw;
+    draw();
+  },
   // Registre : chaque prestation expliquée, avec ses textes LégiFrat, pour répondre au client
   async registre() {
     const p = panel('registre');
@@ -161,10 +203,10 @@ const loaders = {
     const p = panel('paiements');
     p.innerHTML = '<span class="loader">Chargement</span>';
     const { payments, methods } = await api('/lawyer/payments');
-    setPayCount(payments.filter(x => x.status === 'attente').length);
+    setPayCount(payments.filter(x => ['attente', 'infos'].includes(x.status)).length);
     const f = { status: '', q: '' };
     p.innerHTML = `<p class="muted" style="margin-top:0;max-width:70ch">Les clients déclarent ici le paiement de leur abonnement au service de rédaction, avec une capture en preuve. Vérifiez le montant et le destinataire sur la capture : la validation ouvre aussitôt la rédaction des contrats. Un refus doit être motivé, le client reçoit le motif.</p>
-      <div class="toolbar"><select class="input" name="status" aria-label="Statut" style="width:auto"><option value="">Tous</option><option value="attente">En attente</option><option value="valide">Validés</option><option value="refuse">Refusés</option><option value="">Tous</option></select>
+      <div class="toolbar"><select class="input" name="status" aria-label="Statut" style="width:auto"><option value="">Tous</option><option value="attente">En attente</option><option value="infos">Informations demandées</option><option value="valide">Validés</option><option value="refuse">Refusés</option><option value="">Tous</option></select>
         <input class="input search" type="search" name="q" placeholder="Rechercher : client, entreprise, référence" aria-label="Rechercher un paiement"></div>
       <div id="pay-list"></div>`;
     const norm = v => String(v ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
@@ -176,14 +218,23 @@ const loaders = {
           <div class="card-head" style="margin-bottom:8px"><h3 style="margin:0">${money(x.amount)} <span class="muted" style="font:400 .95rem var(--sans)">· ${esc(x.items_label)} · ${esc(x.period_label)}</span></h3><span class="pill ${PAY_PILL[x.status]}">${esc(x.status_label)}</span></div>
           <p style="margin:0 0 4px"><b>${esc(x.user_name)}</b>${x.company ? ` · ${esc(x.company)}` : ''}</p>
           <p class="muted" style="margin:0;font-size:.88rem">${esc(methods[x.method] || x.method)}${x.reference ? ` · réf. ${esc(x.reference)}` : ''} · déclaré le ${fmtDateTime(x.created_at)}</p>
-          ${x.status !== 'attente' ? `<p class="muted" style="margin:8px 0 0;font-size:.88rem">${x.status === 'valide' ? 'Validé' : 'Refusé'} par ${esc(x.decided_by)} le ${fmtDateTime(x.decided_at)}${x.reason ? ` — <i>${esc(x.reason)}</i>` : ''}</p>`
-            : `<div style="display:flex;gap:8px;margin-top:14px;flex-wrap:wrap"><button class="btn btn-sm" data-ok="${x.id}">Valider le paiement</button><button class="btn btn-quiet btn-sm" data-no="${x.id}">Refuser…</button></div>`}
+          ${(x.exchanges || []).map(m => `<p style="margin:6px 0 0;font-size:.88rem"><b>${esc(m.from === 'cabinet' ? m.by : `${x.user_name} (client)`)} :</b> ${esc(m.text)}</p>`).join('')}
+          ${x.status === 'infos' ? '<p class="cf-note" style="margin:8px 0 0">En attente de la réponse du client.</p>' : ''}
+          ${!['attente', 'infos'].includes(x.status) ? `<p class="muted" style="margin:8px 0 0;font-size:.88rem">${x.status === 'valide' ? 'Validé' : 'Refusé'} par ${esc(x.decided_by)} le ${fmtDateTime(x.decided_at)}${x.reason ? ` — <i>${esc(x.reason)}</i>` : ''}</p>`
+            : `<div style="display:flex;gap:8px;margin-top:14px;flex-wrap:wrap"><button class="btn btn-sm" data-ok="${x.id}">Valider le paiement</button><button class="btn btn-quiet btn-sm" data-ask="${x.id}">Demander des informations…</button><button class="btn btn-quiet btn-sm" data-no="${x.id}">Refuser…</button></div>`}
         </div></div>`).join('') : '<div class="empty"><h3>Aucun paiement</h3><p>Les paiements déclarés par les clients apparaissent ici.</p></div>';
       $$('[data-proof]', p).forEach(b => b.onclick = () => zoom(`/api/payments/${b.dataset.proof}/proof`));
       $$('[data-ok]', p).forEach(b => b.onclick = async () => {
         const x = payments.find(y => y.id === +b.dataset.ok);
         if (!await confirmModal(`Valider ${money(x.amount)} ?`, `${x.user_name} : ${x.items_label}, ${x.period_label}. La rédaction de contrats s’ouvre aussitôt pour ce client.`, { confirm: 'Valider le paiement' })) return;
         try { await api(`/lawyer/payments/${x.id}/decide`, { method: 'POST', body: { decision: 'valide' } }); toast('Paiement validé.'); loaders.paiements(); } catch (e) { toast(e.message, 'error'); }
+      });
+      $$('[data-ask]', p).forEach(b => b.onclick = async () => {
+        const x = payments.find(y => y.id === +b.dataset.ask);
+        const r = await modal({ title: `Demander des informations à ${x.user_name}`, confirm: 'Envoyer la demande',
+          body: `<div class="field"><label for="pay-q">Votre question (envoyée au client sur Discord et dans son espace)</label><textarea class="input" id="pay-q" name="reason" required minlength="5" maxlength="500" rows="3" placeholder="Ex. : la capture ne montre pas le montant, merci d’en joindre une lisible."></textarea></div>`,
+          onSubmit: d => api(`/lawyer/payments/${x.id}/decide`, { method: 'POST', body: { decision: 'infos', reason: d.reason } }) });
+        if (r) { toast('Demande envoyée au client.'); loaders.paiements(); }
       });
       $$('[data-no]', p).forEach(b => b.onclick = async () => {
         const x = payments.find(y => y.id === +b.dataset.no);

@@ -2,6 +2,8 @@
 import { api, $, $$, esc, toast, tabs, requireRole, avatar, roleName, statusPill, domainName, fmtDate, fmtDay, withLoading, confirmModal, dropzone, uploadFiles, dashShell, discordBadge, kpiCard, firstName, fmtShort, ICONS , loadServices, groupServices } from './app.mjs';
 import { DOMAINS, DOMAIN_BY_SLUG, OTHER_SERVICE, fmtPrice, categoryPill } from './domains.mjs';
 import { contractsPanel } from './contrats.mjs';
+import { profileModal } from './profile.mjs';
+import { archivesPanel } from './doc-archives.mjs';
 
 const app = $('#app');
 let preDomain = null;
@@ -24,6 +26,7 @@ function render() {
       { key: 'nouvelle', icon: 'plusCircle', label: 'Nouvelle demande' },
       { key: 'rendez-vous', icon: 'calendar', label: 'Mes rendez-vous' },
       { key: 'contrats', icon: 'pen', label: 'Contrats' },
+      { key: 'archives', icon: 'folder', label: 'Archives documentaires' },
       { key: 'profil', icon: 'user', label: 'Mon profil' },
       { sep: true },
       { href: '/contact.html', icon: 'mail', label: 'Nous contacter' },
@@ -104,7 +107,7 @@ const loaders = {
       <div class="card co-head"><div><span class="eyebrow">Espace entreprise</span><h2 style="margin:4px 0 6px">${esc(co.name)}</h2>
         <p class="muted" style="margin:0">Vous êtes reconnu comme représentant de ${esc(co.name)} grâce à votre compte Discord. Tous les représentants de l’entreprise voient ces dossiers.${co.channel ? ' Le suivi arrive aussi dans votre salon privé sur le Discord du cabinet.' : ''}</p></div>
         <div class="co-stats"><div><b>${co.open}</b><small>en cours</small></div><div><b>${co.closed}</b><small>clôturé${co.closed > 1 ? 's' : ''}</small></div></div>
-        <button class="btn btn-sm" data-goto-tab="nouvelle">Nouvelle demande pour l’entreprise</button></div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn btn-sm" data-goto-tab="nouvelle">Nouvelle demande pour l’entreprise</button><button class="btn btn-ghost btn-sm" data-goto-tab="archives">Archives documentaires</button><button class="btn btn-ghost btn-sm" data-co-prof="${co.id}">${co.profile?.updated_at ? 'Profil de l’entreprise' : 'Compléter le profil de l’entreprise'}</button></div></div>
       <div class="arch-list" style="margin:22px 0 44px">${co.cases.map(k => `<article class="arch-card">
         <div class="arch-top"><span class="arch-date">${esc(fmtDate(k.updated_at))}</span>${statusPill(k.status)}${categoryPill(k.category)}</div>
         <p class="arch-meta">${[k.domain, k.lawyer ? `avocat : ${k.lawyer}` : 'avocat en cours d’attribution'].filter(Boolean).map(esc).join(' · ')}</p>
@@ -113,7 +116,13 @@ const loaders = {
           <div class="arch-foot"><div><small>💵 Amende</small><b>${k.archive.fine ? D(k.archive.fine) : 'Aucune'}</b></div><div><small>🔒 Prison</small><b>${esc(k.archive.prison || 'Aucune')}</b></div></div>` : '<div style="height:18px"></div>'}
         <div class="arch-actions"><span class="muted">${k.mine ? 'Déposé par vous' : 'Dossier de l’entreprise'}${k.archive ? ` · code ${esc(k.archive.code)}` : ''}</span><a class="btn btn-ghost btn-sm" href="/dossier.html?n=${encodeURIComponent(k.number)}">Ouvrir le dossier</a></div>
       </article>`).join('') || '<p class="muted">Aucun dossier pour cette entreprise pour le moment.</p>'}</div>`).join('');
+    $$('[data-co-prof]', p).forEach(b => b.onclick = async () => {
+      const co = companies.find(x => x.id === +b.dataset.coProf);
+      if (await profileModal(co)) { toast('Profil enregistré : vos prochains documents en tiendront compte.'); loaders.entreprise(); }
+    });
   },
+
+  async archives() { await archivesPanel(panel('archives')); },
 
   async nouvelle() {
     const catalog = await loadServices();

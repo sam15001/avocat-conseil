@@ -1,8 +1,10 @@
 // Contrats de travail rédigés depuis le site (espace client) et registre des entreprises (administration).
 import crypto from 'node:crypto';
 import { route } from '../router.mjs';
+import { cleanProfile } from '../../shared/company-profile.mjs';
 import { json, readJson, str, int, fail } from '../http.mjs';
 import { all, get, insert, update, remove, now } from '../store.mjs';
+import { FAMILIES } from '../../shared/documents.mjs';
 import { CONTRACT_TYPES, contractStatus, contractPdf, createContract, getContract, listContracts, signContract, refuseContract, parseBirth, dateFr,
   findCaseForContract, attachToCase, autoFile, caseNote, contractSummary, partyName, titleOf, needsCounter, joinTitles } from '../contracts.mjs';
 import { listCompanies, getCompany, companiesOf, canDraftOnSite, cleanCompany, resolveNewReps, discordIdByName, dropStaffReps, isStaffUser } from '../companies.mjs';
@@ -79,6 +81,16 @@ route('POST', '/api/admin/companies/:id/channel', async ({ params }) => {
 }, { auth: 2 });
 
 // Transmettre un contrat ou document au salon de son entreprise
+// Profil (questionnaire) d'une entreprise : son représentant ou un membre du cabinet le complète
+route('PUT', '/api/companies/:id/profile', async ({ req, params, user }) => {
+  const co = await getCompany(int(params.id, 'id'));
+  if (!co || (co.internal && (user.role ?? 0) < 1)) fail(404, 'Entreprise introuvable.');
+  if ((user.role ?? 0) < 1 && !co.rep_ids.includes(user.id)) fail(403, 'Seuls les représentants de l’entreprise et le cabinet peuvent modifier ce profil.');
+  const profile = { ...cleanProfile(await readJson(req, 10000)), updated_at: now(), updated_by: user.rp_name || displayName(user) };
+  await update('companies', co.id, { profile, updated_at: now() });
+  return json({ ok: true, profile });
+}, { auth: 'user' });
+
 route('POST', '/api/contracts/:id/share-company', async ({ params }) => {
   const c = await getContract(int(params.id, 'id'));
   if (!c) fail(404, 'Contrat introuvable.');
@@ -191,7 +203,7 @@ async function readForm(req, user) {
     clause_list = picked.map(k => known.get(k.id) || [...known.values()].find(x => x.title === k.title) || fail(400, 'Clause inconnue pour ce secteur.')).map(k => ({ title: k.title, text: k.text }));
   }
   return { co, case_number: String(b.case_number || '').trim() || null, data: {
-    type, company: co.name, company_id: co.id, sector: co.sector, activity: co.activity || null, company_address: co.address || null,
+    type, company: co.name, company_id: co.id, sector: co.sector, activity: co.activity || null, company_address: co.address || null, company_profile: co.profile || null,
     employer_title: str(b.employer_title, 'Votre fonction', { optional: true, max: 60 }) || 'Employeur',
     // Signataire pour l'entreprise : le gérant indiqué (ex. Tony Castellano), sinon le rédacteur connecté
     employer_name: str(b.employer_name, 'Signataire pour l’entreprise', { optional: true, max: 80 }) || user.rp_name || displayName(user), drafted_by: user.rp_name || displayName(user),
@@ -301,6 +313,7 @@ async function mayRead(c, user) {
 route('GET', '/api/contracts/:id/pdf', async ({ params, user }) => {
   const c = await getContract(int(params.id, 'id'));
   if (!c || !await mayRead(c, user)) fail(404, 'Contrat introuvable.');
+  await logAccess(c, user, null);
   return pdfResponse(c);
 }, { auth: 'user' });
 
@@ -432,6 +445,7 @@ route('PUT', '/api/contracts/:id', async ({ req, params, user }) => {
   const c = await getContract(int(params.id, 'id'));
   if (!c || !canEdit(c, user)) fail(404, 'Contrat introuvable ou non modifiable.');
   const { data } = await readForm(req, user);
+  await saveVersion(c, data.employer_name);
   const sign_token = c.sign_token || crypto.randomBytes(18).toString('base64url');
   const patch = { ...data, source: c.source || 'site', sign_token, signatures: {}, status: 'signature', refused_by: null, employee_user_id: null, edited_at: now(), edited_by: data.employer_name, updated_at: now() };
   await update('contracts', c.id, patch);
@@ -444,3 +458,85 @@ route('PUT', '/api/contracts/:id', async ({ req, params, user }) => {
   await contractToCompany(s, 'edited').catch(() => null);
   return json({ contract: contractSummary(s), sign_link: signLink(s), dm: dm ? !!dm.ok : null });
 }, { auth: 'user' });
+
+// ── Archives documentaires : chaque entreprise retrouve tous ses actes (classés, versionnés, archivables)
+// Cloisonnement côté serveur : un client ne voit que les documents de ses entreprises et les siens ; le cabinet voit tout.
+const ARCH_STATUS = { entreprise: ['attente', 'En attente de signature'], signature: ['attente', 'En attente de signature'], validation: ['attente', 'En attente de validation'],
+  valide: ['signe', 'Signé et validé'], refuse: ['refuse', 'Refusé'] };
+const dueDate = c => [c.fields?.fin, c.fields?.echeance, c.fields?.limite].find(v => /^\d{4}-\d{2}-\d{2}/.test(String(v || '')));
+function archiveState(c) {
+  if (c.archived_at) return ['archive', 'Archivé'];
+  const due = dueDate(c);
+  if (c.status === 'valide' && due && Date.parse(due) < Date.now() - 864e5) return ['expire', 'Expiré'];
+  return ARCH_STATUS[c.status] || ['attente', contractStatus[c.status] || c.status];
+}
+const asArr = v => (Array.isArray(v) ? v : Object.values(v || {}));
+function archiveRow(c, versions) {
+  const s = contractSummary(c), [state, state_label] = archiveState(c), v = versions.filter(x => x.contract_id === c.id).length;
+  return { id: c.id, ref: c.ref, title: s.type_label, family: s.family, category: FAMILIES[s.family] || 'Contrats de travail', party: s.employee_name || null, tier: s.tier,
+    state, state_label, created_at: c.created_at, updated_at: c.edited_at || c.updated_at || c.created_at, version: v + 1, archived: !!c.archived_at, company_id: c.company_id ?? null };
+}
+async function myArchiveScope(user, companyId) {
+  const all_ = await listContracts(), versions = await all('contract_versions');
+  const cos = (await listCompanies()).filter(c => !c.internal);
+  if (user.role >= 1) {
+    const pick = companyId ? cos.filter(c => c.id === companyId) : cos;
+    return { versions, groups: pick.map(co => ({ id: co.id, name: co.name, docs: all_.filter(c => c.company_id === co.id) })) };
+  }
+  const mine = cos.filter(c => c.rep_ids.includes(user.id));
+  const groups = mine.map(co => ({ id: co.id, name: co.name, docs: all_.filter(c => c.company_id === co.id) }));
+  const personal = all_.filter(c => c.individual && c.employer_user_id === user.id);
+  if (personal.length) groups.push({ id: 0, name: 'Mes documents personnels', docs: personal });
+  return { versions, groups };
+}
+route('GET', '/api/doc-archives', async ({ user, url }) => {
+  const companyId = Number(url?.searchParams?.get('company')) || null;
+  const { versions, groups } = await myArchiveScope(user, companyId);
+  return json({ categories: FAMILIES, groups: groups.map(g => ({ id: g.id, name: g.name, docs: g.docs.map(c => archiveRow(c, versions)).sort((a, b) => String(b.updated_at).localeCompare(String(a.updated_at))) })) });
+}, { auth: 'user' });
+
+// Historique d'un document : versions, archivage et (cabinet seulement) journal des consultations
+route('GET', '/api/contracts/:id/history', async ({ params, user }) => {
+  const c = await getContract(int(params.id, 'id'));
+  if (!c || !await mayRead(c, user)) fail(404, 'Document introuvable.');
+  const versions = (await all('contract_versions')).filter(v => v.contract_id === c.id).sort((a, b) => a.version - b.version)
+    .map(v => ({ version: v.version, saved_at: v.saved_at, by: v.by || null, status: contractStatus[v.status] || v.status }));
+  const events = [{ at: c.created_at, what: 'Création du document', by: c.employer_name || null },
+    ...versions.map(v => ({ at: v.saved_at, what: `Version ${v.version + 1} : document modifié`, by: v.by })),
+    ...Object.entries(c.signatures || {}).filter(([, v]) => v?.at).map(([k, v]) => ({ at: v.at, what: { employer: 'Signature de l’entreprise', employee: 'Signature de l’autre partie', cabinet: 'Validation par le cabinet' }[k] || `Signature (${k})`, by: v.name || null })),
+    ...(c.archived_at ? [{ at: c.archived_at, what: 'Archivé', by: c.archived_by || null }] : [])].sort((a, b) => String(a.at).localeCompare(String(b.at)));
+  const access = user.role >= 1 ? (await all('contract_access')).filter(a => a.contract_id === c.id).sort((a, b) => String(b.at).localeCompare(String(a.at))).slice(0, 50).map(a => ({ at: a.at, by: a.name, version: a.version })) : undefined;
+  return json({ ref: c.ref, current: versions.length + 1, versions, events, ...(access ? { access } : {}) });
+}, { auth: 'user' });
+
+// Ancienne version en PDF (la version courante passe par /pdf)
+route('GET', '/api/contracts/:id/pdf/:v', async ({ params, user }) => {
+  const c = await getContract(int(params.id, 'id'));
+  if (!c || !await mayRead(c, user)) fail(404, 'Document introuvable.');
+  const v = (await all('contract_versions')).find(x => x.contract_id === c.id && x.version === int(params.v, 'version'));
+  if (!v) fail(404, 'Version introuvable.');
+  await logAccess(c, user, v.version);
+  return pdfResponse({ ...v.snapshot, ref: `${c.ref}-v${v.version}` });
+}, { auth: 'user' });
+
+// Archiver / désarchiver : le document est conservé définitivement, il quitte seulement la liste active
+route('POST', '/api/contracts/:id/archive', async ({ req, params, user }) => {
+  const c = await getContract(int(params.id, 'id'));
+  if (!c || !await mayRead(c, user)) fail(404, 'Document introuvable.');
+  const rep = user.role >= 1 || c.employer_user_id === user.id || (await companiesOf({ ...user, role: 0 })).some(k => k.id === c.company_id);
+  if (!rep) fail(403, 'Seuls l’entreprise et le cabinet peuvent archiver ce document.');
+  const on = (await readJson(req, 500)).archived !== false;
+  await update('contracts', c.id, on ? { archived_at: now(), archived_by: user.rp_name || displayName(user) } : { archived_at: null, archived_by: null });
+  return json({ ok: true, archived: on });
+}, { auth: 'user' });
+
+// Journal des consultations et téléchargements (visible par le cabinet)
+async function logAccess(c, user, version) {
+  await insert('contract_access', { contract_id: c.id, user_id: user.id, name: user.rp_name || displayName(user), version: version ?? null, at: now() }).catch(() => null);
+}
+// Copie de la version remplacée, avant chaque modification
+export async function saveVersion(c, by) {
+  const n = (await all('contract_versions')).filter(v => v.contract_id === c.id).length + 1;
+  const { sign_token, ...snapshot } = c; void sign_token;
+  await insert('contract_versions', { contract_id: c.id, version: n, status: c.status, snapshot, by: by || null, saved_at: now() });
+}

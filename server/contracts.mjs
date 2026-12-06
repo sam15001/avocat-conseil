@@ -5,6 +5,7 @@ import { all, get, insert, update, now, nextId, addEvent } from './store.mjs';
 import { sectorLabel, SECTOR_BY_KEY } from '../shared/sectors.mjs';
 import { DOC_BY_KEY, FAMILIES } from '../shared/documents.mjs';
 import { contractToCompany } from './company-channel.mjs';
+import { contractSection } from '../shared/company-profile.mjs';
 
 // Plusieurs postes : « A », « A et B », « A, B et C »
 export const joinTitles = t => t.length < 2 ? (t[0] || '') : `${t.slice(0, -1).join(', ')} et ${t[t.length - 1]}`;
@@ -121,6 +122,8 @@ function articles(c) {
         : 'Hors période d’essai, le contrat ne peut être rompu avant son terme que d’un commun accord, pour faute grave ou en cas de force majeure. À la fin du contrat, l’Employeur remet au Salarié un certificat de travail et un reçu pour solde de tout compte.'
     ]]
   ];
+  const fonctionnement = contractSection(c.company_profile);
+  if (fonctionnement) out.push(fonctionnement);
   if (c.required_clauses?.length) out.push(['Obligations liées à l’activité de l’Entreprise', c.required_clauses.map(k => `${k.title}. ${k.text}`)]);
   const extra = [...(c.clause_list || []).map(k => `${k.title} : ${k.text}`), ...String(c.clauses || '').split(/\n+/).map(s => s.trim()).filter(Boolean)];
   if (extra.length) out.push(['Clauses particulières', extra]);
