@@ -1,0 +1,4 @@
+[
+  { "id": "test-decret-2026-099", "type": "decret", "title": "Décret de test n° 2026-099 (fixture des tests, jamais publiée)", "date": "2026-12-05",
+    "url": "https://example.com/decret-test", "summary": "Publication fictive utilisée uniquement par les tests automatiques.", "impact": "Aucun : sert à vérifier l’affichage et l’annonce Discord.", "found_at": "2026-12-06T07:32:00Z" }
+]

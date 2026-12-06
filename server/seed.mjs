@@ -43,6 +43,7 @@ export async function ensureSeeded() {
   await fileOldContracts();
   await cleanStaffReps();
   done = true;
+  import('./legal-news.mjs').then(m => m.announceLegalNews()).catch(() => null);
 }
 
 // Une fois : un membre du cabinet inscrit comme représentant d'une entreprise cliente en est retiré,

@@ -81,3 +81,16 @@ route('DELETE', '/api/admin/services/:id', async ({ params }) => {
   await remove('services', id);
   return json({ ok: true });
 }, { auth: 2 });
+
+// Nouveautés du droit (veille LégiFrat) : liste pour l'espace avocat, avec ce que l'avocat n'a pas encore vu
+route('GET', '/api/lawyer/legal-news', async ({ user }) => {
+  const { legalNews, NEWS_TYPES, announceLegalNews } = await import('../legal-news.mjs');
+  announceLegalNews().catch(() => null);
+  const seen = user.news_seen_at || '';
+  return json({ types: NEWS_TYPES, items: legalNews().map(n => ({ ...n, unseen: String(n.found_at || '') > seen })) });
+}, { auth: 1 });
+route('POST', '/api/lawyer/legal-news/seen', async ({ user }) => {
+  const { update, now } = await import('../store.mjs');
+  await update('users', user.id, { news_seen_at: now() });
+  return json({ ok: true });
+}, { auth: 1 });

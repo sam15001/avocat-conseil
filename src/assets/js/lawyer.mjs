@@ -30,6 +30,7 @@ function render() {
       { key: 'contrats', icon: 'pen', label: 'Contrats' },
       { key: 'rediger', icon: 'pen', label: 'Rédiger un acte' },
       { key: 'archives', icon: 'folder', label: 'Archives documentaires' },
+      { key: 'veille', icon: 'scales', label: 'Nouveautés du droit' },
       { key: 'registre', icon: 'scales', label: 'Registre des prestations' },
       { key: 'entreprises', icon: 'building', label: 'Entreprises et abonnements' },
       { key: 'paiements', icon: 'check', label: 'Demandes de souscription' },
@@ -65,6 +66,33 @@ const table = list => `<div class="table-wrap"><table class="data stack"><thead>
 document.addEventListener('click', e => { const tr = e.target.closest('tr[data-href]'); if (tr && !e.target.closest('a,button')) location.href = tr.dataset.href; });
 
 const loaders = {
+  // Nouveautés du droit : veille quotidienne de LégiFrat (textes, décrets, Journal officiel, jurisprudence, glossaire)
+  async veille() {
+    const p = panel('veille');
+    p.innerHTML = '<span class="loader">Chargement</span>';
+    const { types, items } = await api('/lawyer/legal-news');
+    api('/lawyer/legal-news/seen', { method: 'POST' }).catch(() => null);
+    let type = '', q = '';
+    const day = d => d ? new Date(d).toLocaleDateString('fr-FR', { day: 'numeric', month: 'long', year: 'numeric' }) : '';
+    p.innerHTML = `<div class="lib news">
+      <div class="lib-head"><p class="lib-eyebrow">Veille juridique</p><h3>Nouveautés du droit</h3>
+        <p class="muted">Chaque jour, les nouvelles publications de LégiFrat sont relevées ici et annoncées sur Discord : textes, décrets, Journal officiel, jurisprudence et glossaire. Vérifiez toujours le texte officiel avant de le citer.</p></div>
+      <label class="lib-search"><span class="sr-only">Rechercher</span><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg><input type="search" id="nw-q" placeholder="Titre, article, mot-clé…" autocomplete="off"></label>
+      <div class="lib-chips" role="tablist"><button data-nt="" aria-selected="true">Tout</button>${Object.entries(types).map(([k, l]) => `<button data-nt="${k}" aria-selected="false">${esc(l)}</button>`).join('')}</div>
+      <div id="nw-list"></div></div>`;
+    const draw = () => {
+      const shown = items.filter(n => (!type || n.type === type) && (!q || `${n.title} ${n.summary} ${n.impact}`.toLowerCase().includes(q)));
+      $('#nw-list', p).innerHTML = shown.map(n => `<article class="news-item${n.unseen ? ' is-new' : ''}">
+          <div class="news-meta"><span class="arch-cat">${esc(n.type_label)}</span>${n.unseen ? ' <span class="pill s-attente_docs">Nouveau</span>' : ''}<span class="muted">${esc(day(n.date))}${n.found_at && n.found_at !== n.date ? ` · relevé le ${esc(day(n.found_at))}` : ''}</span></div>
+          <h4>${n.url ? `<a href="${esc(n.url)}" target="_blank" rel="noopener">${esc(n.title)}</a>` : esc(n.title)}</h4>
+          ${n.summary ? `<p>${esc(n.summary)}</p>` : ''}
+          ${n.impact ? `<p class="reg-warn"><b>Pour le cabinet :</b> ${esc(n.impact)}</p>` : ''}
+        </article>`).join('') || `<div class="empty"><h3>${items.length ? 'Aucune publication ne correspond' : 'Aucune nouveauté relevée pour le moment'}</h3><p>${items.length ? 'Changez le filtre ou la recherche.' : 'La veille passe chaque matin : les nouvelles publications apparaîtront ici et seront annoncées sur Discord.'}</p></div>`;
+    };
+    $('#nw-q', p).oninput = e => { q = e.target.value.trim().toLowerCase(); draw(); };
+    $$('[data-nt]', p).forEach(b => b.onclick = () => { type = b.dataset.nt; $$('[data-nt]', p).forEach(x => x.setAttribute('aria-selected', String(x === b))); draw(); });
+    draw();
+  },
   async archives() { await archivesPanel(panel('archives'), { staff: true }); },
   // Entreprises clientes : abonnements actifs, échéances, activation et profil (sans passer par l'administration)
   async entreprises() {

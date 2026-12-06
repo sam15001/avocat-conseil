@@ -1515,3 +1515,11 @@ table.compta td:not(:first-child), table.compta th:not(:first-child) { text-alig
 .profile-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px 16px; }
 .profile-grid .field.wide { grid-column: 1 / -1; }
 @media (max-width: 640px) { .profile-grid { grid-template-columns: 1fr; } }
+
+/* ── Nouveautés du droit ─────────────────────────────────────────────────── */
+.news-item { padding: 16px 18px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--ink); margin-bottom: 10px; }
+.news-item.is-new { border-left: 3px solid var(--bronze); }
+.news-meta { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; font-size: .85rem; }
+.news-item h4 { margin: 8px 0 6px; font-family: var(--sans); font-size: 1.05rem; }
+.news-item h4 a { color: var(--paper); text-decoration: none; border-bottom: 1px solid var(--bronze-lo); }
+.news-item p { margin: 6px 0 0; }

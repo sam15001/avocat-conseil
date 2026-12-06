@@ -1,3 +1,4 @@
+import { announceLegalNews } from '../legal-news.mjs';
 // Agenda : vue par avocat ou commune, événements internes du cabinet, rappels Discord.
 import { route } from '../router.mjs';
 import { json, readJson, str, int, fail } from '../http.mjs';
@@ -61,5 +62,5 @@ route('DELETE', '/api/agenda/events/:id', async ({ params, user }) => {
 // Tâche planifiée (ou service externe, toutes les 5 à 10 min) : rappels 1 h avant + programme du jour
 route('GET', '/api/cron/reminders', async ({ req }) => {
   if (process.env.CRON_SECRET && req.headers.get('authorization') !== `Bearer ${process.env.CRON_SECRET}` && new URL(req.url).searchParams.get('key') !== process.env.CRON_SECRET) fail(401, 'Non autorisé.');
-  return json({ reminders: await runReminders(), digest: await dailyDigest().catch(e => ({ error: e.message })) });
+  return json({ reminders: await runReminders(), digest: await dailyDigest().catch(e => ({ error: e.message })), legal_news: await announceLegalNews().catch(e => ({ error: e.message })) });
 });

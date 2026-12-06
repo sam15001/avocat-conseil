@@ -17,6 +17,7 @@ export const SETTING_KEYS = {
   channel_welcome:      { env: 'DISCORD_CHANNEL_WELCOME',      label: 'Salon d’accueil des clients (message avec les liens du site)' },
   channel_reviews:      { env: 'DISCORD_CHANNEL_REVIEWS',      label: 'Salon des avis clients (#avis)' },
   channel_convocations: { env: 'DISCORD_CHANNEL_CONVOCATIONS', label: 'Salon des convocations (#convocation)' },
+  channel_veille:       { env: 'DISCORD_CHANNEL_VEILLE',       label: 'Salon « Nouveautés du droit » (veille LégiFrat, ping des avocats ; à défaut : salon des demandes)' },
   channel_archives:     { env: 'DISCORD_CHANNEL_ARCHIVES',     label: 'Salon privé des archives des dossiers (#archives-dossiers)' },
   category_companies:   { env: 'DISCORD_CATEGORY_COMPANIES',   label: 'Catégorie des salons privés des entreprises (créée automatiquement si vide)' },
   role_avocat:          { env: 'DISCORD_ROLE_AVOCAT',          label: 'Rôle Discord « Avocat »' },
