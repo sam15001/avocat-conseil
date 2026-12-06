@@ -1536,3 +1536,6 @@ table.compta td:not(:first-child), table.compta th:not(:first-child) { text-alig
 .side-group-items { padding-left: 10px; border-left: 1px solid var(--line); margin-left: 21px; }
 .side-group-items .side-link { padding-top: 8px; padding-bottom: 8px; }
 .side-group-items .side-link svg { display: none; }
+
+.join-discord { margin: 18px auto 0; max-width: 46ch; font-size: .92rem; color: var(--muted); line-height: 1.6; }
+.join-discord .btn { margin-top: 10px; }

@@ -95,7 +95,7 @@ function initLogin() {
     etat: 'La session de connexion a expiré. Réessayez.',
     discord: "Discord n'a pas répondu correctement. Réessayez dans un instant.",
     expire: 'Le lien de connexion a expiré ou a déjà servi (page rechargée, double clic). Cliquez à nouveau sur « Se connecter avec Discord ».',
-    serveur: "Vous devez être membre du serveur Discord du cabinet pour vous connecter.",
+    serveur: "Vous devez être membre du serveur Discord du cabinet pour vous connecter : rejoignez-le avec le bouton ci-dessous, puis reconnectez-vous.",
     desactive: 'Ce compte a été désactivé par le cabinet.'
   };
   const err = params.get('erreur');

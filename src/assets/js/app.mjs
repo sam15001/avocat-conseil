@@ -30,6 +30,8 @@ export function getMe() {
   return mePromise;
 }
 
+// Invitation au serveur Discord du cabinet : obligatoire pour se connecter au site
+export const DISCORD_INVITE = 'https://discord.gg/RM8RxG7Ru';
 export const loginUrl = (next = location.pathname + location.search + location.hash) => `/api/auth/login?next=${encodeURIComponent(next)}`;
 
 export async function logout() {
@@ -203,7 +205,8 @@ export async function requireRole(minRole, container) {
   if (!me) {
     container.innerHTML = `<div class="wrap gate">${MARK_HTML}<h1 style="font-size:2.4rem">Connexion requise</h1>
       <p>Cet espace est accessible après connexion avec votre compte Discord.</p>
-      <a class="btn btn-discord" href="${loginUrl()}">Se connecter avec Discord</a></div>`;
+      <a class="btn btn-discord" href="${loginUrl()}">Se connecter avec Discord</a>
+      <p class="join-discord">Pas encore sur le serveur du cabinet ? Rejoignez-le d’abord, sinon la connexion est impossible.<br><a class="btn btn-ghost btn-sm" href="${DISCORD_INVITE}" target="_blank" rel="noopener">Rejoindre le Discord du cabinet</a></p></div>`;
     return null;
   }
   if (me.role < minRole) {

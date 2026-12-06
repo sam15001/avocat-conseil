@@ -6,7 +6,7 @@ export default {
   address: ['Eclipse Boulevard, angle Spanish Avenue', 'Los Santos, San Andreas'],
   phone: '555-0142',               // numéro en jeu
   hours: 'Sur rendez-vous, du lundi au samedi',
-  discordInvite: 'https://discord.gg/votre-invitation',
+  discordInvite: 'https://discord.gg/RM8RxG7Ru',
   // Photos : remplacer par vos captures en jeu (JPG/WEBP dans src/assets/img/), ou par des URLs https.
   // Accueil : une statistique ne s'affiche qu'à partir de ce nombre (jamais de chiffre inventé)
   homeStatsMin: { closed: 10, clients: 10, lawyers: 3 },
