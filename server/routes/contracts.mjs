@@ -261,7 +261,9 @@ route('GET', '/api/contracts/mine', async ({ user }) => {
     return { ...contractSummary(c), role: asEmployer ? 'employeur' : 'salarie', start_date: c.start_date, can_delete: canDelete(c, user), can_edit: canEdit(c, user), has_discord: !!c.employee_discord_id,
       can_send: (user.role >= 1 || c.employer_user_id === user.id) && c.status === 'signature' && !c.signatures?.employee && needsCounter(c),
       sign_link: asEmployer && c.status === 'signature' && !c.signatures?.employee && c.sign_token ? signLink(c) : null,
-      can_sign_company: c.status === 'entreprise' && mine.has(c.company_id), drafted_by: c.drafted_for_company ? c.drafted_by || null : null };
+      can_sign_company: c.status === 'entreprise' && mine.has(c.company_id),
+      // Équipe du cabinet : signature vue en jeu, attestée à la place du client ou de l'autre partie
+      can_offline: (user.role ?? 0) >= 1 && (c.status === 'entreprise' || (c.status === 'signature' && !c.signatures?.employee && needsCounter(c))), drafted_by: c.drafted_for_company ? c.drafted_by || null : null };
   }) });
 }, { auth: 'user' });
 

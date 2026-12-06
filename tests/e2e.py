@@ -1383,6 +1383,15 @@ with sync_playwright() as p:
     with _tf2.NamedTemporaryFile(suffix='.pdf') as tf:
         tf.write(pv.body()); tf.flush(); pvt = ' '.join(_sp2.run(['pdftotext', '-layout', tf.name, '-'], capture_output=True, text=True).stdout.split())
     check('PDF du PV : titre « assemblée générale extraordinaire », résolutions numérotées et votées', pv.status == 200 and 'extraordinaire' in pvt.lower() and 'Première résolution' in pvt and 'adoptée à l’unanimité' in pvt, pvt[:400])
+    mine_d = [x for x in api(d, '/contracts/mine')[1]['contracts'] if x['status'] == 'entreprise' and x.get('doc') == 'convocation_ag']
+    check('Signature vue en jeu : proposée à l’équipe pour un document en attente du client', len(mine_d) >= 1 and mine_d[0].get('can_offline') is True, mine_d[:1])
+    check('… jamais proposée à un client', not any(x.get('can_offline') for x in api(j3, '/contracts/mine')[1]['contracts']))
+    d.goto(BASE + '/espace-client.html#contrats'); d.reload(); d.wait_for_selector(f'[data-off="{mine_d[0]["id"]}"]')
+    check('… bouton « Signer à la place du client (vu en jeu) » dans la liste des documents', 'place du client' in d.inner_text(f'[data-off="{mine_d[0]["id"]}"]'))
+    d.click(f'[data-off="{mine_d[0]["id"]}"]'); d.wait_for_selector('.modal #of-m'); d.fill('.modal #of-n', 'Tony Moretti'); d.fill('.modal #of-p', 'Signé au casino le 6/12')
+    d.locator('.modal').screenshot(path=f'{SHOTS}/82-signature-vue-en-jeu.png'); d.click('.modal [type=submit]'); d.wait_for_timeout(600)
+    after = [x for x in api(d, '/contracts/mine')[1]['contracts'] if x['id'] == mine_d[0]['id']][0]
+    check('… convocation signée à la place du client : part en validation, signature attestée', after['status'] == 'validation', after['status'])
     old = d.request.post(BASE + '/api/documents/preview', headers={**H, 'content-type': 'application/json'}, data=json.dumps({'doc': 'pv_ag', 'company_id': bar_id, 'employer_name': 'Tony', 'employer_title': 'Gérant',
         'fields': {'date': date.today().isoformat(), 'lieu': 'Del Perro', 'presents': 'Tony (100 parts)', 'resolutions': 'Approbation des comptes'}}))
     check('PV envoyé par une page ouverte avant la mise à jour (sans « nature » ni « vote ») : accepté, sans vote inventé', old.status == 200, old.status)

@@ -1,5 +1,6 @@
 // Espace avocat
 import { loadServices } from './app.mjs';
+import { offlineSign, offlineLabel } from './offline-sign.mjs';
 import { api, $, $$, esc, toast, tabs, requireRole, statusPill, domainName, fmtDate, fmtDateTime, fmtDay, withLoading, confirmModal, modal, dashShell, discordBadge, kpiCard, sendToEmployee, dollars } from './app.mjs';
 import { conventionModal } from './convention.mjs';
 import { subscriptionModal } from './subscription.mjs';
@@ -232,7 +233,7 @@ const loaders = {
     const row = c => `<tr><td data-label="Référence"><b>${esc(c.ref)}</b>${c.mine ? ' <span class="pill s-cloture">Votre client</span>' : ''}${c.tier === 'premium' ? ' <span class="pill tier-premium">Premium</span>' : ''}<br><span class="muted" style="font-size:.82rem">${esc(c.type)} · ${fmtDate(c.created_at)}${c.case_number ? ` · ${esc(c.case_number)}` : ''}</span></td>
       <td data-label="Entreprise">${esc(c.company)}<br><span class="muted" style="font-size:.82rem">${esc(c.employer_name || '')}</span></td>
       <td data-label="Salarié">${c.employee_name ? esc(c.employee_name) : '<span class="muted">—</span>'}${c.position ? `<br><span class="muted" style="font-size:.82rem">${esc(c.position)}</span>` : ''}</td>
-      <td><div style="display:flex;gap:6px;flex-wrap:wrap">${c.status === 'validation' ? `<button class="btn btn-sm" data-validate="${c.id}">Valider</button>` : ''}${c.status === 'entreprise' ? `<button class="btn btn-ghost btn-sm" data-off="${c.id}" data-party="entreprise">Signature du client hors site…</button>` : ''}${c.status === 'signature' && !c.signatures?.employee ? `<button class="btn btn-ghost btn-sm" data-off="${c.id}" data-party="autre">Signature hors site…</button>` : ''}${c.can_send ? `<button class="btn btn-ghost btn-sm" data-send="${c.id}">${c.has_discord ? 'Renvoyer au salarié' : 'Envoyer au salarié'}</button>` : ''}${c.sign_link ? `<button class="btn btn-ghost btn-sm" data-link="${esc(c.sign_link)}">Lien de signature</button>` : ''}<a class="btn btn-ghost btn-sm" href="/api/admin/contracts/${c.id}/pdf" target="_blank" rel="noopener">PDF</a>${me.role >= 2 && !c.doc ? `<a class="btn btn-ghost btn-sm" href="/espace-client.html?modifier=${c.id}#contrats">Modifier</a>` : ''}${c.company_id ? `<button class="btn btn-ghost btn-sm" data-share="${c.id}">Envoyer au salon</button>` : ''}</div></td></tr>`;
+      <td><div style="display:flex;gap:6px;flex-wrap:wrap">${c.status === 'validation' ? `<button class="btn btn-sm" data-validate="${c.id}">Valider</button>` : ''}${c.status === 'entreprise' ? `<button class="btn btn-ghost btn-sm" data-off="${c.id}" data-party="entreprise">${offlineLabel('entreprise')}</button>` : ''}${c.status === 'signature' && !c.signatures?.employee ? `<button class="btn btn-ghost btn-sm" data-off="${c.id}" data-party="autre">${offlineLabel('autre')}</button>` : ''}${c.can_send ? `<button class="btn btn-ghost btn-sm" data-send="${c.id}">${c.has_discord ? 'Renvoyer au salarié' : 'Envoyer au salarié'}</button>` : ''}${c.sign_link ? `<button class="btn btn-ghost btn-sm" data-link="${esc(c.sign_link)}">Lien de signature</button>` : ''}<a class="btn btn-ghost btn-sm" href="/api/admin/contracts/${c.id}/pdf" target="_blank" rel="noopener">PDF</a>${me.role >= 2 && !c.doc ? `<a class="btn btn-ghost btn-sm" href="/espace-client.html?modifier=${c.id}#contrats">Modifier</a>` : ''}${c.company_id ? `<button class="btn btn-ghost btn-sm" data-share="${c.id}">Envoyer au salon</button>` : ''}</div></td></tr>`;
     const tbl = (list, empty) => list.length ? `<div class="table-wrap"><table class="data stack"><thead><tr><th>Référence</th><th>Entreprise</th><th>Salarié / destinataire</th><th></th></tr></thead><tbody>${list.map(row).join('')}</tbody></table></div>` : `<p class="muted">${empty}</p>`;
     p.innerHTML = `<div class="conv-bar card"><div><b>Conventions avec nos entreprises clientes</b><br><span class="muted" style="font-size:.88rem">Les prestations du cabinet, signées par vous puis par l’entreprise.</span></div><button class="btn btn-sm" id="new-conv">Nouvelle convention</button></div><p class="muted" style="margin-top:0;max-width:72ch">Les contrats de vos clients (dont vous êtes l’avocat référent, ou joints à vos dossiers) sont en tête. Validez-les une fois signés par l’entreprise et le salarié : chacun reçoit la version définitive.</p>
       <h2 style="font-size:1.6rem">À valider (${todo.length})</h2>${tbl(todo, 'Aucun contrat à valider.')}
@@ -257,18 +258,7 @@ const loaders = {
       ra.disabled = false;
     };
     $$('[data-off]', p).forEach(b => b.onclick = async () => {
-      const c = contracts.find(x => x.id === +b.dataset.off), ent = b.dataset.party === 'entreprise';
-      const r = await modal({ title: `Signature hors site — ${c.ref}`, confirm: 'Attester la signature',
-        body: `<p class="muted" style="margin:0 0 10px">${ent ? `Le client (${esc(c.company || 'particulier')}) ne signe pas sur le site : vous attestez sa signature. Le document part ensuite ${c.counter ? 'à l’autre partie (lien sans compte ni Discord)' : 'en validation'}.` : `${esc(c.employee_name || 'L’autre partie')} ne signe pas sur le site : vous attestez sa signature, le document passe en validation.`} La mention « signé hors site, attesté par vous » figure sur le PDF.</p>
-          ${ent ? `<div class="field"><label for="of-n">Nom du signataire pour le client</label><input class="input" id="of-n" name="name" required minlength="3" maxlength="80" value="${esc(c.employer_name || '')}"></div>
-          <div class="field"><label for="of-t">Fonction</label><input class="input" id="of-t" name="title" maxlength="60" placeholder="Gérant"></div>` : ''}
-          <div class="field"><label for="of-m">Comment la signature a été recueillie</label><select class="input" id="of-m" name="mode"><option value="presence">Signé en ma présence (en jeu)</option><option value="ecrit">Accord écrit reçu (message, courrier en jeu)</option></select></div>
-          <div class="field"><label for="of-p">Précision (facultatif)</label><input class="input" id="of-p" name="note" maxlength="300" placeholder="Ex. : signé au cabinet le 6/12, capture dans le salon"></div>`,
-        onSubmit: d => api(`/contracts/${c.id}/offline-sign`, { method: 'POST', body: { ...d, party: b.dataset.party } }) });
-      if (!r) return;
-      if (r.sign_link) { try { await navigator.clipboard.writeText(r.sign_link); } catch { /* lien affiché ci-dessous */ } toast('Signature attestée. Lien de signature de l’autre partie copié : il fonctionne sans compte ni Discord.'); }
-      else toast(r.status === 'validation' ? 'Signature attestée : le document attend maintenant la validation.' : 'Signature attestée.');
-      loaders.contrats();
+      if (await offlineSign(contracts.find(x => x.id === +b.dataset.off), b.dataset.party)) loaders.contrats();
     });
     $$('[data-link]', p).forEach(b => b.onclick = async () => { try { await navigator.clipboard.writeText(b.dataset.link); toast('Lien copié : envoyez-le au salarié.'); } catch { prompt('Lien de signature :', b.dataset.link); } });
   },

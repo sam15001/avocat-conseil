@@ -3,6 +3,7 @@ import { fmtDots, bindMoney, api, $, $$, esc, toast, fmtDate, fmtDateTime, resiz
 import { SECTOR_BY_KEY, suggestedClauses, requiredClauses, ageAt, sectorsOf, positionsOf } from './sectors.mjs';
 import { DOCS, DOC_BY_KEY, FAMILIES, PREMIUM_CLAUSES } from './documents.mjs';
 import { ASSIST, tokens, fill, suggestionsFor } from './doc-assist.mjs';
+import { offlineSign, offlineLabel, offlineParty } from './offline-sign.mjs';
 
 const STD_MAX = 3;
 // Montants saisis avec un point entre les milliers : 2.500.000
@@ -142,6 +143,7 @@ export async function contractsPanel(p) {
   $$('[data-edit-ct]', p).forEach(b => b.onclick = () => openEdit(+b.dataset.editCt));
   { const m = new URLSearchParams(location.search).get('modifier'); if (m && ctx.access) openEdit(+m); }
   $$('[data-send]', p).forEach(b => b.onclick = async () => { if (await sendToEmployee(contracts.find(x => x.id === +b.dataset.send))) reload(); });
+  $$('[data-off]', p).forEach(b => b.onclick = async () => { if (await offlineSign(contracts.find(x => x.id === +b.dataset.off), b.dataset.party)) reload(); });
   $$('[data-csign]', p).forEach(b => b.onclick = async () => {
     if (!await confirmModal(`Signer ${b.dataset.ref} pour ${b.dataset.co} ?`, `Vous signez électroniquement, en votre nom (${ctx.me_name}), comme représentant de l’entreprise. Relisez le PDF avant de signer : l’autre partie recevra ensuite son lien de signature.`, { confirm: 'Signer' })) return;
     try {
@@ -177,7 +179,7 @@ function docRow(c, hidden) {
       <p class="doc-who">${who || '<span class="muted">—</span>'}${c.role === 'salarie' ? ' <span class="muted">(vous)</span>' : ''}</p>
       ${c.drafted_by && c.status === 'entreprise' ? `<p class="doc-meta">Préparé par le cabinet (${esc(c.drafted_by)}) : relisez le PDF, puis signez.</p>` : ''}</div>
     <div class="doc-state">${pill(c)}</div>
-    <div class="doc-actions">${c.can_sign_company ? `<button class="btn btn-sm" data-csign="${c.id}" data-ref="${esc(c.ref)}" data-co="${esc(c.company)}">Signer pour l’entreprise</button><button class="btn btn-quiet btn-sm" data-crefuse="${c.id}" data-ref="${esc(c.ref)}">Refuser</button>` : ''}${c.can_send ? `<button class="btn btn-sm" data-send="${c.id}">${sendLabel(c)}</button>` : ''}${c.sign_link ? `<button class="btn btn-ghost btn-sm" data-copy="${esc(c.sign_link)}">Copier le lien</button>` : ''}<a class="btn btn-ghost btn-sm" href="/api/contracts/${c.id}/pdf" target="_blank" rel="noopener">PDF</a>${c.can_edit ? `<button class="btn btn-ghost btn-sm" data-edit-ct="${c.id}">Modifier</button>` : ''}${c.can_delete ? `<button class="btn btn-quiet btn-sm" data-del-ct="${c.id}" data-ref="${esc(c.ref)}">Supprimer</button>` : ''}</div>
+    <div class="doc-actions">${c.can_offline && offlineParty(c) ? `<button class="btn btn-ghost btn-sm" data-off="${c.id}" data-party="${offlineParty(c)}">${esc(offlineLabel(offlineParty(c)))}</button>` : ''}${c.can_sign_company ? `<button class="btn btn-sm" data-csign="${c.id}" data-ref="${esc(c.ref)}" data-co="${esc(c.company)}">Signer pour l’entreprise</button><button class="btn btn-quiet btn-sm" data-crefuse="${c.id}" data-ref="${esc(c.ref)}">Refuser</button>` : ''}${c.can_send ? `<button class="btn btn-sm" data-send="${c.id}">${sendLabel(c)}</button>` : ''}${c.sign_link ? `<button class="btn btn-ghost btn-sm" data-copy="${esc(c.sign_link)}">Copier le lien</button>` : ''}<a class="btn btn-ghost btn-sm" href="/api/contracts/${c.id}/pdf" target="_blank" rel="noopener">PDF</a>${c.can_edit ? `<button class="btn btn-ghost btn-sm" data-edit-ct="${c.id}">Modifier</button>` : ''}${c.can_delete ? `<button class="btn btn-quiet btn-sm" data-del-ct="${c.id}" data-ref="${esc(c.ref)}">Supprimer</button>` : ''}</div>
   </article>`;
 }
 
@@ -409,8 +411,11 @@ function openForm(box, ctx, done, edit = null) {
       if (r.awaiting_company) {
         box.innerHTML = `<div class="card cf-done"><h3 style="margin-top:0">Contrat ${esc(r.contract.ref)} envoyé à ${esc(r.contract.company)}</h3>
           <p>Son représentant le reçoit dans son espace client (onglet Contrats) et par message privé Discord. Dès qu’il l’a signé, le salarié reçoit son lien, puis le contrat revient au cabinet pour validation.</p>
-          ${r.fee_due ? `<p><b>Honoraires à facturer : ${fmtDots(r.fee_due)} $</b> (sans abonnement). Noté dans le dossier ; enregistrez l’encaissement dans le dossier une fois payé.</p>` : ''}</div>`;
-        toast('Envoyé à l’entreprise pour signature.'); const keep = box.innerHTML; await done(); const nb = document.getElementById('ct-form'); if (nb) nb.innerHTML = keep; return;
+          ${ctx.rights.staff ? `<p class="muted" style="margin:10px 0 6px">Le client a signé devant vous en jeu et ne signera pas sur le site ?</p><button type="button" class="btn btn-ghost btn-sm" data-off-new="${r.contract.id}">${offlineLabel('entreprise')}</button>` : ''}
+        ${r.fee_due ? `<p><b>Honoraires à facturer : ${fmtDots(r.fee_due)} $</b> (sans abonnement). Noté dans le dossier ; enregistrez l’encaissement dans le dossier une fois payé.</p>` : ''}</div>`;
+        toast('Envoyé à l’entreprise pour signature.'); const keep = box.innerHTML; await done(); const nb = document.getElementById('ct-form'); if (nb) nb.innerHTML = keep;
+        const ob = $('[data-off-new]', nb || box); if (ob) ob.onclick = async () => { if (await offlineSign(r.contract, 'entreprise')) { ob.disabled = true; ob.textContent = 'Signature du client attestée'; await done(); } };
+        return;
       }
       box.innerHTML = `<div class="card cf-done"><h3 style="margin-top:0">Contrat ${esc(r.contract.ref)} ${edit ? 'modifié et re-signé' : 'signé'} pour l’entreprise</h3>
         <p>Envoyez ce lien à <b>${esc(r.contract.employee_name)}</b> : il ouvre le lien (sans compte ni Discord), relit le contrat et le signe en recopiant son prénom et son nom.${r.dm ? ' Il l’a aussi reçu en message privé Discord.' : r.dm === false ? ' <span class="muted">(Message privé Discord impossible : envoyez-lui le lien.)</span>' : ''}</p>
@@ -714,9 +719,11 @@ function openDocForm(box, ctx, done, preselect = null, solo = false, preset = nu
       const r = await api('/documents', { method: 'POST', body: body() });
       const c = r.contract, sent = body(), nexts = (ASSIST[sent.doc]?.next || []).filter(n => (!n.when || n.when(sent.fields)) && M[n.doc]?.active);
       const nextHtml = nexts.length ? `<div class="da-next"><p class="da-title">Et ensuite ?</p><div class="da-chips">${nexts.map((n, i) => `<button type="button" class="btn btn-sm" data-next="${i}">${esc(n.label)}</button>`).join('')}</div></div>` : '';
+      const bindOff = root => { const ob = $('[data-off-new]', root); if (ob) ob.onclick = async () => { if (await offlineSign(c, 'entreprise')) { ob.disabled = true; ob.textContent = 'Signature du client attestée'; await done(); } }; };
       const bindNext = root => $$('[data-next]', root).forEach(b => b.onclick = () => { const n = nexts[+b.dataset.next]; openDocForm(root, ctx, done, n.doc, solo, { company_id: sent.company_id, fields: n.map(sent.fields) }); root.scrollIntoView({ behavior: 'smooth', block: 'start' }); });
       box.innerHTML = r.awaiting_company ? `<div class="card cf-done"><h3 style="margin-top:0">${esc(c.type_label)} ${esc(c.ref)} envoyé à ${esc(c.company)}</h3>
         <p>Son représentant le reçoit dans son espace client (onglet Contrats) et par message privé Discord. Dès qu’il l’a signé, l’autre partie reçoit son lien, puis l’acte revient au cabinet pour validation.</p>
+        ${ctx.rights.staff ? `<p class="muted" style="margin:10px 0 6px">Le client a signé devant vous en jeu et ne signera pas sur le site ?</p><button type="button" class="btn btn-ghost btn-sm" data-off-new="${c.id}">${offlineLabel('entreprise')}</button>` : ''}
         ${r.fee_due ? `<p><b>Honoraires à facturer : ${fmtDots(r.fee_due)} $</b> (sans abonnement). Noté dans le dossier ; enregistrez l’encaissement dans le dossier une fois payé.</p>` : ''}
         ${r.case_number ? `<p class="muted">Joint au dossier ${esc(r.case_number)}.</p>` : ''}${nextHtml}</div>`
         : `<div class="card cf-done"><h3 style="margin-top:0">${esc(c.type_label)} ${esc(c.ref)} signé ${solo ? 'en votre nom' : 'pour l’entreprise'}</h3>
@@ -727,7 +734,7 @@ function openDocForm(box, ctx, done, preselect = null, solo = false, preset = nu
         <p class="muted" style="margin-bottom:0">Vous suivez son état dans « Mes contrats et documents ».</p>${nextHtml}</div>`;
       toast(r.awaiting_company ? 'Envoyé à l’entreprise pour signature.' : 'Document signé et envoyé.');
       const keep = box.innerHTML; await done(); const nb = document.getElementById('ct-form');
-      if (nb) { nb.innerHTML = keep; $('[data-copy]', nb)?.addEventListener('click', ev => copy(ev.target.dataset.copy)); bindNext(nb); } else bindNext(box);
+      if (nb) { nb.innerHTML = keep; $('[data-copy]', nb)?.addEventListener('click', ev => copy(ev.target.dataset.copy)); bindNext(nb); bindOff(nb); } else { bindNext(box); bindOff(box); }
     } catch (err) { toast(err.message, 'error'); btn.disabled = false; }
   };
 }
