@@ -890,7 +890,7 @@ with sync_playwright() as p:
     api(r, f'/admin/companies/{bar_id}', 'PUT', {'name': 'Bahama Mamas', 'sector': 'restauration', 'activity': 'Bar et boîte de nuit', 'address': 'Del Perro', 'rep_ids': [cid, jid]})
     st, pay = api(j3, '/payments')
     check('Sans paiement : rédaction fermée, prix à la semaine (accès 99.900 $, CDI 49.900 $, Pack Intégral 499.900 $)', st == 200 and pay['rights']['access'] is False and pay['prices']['acces']['semaine'] == 99900 and pay['prices']['CDI']['semaine'] == 49900
-          and pay['prices']['acces']['3semaines'] == 299700 and pay['prices']['CDI']['3semaines'] == 149700 and pay['prices']['pack_integral']['semaine'] == 499900, pay.get('prices'))
+          and pay['prices']['acces']['3semaines'] == 299700 and pay['prices']['CDI']['3semaines'] == 149700 and pay['prices']['pack_integral']['semaine'] == 499900 and pay['prices']['pack_integral']['3semaines'] == 1425000, pay.get('prices'))
     check('86 modules proposés au paiement (contrats de travail, RH, rupture, commercial, sociétés, immobilier)', len([o for o in pay['offers'] if not o['required'] and not o.get('pack')]) == 86 and len([o for o in pay['offers'] if o.get('pack')]) == 3 and set(pay['families']) >= {'rh', 'rupture', 'commercial', 'societe', 'immobilier'}, len(pay['offers']))
     check('Ancienne formule « 1 mois » refusée', api(j3, '/payments', 'POST', {'period': 'mois', 'items': ['acces'], 'method': 'virement', 'proof': {'mime': 'image/png', 'data': PNG}})[0] == 400)
     check('Sans paiement : création de contrat refusée', api(j3, '/contracts', 'POST', {**base, 'company_id': bar_id})[0] == 403)

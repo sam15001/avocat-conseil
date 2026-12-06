@@ -98,6 +98,7 @@ async function seedCompanies() {
 //  v6 : catalogue élargi (prestataires, partenaires, particuliers, sur mesure) : toute ligne absente est ajoutée.
 //  v7 : ce qui se paie au rendez-vous (module pénal, consultations, conseil) est facturé « / acte » et non « / mois ».
 //  v8 : grille 2026-12 (prix × 3 à 8 selon la clientèle) : seuls les prix encore à leur valeur d'origine changent.
+//  v14 : Pack Intégral à 1.425.000 $ les 3 semaines (description mise à jour).
 //  v13 : Pack Intégral à 499.900 $ la semaine (1 million les 2 semaines), Employeur 299.900 $, Commerce 349.900 $.
 //  v12 : packs revus pour faire choisir l'Intégral : Employeur 449.900 $ (sans ruptures), Commerce 549.900 $ (sans société), Intégral 949.900 $ Premium compris.
 //  v11 : service documentaire à la semaine (« / semaine »), nouvelle grille et packs Employeur / Commerce / Intégral.
@@ -107,7 +108,7 @@ async function seedCompanies() {
 // Ce que le cabinet a déjà modifié (prix, texte) n'est jamais écrasé.
 async function upgradeCatalog() {
   let from = 0;
-  const r = await rtdb.txn('meta/catalog_v', v => { from = Number(v) || 0; return from >= 13 ? undefined : 13; });
+  const r = await rtdb.txn('meta/catalog_v', v => { from = Number(v) || 0; return from >= 14 ? undefined : 14; });
   if (!r.committed) return;
   const services = await all('services');
   const key = (d, n) => `${d}|${String(n).toLowerCase()}`;
@@ -177,7 +178,7 @@ async function upgradeCatalog() {
       if (cur && Number(cur.price) === Number(row.base) && !patch[`tables/services/${cur.id}`]) patch[`tables/services/${cur.id}/price`] = row.price;
     }
   }
-  if (from >= 11 && from < 13) {
+  if (from >= 11 && from < 14) {
     for (const row of seedServiceRows().filter(x => /Packs$/.test(x.group))) {
       const cur = byKey.get(key(row.domain, row.name));
       if (cur && !patch[`tables/services/${cur.id}`]) { patch[`tables/services/${cur.id}/price`] = row.price; patch[`tables/services/${cur.id}/description`] = row.description; }

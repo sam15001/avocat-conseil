@@ -129,7 +129,7 @@ export const DOC_MODULES = [
   { domain: 'affaires', group: 'Service B2B documentaire · Packs', items: [
     ['Pack Employeur', 299900, '/ semaine', 'Accès compris. Contrats de travail et documents RH (20 modèles), formule Standard. Sans les licenciements ni la rupture conventionnelle.'],
     ['Pack Commerce', 349900, '/ semaine', 'Accès compris. Contrats commerciaux et prestataires (28 modèles), formule Standard. Sans les statuts, cessions de parts ni PV.'],
-    ['Pack Intégral', 499900, '/ semaine', 'Recommandé. Accès compris, les 86 modèles du cabinet (salariés, licenciements, commerce, société, immobilier, particuliers, sur mesure) et les clauses Premium dès la 1re semaine. Soit 999.800 $ pour 2 semaines, moins cher que les packs Employeur + Commerce réunis (649.800 $ la semaine).']] },
+    ['Pack Intégral', 499900, '/ semaine', 'Recommandé. Accès compris, les 86 modèles du cabinet (salariés, licenciements, commerce, société, immobilier, particuliers, sur mesure) et les clauses Premium dès la 1re semaine. Soit 999.800 $ pour 2 semaines et 1.425.000 $ pour 3 semaines, moins cher que les packs Employeur + Commerce réunis (649.800 $ la semaine).']] },
   { domain: 'affaires', group: 'Modules documentaires · Activité commerciale', items: [
     ['Contrat de sous-traitance', 19900], ['Déclaration de nom commercial fictif (DBA)', 14900], ['Conditions Générales de Vente (CGV)', 19900],
     ['Contrat de vente de marchandises', 17900], ['Contrat de location commerciale de biens mobiliers', 16900], ['Accord de sûreté et déclaration UCC-1', 22900],

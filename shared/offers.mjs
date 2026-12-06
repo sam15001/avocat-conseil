@@ -29,8 +29,8 @@ export const PACKS = [
     perk: 'Contrats de travail et RH (20 modèles), Standard. Sans les licenciements ni la rupture conventionnelle.' },
   { key: 'pack_commerce', label: 'Pack Commerce', short: 'Pack Commerce', service: 'Pack Commerce', families: ['commercial'],
     perk: 'Contrats commerciaux et prestataires (28 modèles), Standard. Sans les statuts, cessions ni PV.' },
-  { key: 'pack_integral', label: 'Pack Intégral', short: 'Pack Intégral', service: 'Pack Intégral', families: ALL_FAMS, best: true, premium: true,
-    perk: 'Recommandé · les 86 modèles, licenciements et société compris · clauses Premium dès la 1re semaine · 1 million les 2 semaines · moins cher que Employeur + Commerce (649.800 $)' }
+  { key: 'pack_integral', label: 'Pack Intégral', short: 'Pack Intégral', service: 'Pack Intégral', families: ALL_FAMS, best: true, premium: true, premiumDiscount: 0.05,
+    perk: 'Recommandé · les 86 modèles, licenciements et société compris · clauses Premium dès la 1re semaine · 1 million les 2 semaines, 1.425.000 $ les 3 semaines · moins cher que Employeur + Commerce (649.800 $)' }
 ].sort((a, b) => (b.best ? 1 : 0) - (a.best ? 1 : 0)).map(p => ({ ...p, family: 'packs', pack: true, covers: OFFERS.filter(o => !o.required && p.families.includes(o.family)).map(o => o.key) }));
 OFFERS.push(...PACKS);
 export const OFFER_BY_KEY = Object.fromEntries(OFFERS.map(o => [o.key, o]));
@@ -61,7 +61,9 @@ export function offerPrice(services, key, period) {
   const o = OFFER_BY_KEY[key], p = PERIODS[period];
   if (!o || !p) return null;
   const w = weeklyPrice(services.find(s => s.name === o.service && s.active !== false && s.price != null));
-  return w == null ? null : w * p.weeks;
+  if (w == null) return null;
+  // Remise de fidélité sur la formule 3 semaines (Pack Intégral : 1.425.000 $ au lieu de 1.499.700 $)
+  return p.weeks > 1 && o.premiumDiscount ? Math.round(w * p.weeks * (1 - o.premiumDiscount) / 1000) * 1000 : w * p.weeks;
 }
 
 // Montant d'un panier : packs + éléments qu'ils ne couvrent pas (null si un prix manque)
