@@ -449,7 +449,7 @@ export async function dmSigner(c, to, reminder = false) {
     footer: { text: 'Dominion Law Firm - Avocat & Conseil · Signature électronique' } }], components: signButtons(c.id) }, filename(c), pdf);
   let out = r;
   // PDF refusé (pièce jointe, taille, droit d'envoi de fichiers) : on renvoie au moins le message avec le lien de signature
-  if (!r.ok && ![50007, 10013, 20026, 40002].includes(r.data?.code) && r.status !== 401 && r.status !== 0) {
+  if (!r.ok && ![50007, 50278, 10013, 20026, 40002].includes(r.data?.code) && r.status !== 401 && r.status !== 0) {
     const t = await dm(to, { title: `${reminder ? '⏰ Rappel : ' : ''}${titleOf(c)} — ${c.ref}`, url: signLink(c),
       description: `**${c.company}** ${reminder ? 'attend toujours votre signature' : `vous a envoyé ${c.doc ? 'un document' : 'un contrat'} à signer`}.\n\nLe PDF n’a pas pu être joint : lisez-le et signez-le sur le site (aucun compte nécessaire) : ${signLink(c)}` },
       [['Lire et signer', `/signer-contrat.html?t=${c.sign_token}`]]).catch(() => null);
@@ -469,7 +469,8 @@ export async function dmSigner(c, to, reminder = false) {
 // Cause exacte renvoyée par Discord, avec son code (pour diagnostiquer sans deviner)
 export function dmFailure(r) {
   const code = r.data?.code, said = typeof r.data?.message === 'string' ? r.data.message : '';
-  const why = code === 50007 ? 'Discord refuse le message privé : le salarié n’est pas sur le serveur du cabinet, ou il a désactivé « Autoriser les messages privés des membres du serveur » (paramètres de confidentialité du serveur).'
+  const why = code === 50278 ? 'Cette personne n’est pas sur le serveur Discord du cabinet : un bot ne peut écrire qu’aux membres d’un serveur où il se trouve. Envoyez-lui l’invitation au serveur, ou transmettez-lui le lien de signature (il signe sans compte ni Discord).'
+    : code === 50007 ? 'Discord refuse le message privé : le salarié n’est pas sur le serveur du cabinet, ou il a désactivé « Autoriser les messages privés des membres du serveur » (paramètres de confidentialité du serveur).'
     : code === 10013 || r.status === 404 ? 'Cet identifiant Discord ne correspond à aucun compte : vérifiez-le (17 à 19 chiffres, « Copier l’identifiant » sur son profil).'
     : code === 20026 ? 'Discord a bloqué le bot par son anti-spam (trop de messages privés d’un coup). Il faut faire appel depuis le portail développeur Discord ; en attendant, copiez le lien de signature.'
     : code === 40002 ? 'Le compte du salarié doit être vérifié sur Discord (e-mail ou téléphone) pour recevoir des messages privés.'
