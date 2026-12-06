@@ -375,6 +375,42 @@ route('POST', '/api/contracts/sign/:token', async ({ req, params, user }) => {
   return json({ ok: true, status: s.status });
 });
 
+// Signature hors site : l'entreprise (ou le particulier) ou l'autre partie ne veut ou ne peut pas signer sur le site.
+// L'avocat atteste la signature recueillie en sa présence (en jeu) ou l'accord écrit reçu ; le circuit continue sans blocage.
+route('POST', '/api/contracts/:id/offline-sign', async ({ req, params, user }) => {
+  const c = await getContract(int(params.id, 'id'));
+  if (!c) fail(404, 'Contrat introuvable.');
+  const b = await readJson(req, 4000);
+  const mode = { presence: 'signé en présence de l’avocat', ecrit: 'accord écrit reçu par le cabinet' }[b.mode] || fail(400, 'Indiquez comment la signature a été recueillie.');
+  const note = str(b.note, 'Précision', { optional: true, max: 300 }) || null;
+  const lawyer = (await all('lawyers')).find(l => l.user_id === user.id), witness = lawyer?.display_name || user.rp_name || displayName(user);
+  const stamp = async (s, party) => { const sig = { ...(s.signatures || {}) }; sig[party] = { ...sig[party], offline: true, mode, witness, note }; await update('contracts', s.id, { signatures: sig }); return { ...s, signatures: sig }; };
+  if (b.party === 'entreprise') {
+    if (c.status !== 'entreprise') fail(400, 'Ce document n’attend pas la signature de l’entreprise.');
+    const name = str(b.name, 'Nom du signataire', { min: 3, max: 80 }), title = str(b.title, 'Fonction', { optional: true, max: 60 }) || c.employer_title || 'Gérant';
+    const token = needsCounter(c) ? newToken() : null;
+    const patch = { employer_name: name, employer_title: title, sign_token: token };
+    await update('contracts', c.id, patch);
+    let s = await signContract({ ...c, ...patch }, 'employer', { name, discord_id: null });
+    s = await stamp(s, 'employer');
+    await caseNote(s, `signé pour ${c.company || 'le client'} par ${name} hors site (${mode}, attesté par ${witness})`);
+    if (s.status === 'validation') await askCabinet(s);
+    else if (s.employee_discord_id) await dmFile(s.employee_discord_id, { embeds: [{ color: GOLD, title: `${titleOf(s)} — ${s.ref}`, description: `**${s.company}** vous adresse ${s.doc ? 'un document' : 'un contrat'} à signer.\n\nSignez-le avec le bouton ci-dessous : aucun compte n’est nécessaire.` }], components: [{ type: 1, components: [{ type: 2, style: 5, label: 'Lire et signer', url: signLink(s) }] }] }, `${s.ref}.pdf`, await contractPdf(s)).catch(() => null);
+    return json({ ok: true, status: s.status, sign_link: s.status === 'signature' && s.sign_token ? signLink(s) : null });
+  }
+  if (b.party === 'autre') {
+    if (c.status !== 'signature' || c.signatures?.employee) fail(400, 'Ce document n’attend pas la signature de l’autre partie.');
+    const name = partyName(c);
+    let s = await signContract(c, 'employee', { name, discord_id: c.employee_discord_id || null });
+    s = await stamp(s, 'employee');
+    await caseNote(s, `signé par ${name} hors site (${mode}, attesté par ${witness})`);
+    if (s.status === 'valide') await sendFinal(s, s.employer_name);
+    else if (s.status === 'validation') await askCabinet(s);
+    return json({ ok: true, status: s.status });
+  }
+  fail(400, 'Partie inconnue.');
+}, { auth: 1 });
+
 // Renvoi au salarié (ou à l'autre partie) : identifiant Discord ajouté si besoin, cause d'échec expliquée
 route('POST', '/api/contracts/:id/send', async ({ req, params, user }) => {
   const c = await getContract(int(params.id, 'id'));

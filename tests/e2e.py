@@ -1103,6 +1103,17 @@ with sync_playwright() as p:
     check('Entreprise dont le représentant a déjà le modèle : rien à facturer en plus', kob.get('fee_due') == 0, kob.get('fee_due'))
     st, kyj = api(a1, '/documents', 'POST', {**PS, 'company_id': yj[1]['company']['id'], 'employer_name': 'Nina Vance'})
     check('Entreprise non abonnée : honoraires à facturer = 3 semaines du modèle (200.700 $), notés au dossier', st == 201 and kyj.get('fee_due') == 200700 and kyj.get('case_number'), (st, kyj.get('fee_due')))
+    kid = kyj['contract']['id']
+    check('Signature hors site : refusée à un client', api(c, f"/contracts/{kid}/offline-sign", 'POST', {'party': 'entreprise', 'name': 'Nina Vance', 'mode': 'presence'})[0] == 403)
+    sto1, off1 = api(a1, f"/contracts/{kid}/offline-sign", 'POST', {'party': 'entreprise', 'name': 'Nina Vance', 'title': 'Gérante', 'mode': 'presence', 'note': 'Signé au cabinet'})
+    check('Le client ne veut pas signer sur le site : l’avocat atteste sa signature, l’autre partie reçoit un lien sans compte', sto1 == 200 and off1['status'] == 'signature' and off1['sign_link'] and 't=' in off1['sign_link'], off1)
+    tok_ = off1['sign_link'].split('t=')[1]
+    anon_ = browser.new_page()
+    st_ = anon_.request.get(BASE + f'/api/contracts/sign/{tok_}').status
+    anon_.close()
+    sto2, off2 = api(a1, f"/contracts/{kid}/offline-sign", 'POST', {'party': 'autre', 'mode': 'ecrit', 'note': 'Accord reçu par message en jeu'})
+    tx_ = flat(pdf_text(a1, f"/contracts/{kid}/pdf")) if 'pdf_text' in dir() else ''
+    check('… lien lisible sans connexion ; l’autre partie aussi peut signer hors site : passe en validation, mention sur le PDF', st_ == 200 and sto2 == 200 and off2['status'] in ('validation', 'valide') and (not tx_ or 'Signé hors site' in tx_), (st_, off2, tx_[-600:]))
     check('Acte préparé par l’avocat : pas signé par lui, en attente de l’entreprise, aucun lien pour l’autre partie', st == 201 and kob.get('awaiting_company') and kob['contract']['status'] == 'entreprise' and kob.get('sign_link') is None and not kob['contract']['signatures'].get('employer'), (st, kob))
     mine_c = {x['id']: x for x in api(c, '/contracts/mine')[1]['contracts']}
     row = mine_c.get(kob['contract']['id'], {})

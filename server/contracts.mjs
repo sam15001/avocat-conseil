@@ -237,7 +237,7 @@ export async function contractPdf(c) {
     const by = y - 76;
     page.drawRectangle({ x, y: by, width: colW, height: 64, borderColor: LINE, borderWidth: 0.8, borderDashArray: [3, 2], color: s ? SOFT : undefined });
     if (s) {
-      const n = clean(s.name), d = `Signé électroniquement le ${dateFr(s.at)}`;
+      const n = clean(s.name), d = s.offline ? `Signé hors site le ${dateFr(s.at)} (${clean(s.mode)}, attesté par ${clean(s.witness)})` : `Signé électroniquement le ${dateFr(s.at)}`;
       const fs = Math.min(15, ((colW - 14) / Math.max(1, F.si.widthOfTextAtSize(n, 15))) * 15);
       page.drawText(n, { x: x + colW / 2 - F.si.widthOfTextAtSize(n, fs) / 2, y: by + 36, size: fs, font: F.si, color: INK });
       wrap(d, F.r, 7.5, colW - 12).forEach((l, i) => page.drawText(l, { x: x + colW / 2 - F.r.widthOfTextAtSize(l, 7.5) / 2, y: by + 20 - i * 10, size: 7.5, font: F.r, color: MUTED }));
