@@ -247,6 +247,9 @@ const loaders = {
         <div class="field"><label for="co-s">Secteur d’activité</label><select class="input" id="co-s" name="sector" required><option value="">Choisir…</option>${SECTORS.map(x => `<option value="${x.key}" ${c.sector === x.key ? 'selected' : ''}>${esc(x.label)}</option>`).join('')}</select></div>
         <div class="field"><label for="co-a">Activité précise</label><input class="input" id="co-a" name="activity" maxlength="140" value="${esc(c.activity || '')}" placeholder="${esc(SECTOR_BY_KEY[c.sector]?.example || 'Ex. : vente de véhicules')}"></div></div>
       <p class="hint" id="co-note" style="margin:-6px 0 0;font-size:.82rem;color:var(--muted)">${esc(SECTOR_BY_KEY[c.sector]?.note || '')}</p>
+      <details class="field" ${c.sectors_extra?.length ? 'open' : ''}><summary style="cursor:pointer;font-weight:600">Activités secondaires${c.sectors_extra?.length ? ` (${c.sectors_extra.length})` : ''}</summary>
+        <p class="hint" style="margin:6px 0">Si l’entreprise exerce aussi une autre activité (ex. casino qui fait restaurant), cochez-la : ses clauses obligatoires et ses postes s’ajoutent aux contrats. 3 au maximum.</p>
+        <div id="co-x" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:4px 12px">${SECTORS.filter(x => x.key !== 'autre').map(x => `<label class="check" data-x="${x.key}" ${x.key === c.sector ? 'hidden' : ''}><input type="checkbox" value="${x.key}" ${(c.sectors_extra || []).includes(x.key) ? 'checked' : ''}> ${esc(x.label)}</label>`).join('')}</div></details>
       <div class="field"><label for="co-ad">Adresse (facultatif)</label><input class="input" id="co-ad" name="address" maxlength="160" value="${esc(c.address || '')}" placeholder="Ex. : Eclipse Boulevard, angle Spanish Avenue"></div>
       ${c.id && me.role >= 3 ? `<label class="check"><input type="checkbox" id="co-in" ${c.internal ? 'checked' : ''}> C’est notre cabinet (Dominion Law Firm)</label>` : ''}
       ${c.internal ? '' : `<div class="field"><label for="co-ch">Salon Discord de l’entreprise (facultatif)</label><input class="input" id="co-ch" name="channel_id" inputmode="numeric" maxlength="22" value="${esc(c.channel_id || '')}" placeholder="Identifiant d’un salon existant, ou laissez vide et utilisez « Créer le salon »">
@@ -265,7 +268,8 @@ const loaders = {
             $$('[data-unrep]', d).forEach(b => b.onclick = () => { reps = reps.filter(x => x !== +b.dataset.unrep); drawReps(); });
             $$('[data-unfresh]', d).forEach(b => b.onclick = () => { fresh.splice(+b.dataset.unfresh, 1); drawReps(); }); };
           drawReps();
-          $('#co-s', d).onchange = e => { const x = SECTOR_BY_KEY[e.target.value]; $('#co-note', d).textContent = x?.note || ''; $('#co-a', d).placeholder = x?.example || ''; };
+          $('#co-s', d).onchange = e => { const x = SECTOR_BY_KEY[e.target.value]; $('#co-note', d).textContent = x?.note || ''; $('#co-a', d).placeholder = x?.example || ''; d.querySelectorAll('#co-x [data-x]').forEach(l => { l.hidden = l.dataset.x === e.target.value; if (l.hidden) l.querySelector('input').checked = false; }); };
+          d.querySelectorAll('#co-x input').forEach(i => i.onchange = () => { if (d.querySelectorAll('#co-x input:checked').length > 3) { i.checked = false; toast('3 activités secondaires au maximum.', 'error'); } });
           $('#co-rq', d).onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); $('[data-addrep]', d)?.click(); } };
           $('#co-rq', d).oninput = e => {
             const q = e.target.value.trim().toLowerCase();
@@ -278,7 +282,7 @@ const loaders = {
             $$('[data-addrep]', d).forEach(b => b.onclick = () => { reps.push(+b.dataset.addrep); e.target.value = ''; $('#co-hits', d).innerHTML = ''; drawReps(); });
           };
         },
-        onSubmit: data => api(c.id ? `/admin/companies/${c.id}` : '/admin/companies', { method: c.id ? 'PUT' : 'POST', body: { name: data.name, sector: data.sector, activity: data.activity, address: data.address, rep_ids: reps, rep_new: fresh, ...(document.getElementById('co-in') ? { internal: document.getElementById('co-in').checked } : {}), ...(c.internal ? {} : { channel_id: data.channel_id || '' }) } }) });
+        onSubmit: data => api(c.id ? `/admin/companies/${c.id}` : '/admin/companies', { method: c.id ? 'PUT' : 'POST', body: { name: data.name, sector: data.sector, sectors_extra: [...document.querySelectorAll('#co-x input:checked')].map(i => i.value), activity: data.activity, address: data.address, rep_ids: reps, rep_new: fresh, ...(document.getElementById('co-in') ? { internal: document.getElementById('co-in').checked } : {}), ...(c.internal ? {} : { channel_id: data.channel_id || '' }) } }) });
       if (r) { toast(r.dropped?.length ? `Enregistré. Retiré des représentants (membre du cabinet) : ${r.dropped.join(', ')}.` : c.id ? 'Entreprise mise à jour.' : 'Entreprise ajoutée.'); loaders.entreprises(); }
     };
     $('#co-new', p).onclick = () => open();

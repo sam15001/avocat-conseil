@@ -6,7 +6,7 @@ import { json, readJson, str, fail } from '../http.mjs';
 import { get, update, now, rtdb } from '../store.mjs';
 import { contractPdf, createContract, signContract, parseBirth, findCaseForContract, attachToCase, autoFile, caseNote, contractSummary, titleOf, needsCounter } from '../contracts.mjs';
 import { companiesOf, canDraftOnSite, discordIdByName } from '../companies.mjs';
-import { requiredClauses, sectorLabel } from '../../shared/sectors.mjs';
+import { requiredClauses, sectorLabel, sectorsOf } from '../../shared/sectors.mjs';
 import { DOC_BY_KEY, FAMILIES, PREMIUM_CLAUSES } from '../../shared/documents.mjs';
 import { askCabinet, signButtons, filename } from '../contract-bot.mjs';
 import { dmFile, channelFile } from '../discord.mjs';
@@ -72,12 +72,12 @@ async function readDoc(req, user) {
   const employer_name = solo ? co.name : str(b.employer_name, 'Signataire pour l’entreprise', { optional: true, max: 80 }) || user.rp_name || displayName(user);
   return { co, credit, case_number: String(b.case_number || '').trim() || null, d, data: {
     doc: d.key, type: 'DOC', family: d.family, tier: credit ? (credit === 'prem' ? 'premium' : 'standard') : mod.premium ? 'premium' : 'standard',
-    company: co.name, company_id: co.id, sector: co.sector, activity: co.activity || null, company_address: co.address || null, company_profile: co.profile || null, individual: solo || undefined,
+    company: co.name, company_id: co.id, sector: co.sector, sectors_extra: co.sectors_extra || [], activity: co.activity || null, company_address: co.address || null, company_profile: co.profile || null, individual: solo || undefined,
     employer_title: solo ? null : str(b.employer_title, 'Votre fonction', { optional: true, max: 60 }) || 'Gérant',
     employer_name, drafted_by: user.rp_name || displayName(user), employer_user_id: user.id, employer_discord_id: user.discord_id || null,
     fields, party, employee: { first_name: party?.name || '', last_name: '' }, employee_discord_id: party?.discord_id || null,
     position: titleOf({ doc: d.key }), missions: [],
-    required_clauses: d.sectorRules ? requiredClauses(co.sector) : [], clause_list, clauses: extra, source: 'site'
+    required_clauses: d.sectorRules ? requiredClauses(sectorsOf(co)) : [], clause_list, clauses: extra, source: 'site'
   } };
 }
 

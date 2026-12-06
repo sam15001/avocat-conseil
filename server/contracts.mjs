@@ -2,7 +2,7 @@
 // Le contenu ne cite que des textes publiés de FratWorld (décret 2026-011 sur la tenue de travail, CGI 220-4 sur les salaires).
 import site from '../site.config.mjs';
 import { all, get, insert, update, now, nextId, addEvent } from './store.mjs';
-import { sectorLabel, SECTOR_BY_KEY } from '../shared/sectors.mjs';
+import { sectorLabel, SECTOR_BY_KEY, companySectorLabel, sectorsOf } from '../shared/sectors.mjs';
 import { DOC_BY_KEY, FAMILIES } from '../shared/documents.mjs';
 import { contractToCompany } from './company-channel.mjs';
 import { contractSection } from '../shared/company-profile.mjs';
@@ -74,7 +74,7 @@ function articles(c) {
       `L’Entreprise ${c.company}${c.company_address ? `, ayant son siège à ${c.company_address}` : ''}, représentée par ${c.employer_name}, ci-après dénommée « l’Employeur »,`,
       `Et ${emp}, né(e) le ${dateFr(c.employee.birth_date)} à ${c.employee.birth_place}, ci-après dénommé(e) « le Salarié »,`,
       `Il est conclu ${nature}`,
-      ...(c.sector ? [`L’Entreprise exerce son activité dans le secteur « ${SECTOR_BY_KEY[c.sector]?.label || 'Autre activité'} »${c.activity ? ` : ${c.activity}` : ''}. Le Salarié exerce ses fonctions exclusivement dans le cadre de cette activité.`] : []),
+      ...(c.sector ? [`L’Entreprise exerce son activité dans ${sectorsOf(c).length > 1 ? `les secteurs « ${sectorsOf(c).map(k => SECTOR_BY_KEY[k].label).join(' » et « ')} »` : `le secteur « ${SECTOR_BY_KEY[c.sector]?.label || 'Autre activité'} »`}${c.activity ? ` : ${c.activity}` : ''}. Le Salarié exerce ses fonctions exclusivement dans le cadre de ${sectorsOf(c).length > 1 ? 'ces activités' : 'cette activité'}.`] : []),
       'Le présent contrat est la convention par laquelle l’Employeur engage le Salarié à accomplir un travail sous sa subordination, contre une rémunération.'
     ]],
     ['Fonctions et missions', [
@@ -189,7 +189,7 @@ export async function contractPdf(c) {
   page.drawRectangle({ x: M, y: y - 62, width: CW, height: 62, color: SOFT });
   page.drawRectangle({ x: M, y: y - 64, width: CW, height: 2, color: GOLD });
   page.drawText(clean(c.company), { x: M + 16, y: y - 28, size: 17, font: F.s, color: INK });
-  const sub = [c.sector && sectorLabel(c.sector, c.activity), c.company_address].filter(Boolean).join('  ·  ');
+  const sub = [c.sector && companySectorLabel(c), c.company_address].filter(Boolean).join('  ·  ');
   const prep = 'PRÉPARÉ PAR', cab = clean(site.name);
   if (sub) { // le sous-titre s'arrête avant le nom du cabinet, à droite
     const room = CW - 48 - F.s.widthOfTextAtSize(cab, 11); let t = clean(sub);
@@ -308,7 +308,7 @@ export async function refuseContract(c, who) {
 const norm = s => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
 const CLOSED = ['cloture', 'refuse'];
 export const contractSummary = c => ({ id: c.id, ref: c.ref, type: c.doc ? titleOf(c) || c.doc : c.type, type_label: titleOf(c), doc: c.doc || null, family: docOf(c)?.family || 'travail', tier: c.tier || 'standard',
-  counter: needsCounter(c), ack: !!docOf(c)?.party?.ack, party_label: c.doc ? docOf(c)?.party?.who || null : 'Le salarié', company: c.company, company_id: c.company_id ?? null, sector: c.sector || null, sector_label: c.sector ? sectorLabel(c.sector, c.activity) : null, source: c.source || 'discord', position: c.doc ? (c.fields?.poste || c.fields?.nouveau || '') : c.position,
+  counter: needsCounter(c), ack: !!docOf(c)?.party?.ack, party_label: c.doc ? docOf(c)?.party?.who || null : 'Le salarié', company: c.company, company_id: c.company_id ?? null, sector: c.sector || null, sector_label: c.sector ? companySectorLabel(c) : null, source: c.source || 'discord', position: c.doc ? (c.fields?.poste || c.fields?.nouveau || '') : c.position,
   employee_name: partyName(c), status: c.status, status_label: contractStatus[c.status],
   signatures: Object.fromEntries(Object.entries(c.signatures || {}).map(([k, v]) => [k, { name: v.name, at: v.at }])), created_at: c.created_at });
 export const contractsOfCase = async caseId => (await listContracts()).filter(c => c.case_id === caseId);
@@ -350,7 +350,7 @@ export async function ensureDocsCase(contract) {
   const seq = await nextId('case_number'), t = now();
   const k = await insert('cases', { number: `AC-${t.slice(0, 4)}-${String(seq).padStart(4, '0')}`, client_id: clientId, client_kind: 'entreprise', company: co.name,
     domain: 'affaires', category: 'contrat', service: null, title: `Service documentaire — ${co.name}`, docs_company_id: co.id,
-    description: `Dossier ouvert automatiquement : contrats de travail et documents de ${co.name} rédigés avec le cabinet (${sectorLabel(co.sector, co.activity)}).`,
+    description: `Dossier ouvert automatiquement : contrats de travail et documents de ${co.name} rédigés avec le cabinet (${companySectorLabel(co)}).`,
     status: lawyerId ? 'en_cours' : 'recue', lawyer_id: lawyerId || null, lawyer_accepted: lawyerId ? true : null, updated_at: t });
   await addEvent(k.id, { type: 'created', to_status: k.status, message: `Dossier « Service documentaire » ouvert pour ${co.name}` });
   return k;

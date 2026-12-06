@@ -193,6 +193,16 @@ function ALCOOL_OPTIONAL() { return { ...ALCOOL, required: false, title: 'Vente 
 export const SECTOR_BY_KEY = Object.fromEntries(SECTORS.map(s => [s.key, s]));
 export const sectorLabel = (key, activity) => `${SECTOR_BY_KEY[key]?.label || 'Autre activité'}${activity ? ` (${activity})` : ''}`;
 
+// Une entreprise peut exercer plusieurs activités (ex. casino + restauration) : secteur principal puis secondaires
+export const sectorsOf = co => [...new Set([co?.sector, ...(Array.isArray(co?.sectors_extra) ? co.sectors_extra : [])].filter(k => SECTOR_BY_KEY[k]))];
+export const companySectorLabel = (co, activity = co?.activity) => {
+  const keys = sectorsOf(co);
+  return keys.length ? `${keys.map(k => SECTOR_BY_KEY[k].label).join(' + ')}${activity ? ` (${activity})` : ''}` : sectorLabel(co?.sector, activity);
+};
+// Postes proposés : ceux de chaque activité, sans doublon de titre
+export const positionsOf = co => { const seen = new Set(); return sectorsOf(co).flatMap(k => SECTOR_BY_KEY[k].positions || []).filter(p => !seen.has(p.title) && (seen.add(p.title), true)); };
+const keysOf = k => (Array.isArray(k) ? k : [k]).filter(x => SECTOR_BY_KEY[x]);
+
 // Âge à une date (AAAA-MM-JJ)
 export function ageAt(birth, at) {
   if (!birth || !at) return null;
@@ -201,9 +211,10 @@ export function ageAt(birth, at) {
 }
 
 // Clauses obligatoires d'un contrat selon le secteur (et l'âge du salarié pour l'alcool)
+// sectorKey : une clé ou la liste des activités de l'entreprise (sectorsOf) — les obligations de chaque activité s'additionnent
 export function requiredClauses(sectorKey, employee = {}, startDate = null) {
-  const s = SECTOR_BY_KEY[sectorKey];
-  const out = (s?.required || []).map(c => ({ id: c.id, title: c.title, text: c.text }));
+  const seen = new Set();
+  const out = keysOf(sectorKey).flatMap(k => SECTOR_BY_KEY[k].required || []).filter(c => !seen.has(c.id) && (seen.add(c.id), true)).map(c => ({ id: c.id, title: c.title, text: c.text }));
   const age = ageAt(employee.birth_date, startDate);
   if (out.some(c => c.id === 'alcool') && age !== null && age < 21)
     out.push({ id: 'moins21', title: 'Salarié de moins de 21 ans', text: `Âgé de ${age} ans à sa prise de fonction, le Salarié ne vend ni ne sert lui-même de boissons alcoolisées ou de produits du tabac (Code pénal, art. 430-3 et 430-4).` });
@@ -212,9 +223,9 @@ export function requiredClauses(sectorKey, employee = {}, startDate = null) {
 
 // Clauses proposées (secteur puis générales), sans doublon
 export function suggestedClauses(sectorKey) {
-  const s = SECTOR_BY_KEY[sectorKey];
-  const seen = new Set((s?.required || []).map(c => c.id));
-  return [...(s?.clauses || []), ...GENERAL_CLAUSES].filter(c => !seen.has(c.id) && !seen.has(c.id) && (seen.add(c.id), true));
+  const ss = keysOf(sectorKey).map(k => SECTOR_BY_KEY[k]);
+  const seen = new Set(ss.flatMap(s => s.required || []).map(c => c.id));
+  return [...ss.flatMap(s => s.clauses || []), ...GENERAL_CLAUSES].filter(c => !seen.has(c.id) && (seen.add(c.id), true));
 }
 
 // ── Rémunération variable : fixe, fixe + commission, ou commission seule

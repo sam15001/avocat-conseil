@@ -29,4 +29,4 @@ ok('v11 : grille documentaire appliquée à tous les modèles (demande de la dir
 ok('v4 : nouveaux modules ajoutés (CDI, CGV, accès B2B, grille)', ['Contrat à Durée Indéterminée (CDI)', 'Conditions Générales de Vente (CGV)', 'Accès au service de rédaction', 'Pack Intégral', 'Heure d’avocat associé'].every(n => s.some(x => x.name === n)));
 ok('Identifiants nouveaux au-delà du compteur', Math.min(...s.filter(x => x.id > 6).map(x => x.id)) === 7);
 const total = s.length; await ensureSeeded();
-ok('Exécutée une seule fois', (await rtdb.get('meta/catalog_v')) === 11 && (await all('services')).length === total);
+ok('Exécutée une seule fois', (await rtdb.get('meta/catalog_v')) === 14 && (await all('services')).length === total);

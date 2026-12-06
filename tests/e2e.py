@@ -776,6 +776,17 @@ with sync_playwright() as p:
     check('« Autre activité » sans précision refusée', api(r, '/admin/companies', 'POST', {**PDM, 'name': 'X Corp', 'sector': 'autre', 'activity': ''})[0] == 400)
     st, bar = api(r, '/admin/companies', 'POST', {'name': 'Bahama Mamas', 'sector': 'restauration', 'activity': 'Bar et boîte de nuit', 'address': 'Del Perro', 'rep_ids': [cid]})
     bar_id = bar['company']['id']
+    st, dc = api(r, '/admin/companies', 'POST', {'name': 'Diamond Casino', 'sector': 'casino', 'sectors_extra': ['restauration', 'casino', 'autre', 'pirate'], 'activity': 'Jeux d’argent et restauration', 'rep_ids': [cid]})
+    check('Plusieurs activités : casino + restauration (doublons et clés invalides écartés)', st in (200, 201) and dc['company'].get('sectors_extra') == ['restauration'], dc)
+    dc_id = dc['company']['id']
+    dprev = r.request.post(BASE + '/api/contracts/preview', headers={**H, 'content-type': 'application/json'}, data=json.dumps({'company_id': dc_id, 'type': 'CDI', 'employer_title': 'Gérant', 'position': 'Barman',
+        'employee': {'last_name': 'Vega', 'first_name': 'Ana', 'birth_date': '1995-02-02', 'birth_place': 'Los Santos'}, 'missions': ['Préparer et servir les boissons'], 'salary': 2000, 'salary_period': 'semaine',
+        'hours': 30, 'trial_days': 7, 'start_date': (date.today() + timedelta(days=2)).isoformat(), 'workplace': 'Diamond Casino'}))
+    import subprocess as _sp, tempfile as _tf
+    with _tf.NamedTemporaryFile(suffix='.pdf') as tf:
+        tf.write(dprev.body()); tf.flush(); dtxt = ' '.join(_sp.run(['pdftotext', '-layout', tf.name, '-'], capture_output=True, text=True).stdout.split())
+    check('Contrat du casino : clauses jeux (CP 430-5) ET alcool (CP 430-3) obligatoires, deux secteurs cités', dprev.status == 200 and '430-5' in dtxt and '430-3' in dtxt and 'Restauration et bars' in dtxt, (dprev.status, dtxt[:300]))
+    api(r, f'/admin/companies/{dc_id}', 'DELETE')
     st, lst = api(r, '/admin/companies')
     pdm_row = [x for x in lst['companies'] if x['id'] == pdm_id][0]
     check('Liste : secteur, activité et représentant affichés', pdm_row['sector_label'] == 'Automobile' and pdm_row['reps'][0]['id'] == cid, pdm_row)
@@ -1344,6 +1355,34 @@ with sync_playwright() as p:
     j3.check('#df-ok'); j3.click('#df-send'); j3.wait_for_selector('.cf-done')
     check('Formulaire document : envoyé, lien de signature affiché', 'signer-contrat.html' in j3.inner_html('.cf-done'))
     j3.screenshot(path=f'{SHOTS}/32-mes-documents.png', full_page=True)
+
+    print('\n[10h-bis] Assistant de rédaction : situations types, suggestions, enchaînement')
+    d.goto(BASE + '/espace-client.html#contrats'); d.reload(); d.wait_for_selector('[data-cat=societe]'); d.click('[data-cat=societe]'); d.click('[data-pick=convocation_ag]'); d.wait_for_selector('#df')
+    d.select_option('#df-co', str(bar_id)); d.select_option('#df-doc', 'convocation_ag'); d.wait_for_timeout(150)
+    check('Assistant : lieu prérempli depuis la fiche de l’entreprise, situations types proposées', d.input_value('[data-f=lieu]') == 'Del Perro' and d.locator('[data-scen]').count() >= 5, d.input_value('[data-f=lieu]'))
+    d.click('[data-scen="0"]'); d.wait_for_timeout(100)
+    check('… « Modifier l’objet social » : AGE choisie, ordre du jour rempli, passage à compléter signalé', d.input_value('[data-f=nature]') == 'Assemblée générale extraordinaire' and 'objet social' in d.input_value('[data-f=ordre]') and d.locator('.da-warn:not([hidden])').count() >= 1)
+    d.fill('[data-f=heure]', '20 h 00'); d.check('#df-ok'); d.click('#df-send'); d.wait_for_timeout(400)
+    check('… envoi bloqué tant qu’il reste des [crochets]', d.locator('.cf-done').count() == 0)
+    d.fill('[data-f=ordre]', d.input_value('[data-f=ordre]').replace('[préciser l’activité]', 'organisation de soirées'))
+    d.locator('#df').screenshot(path=f'{SHOTS}/80-assistant-convocation.png')
+    d.click('#df-send'); d.wait_for_selector('.cf-done [data-next]')
+    check('… convocation envoyée : « Et ensuite ? » propose le procès-verbal', 'procès-verbal' in d.inner_text('.cf-done .da-next'))
+    d.click('.cf-done [data-next]'); d.wait_for_selector('#df'); d.wait_for_timeout(150)
+    check('… le PV reprend l’entreprise, la nature, la date, le lieu et l’ordre du jour', d.input_value('#df-doc') == 'pv_ag' and d.input_value('#df-co') == str(bar_id) and d.input_value('[data-f=nature]') == 'Assemblée générale extraordinaire' and 'organisation de soirées' in d.input_value('[data-f=resolutions]') and d.input_value('[data-f=lieu]') == 'Del Perro', [d.input_value(x) for x in ['#df-doc', '#df-co', '[data-f=nature]', '[data-f=resolutions]', '[data-f=lieu]']])
+    d.click('[data-scen="1"]'); d.wait_for_timeout(100)
+    rs = d.input_value('[data-f=resolutions]')
+    check('… situation « restauration et vente d’alcool » : CP 430-3/430-4 et objet social proposé selon l’activité', '430-3' in rs and 'Bahama Mamas' in rs and 'restauration sur place' in rs, rs[:300])
+    check('… suggestions cliquables sous les résolutions (celle des jeux réservée aux casinos)', d.locator('[data-sug=resolutions] [data-add]').count() >= 2 and 'jeux' not in d.inner_text('[data-sug=resolutions]'))
+    d.locator('#df').screenshot(path=f'{SHOTS}/81-assistant-pv.png')
+    d.select_option('#df-doc', 'statuts'); d.wait_for_timeout(150)
+    check('… statuts : dénomination, siège, dirigeant (le représentant) et objet social préremplis', d.input_value('[data-f=dirigeant]') == d.input_value('#df-en') != '' and d.input_value('[data-f=denomination]') == 'Bahama Mamas' and d.input_value('[data-f=siege]') == 'Del Perro' and 'restauration' in d.input_value('[data-f=objet]'))
+    pv = d.request.post(BASE + '/api/documents/preview', headers={**H, 'content-type': 'application/json'}, data=json.dumps({'doc': 'pv_ag', 'company_id': bar_id, 'employer_name': 'Tony', 'employer_title': 'Gérant',
+        'fields': {'nature': 'Assemblée générale extraordinaire', 'date': date.today().isoformat(), 'lieu': 'Del Perro', 'presents': 'Tony (100 parts)', 'resolutions': 'Extension de l’objet social\nModification des statuts', 'vote': 'À l’unanimité'}}))
+    import subprocess as _sp2, tempfile as _tf2
+    with _tf2.NamedTemporaryFile(suffix='.pdf') as tf:
+        tf.write(pv.body()); tf.flush(); pvt = ' '.join(_sp2.run(['pdftotext', '-layout', tf.name, '-'], capture_output=True, text=True).stdout.split())
+    check('PDF du PV : titre « assemblée générale extraordinaire », résolutions numérotées et votées', pv.status == 200 and 'extraordinaire' in pvt.lower() and 'Première résolution' in pvt and 'adoptée à l’unanimité' in pvt, pvt[:400])
 
     print('\n[10i] Contrats de l’équipe du cabinet et effacement des rendez-vous passés')
     ctxd2 = api(d, '/contracts/context')[1]

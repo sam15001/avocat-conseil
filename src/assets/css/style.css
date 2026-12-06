@@ -1539,3 +1539,20 @@ table.compta td:not(:first-child), table.compta th:not(:first-child) { text-alig
 
 .join-discord { margin: 18px auto 0; max-width: 46ch; font-size: .92rem; color: var(--muted); line-height: 1.6; }
 .join-discord .btn { margin-top: 10px; }
+
+/* Assistant de rédaction des documents */
+.da-scenarios:empty { display: none; }
+.da-scenarios { margin-bottom: 14px; padding: 12px 14px; border: 1px dashed var(--line); }
+.da-title { margin: 0 0 8px; font-size: .86rem; font-weight: 600; }
+.da-title .muted { font-weight: 400; }
+.da-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.da-chip { font: inherit; font-size: .8rem; line-height: 1.3; padding: 5px 10px; border: 1px solid var(--line); background: transparent; color: var(--paper-dim); cursor: pointer; text-align: left; max-width: 100%; }
+.da-chip:hover, .da-chip:focus-visible { border-color: var(--bronze-hi); color: var(--paper); }
+.da-chip.da-scen { font-size: .84rem; color: var(--paper); }
+.da-chip.on { border-color: var(--bronze-hi); background: rgba(217,165,91,.12); }
+.da-sug:empty { display: none; }
+.da-sug { margin-top: 6px; }
+.da-help { margin: 4px 0 0; font-size: .8rem; }
+.da-warn { margin: 4px 0 0; font-size: .8rem; color: #D9A55B; }
+.input.da-hole { border-color: #D9A55B; }
+.da-next { margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--line); }

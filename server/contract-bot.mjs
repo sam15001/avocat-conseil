@@ -5,7 +5,7 @@ import { getSettings, roleFromDiscordRoles } from './config.mjs';
 import { CONTRACT_TYPES, contractStatus, titleOf, partyName, needsCounter, contractPdf, createContract, getContract, signContract, refuseContract, parseBirth, dateFr, findCaseForContract, attachToCase, autoFile, caseNote } from './contracts.mjs';
 import { dmFile, channelFile, linkButtons, discordFetch, editOriginal } from './discord.mjs';
 import { findCompanyByName } from './companies.mjs';
-import { requiredClauses } from '../shared/sectors.mjs';
+import { requiredClauses, sectorsOf } from '../shared/sectors.mjs';
 import { draftRights } from './payments.mjs';
 
 const GOLD = 0xB08D57;
@@ -130,8 +130,8 @@ async function submitContract(interaction) {
   const { case_number, ...fields } = data;
   // Entreprise enregistrée au cabinet : secteur d'activité et clauses obligatoires appliqués d'office
   const co = await findCompanyByName(fields.company);
-  if (co) Object.assign(fields, { company: co.name, company_id: co.id, sector: co.sector, activity: co.activity || null, company_address: fields.company_address || co.address || null,
-    required_clauses: requiredClauses(co.sector, fields.employee, fields.start_date) });
+  if (co) Object.assign(fields, { company: co.name, company_id: co.id, sector: co.sector, sectors_extra: co.sectors_extra || [], activity: co.activity || null, company_address: fields.company_address || co.address || null,
+    required_clauses: requiredClauses(sectorsOf(co), fields.employee, fields.start_date) });
   let c = await createContract({ ...fields, tier: who.rights.modules[fields.type]?.premium ? 'premium' : 'standard', source: 'discord', clauses: clauses || null, employee_discord_id: employee, employer_discord_id: userOf(interaction).id,
     employer_name: who.site?.rp_name || nameOf(userOf(interaction), interaction.member), requested_by_user_id: who.site?.id ?? null });
   c = found.kase ? await attachToCase(c, found.kase, who.site?.id ?? null) : await autoFile(c, who.site?.id ?? null);

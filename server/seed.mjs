@@ -42,8 +42,23 @@ export async function ensureSeeded() {
   await seedCompanies();
   await fileOldContracts();
   await cleanStaffReps();
+  await casinoRestauration();
   done = true;
   import('./legal-news.mjs').then(m => m.announceLegalNews()).catch(() => null);
+}
+
+// Une fois : le Diamond Casino est passé de « jeux d'argent » à « jeux d'argent et restauration » —
+// la restauration devient une activité secondaire (clause alcool CP 430-3/430-4 et postes de restauration dans ses contrats).
+async function casinoRestauration() {
+  const r = await rtdb.txn('meta/casino_resto_v', v => (Number(v) >= 1 ? undefined : 1));
+  if (!r.committed) return;
+  const { listCompanies: lc, norm } = await import('./companies.mjs');
+  const patch = {};
+  for (const co of (await lc()).filter(c => c.sector === 'casino' && norm(c.name).includes('diamond'))) {
+    const extra = Array.isArray(co.sectors_extra) ? co.sectors_extra : [];
+    if (!extra.includes('restauration')) patch[`tables/companies/${co.id}/sectors_extra`] = [...extra, 'restauration'];
+  }
+  if (Object.keys(patch).length) await rtdb.patch('', patch);
 }
 
 // Une fois : un membre du cabinet inscrit comme représentant d'une entreprise cliente en est retiré,

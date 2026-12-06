@@ -1,7 +1,8 @@
 // Espace client › Contrats : générateur de contrats de travail pour les entreprises clientes, et suivi des contrats
 import { fmtDots, bindMoney, api, $, $$, esc, toast, fmtDate, fmtDateTime, resizeImage, confirmModal, sendToEmployee } from './app.mjs';
-import { SECTOR_BY_KEY, suggestedClauses, requiredClauses, ageAt } from './sectors.mjs';
+import { SECTOR_BY_KEY, suggestedClauses, requiredClauses, ageAt, sectorsOf, positionsOf } from './sectors.mjs';
 import { DOCS, DOC_BY_KEY, FAMILIES, PREMIUM_CLAUSES } from './documents.mjs';
+import { ASSIST, tokens, fill, suggestionsFor } from './doc-assist.mjs';
 
 const STD_MAX = 3;
 // Montants saisis avec un point entre les milliers : 2.500.000
@@ -255,7 +256,8 @@ function openForm(box, ctx, done, edit = null) {
   const f = $('#cf', box);
   $('#cf-close', f).onclick = () => { box.innerHTML = ''; };
 
-  const sector = () => SECTOR_BY_KEY[st.company?.sector];
+  // Secteur principal, avec les postes de toutes les activités de l'entreprise (ex. casino + restauration)
+  const sector = () => { const x = SECTOR_BY_KEY[st.company?.sector]; return x && { ...x, positions: positionsOf(st.company) }; };
   // Postes : un ou plusieurs, chacun avec ses missions (le premier garde les identifiants historiques du formulaire)
   const MAX_POSTS = 4;
   const newPost = idx => { const pos = sector()?.positions?.[idx]; return pos ? { idx, title: pos.title, missions: pos.missions.map(text => ({ text, on: true })) } : { idx: 'autre', title: '', missions: [] }; };
@@ -285,7 +287,7 @@ function openForm(box, ctx, done, edit = null) {
   const pickPosition = () => { const opts = sector()?.positions || []; st.posts = [newPost(opts.length ? 0 : 'autre')]; renderPosts(); autoHours(); };
   const renderRequired = () => {
     const emp = { birth_date: $('#cf-bd', f).value };
-    const req = st.company ? requiredClauses(st.company.sector, emp, $('#cf-sd', f).value) : [];
+    const req = st.company ? requiredClauses(sectorsOf(st.company), emp, $('#cf-sd', f).value) : [];
     $('#cf-req', f).innerHTML = req.length ? `<div class="cf-required"><b>Clauses imposées par la loi pour cette activité</b> <span class="muted">— ajoutées d’office</span>
       ${req.map(c => `<p><span class="cf-lock" aria-hidden="true">●</span><b>${esc(c.title)}.</b> ${esc(c.text)}</p>`).join('')}</div>` : '';
     const age = ageAt(emp.birth_date, $('#cf-sd', f).value);
@@ -298,9 +300,10 @@ function openForm(box, ctx, done, edit = null) {
     const okl = $('#cf-ok', f).closest('label'); okl.dataset.text ||= okl.lastChild.textContent;
     if (!edit) $('#cf-send', f).textContent = behalf(f, st.company, { en: '#cf-en', note: '#cf-behalf', ok: '#cf-ok' }, $('input[name=type]:checked', f)?.value, ctx.prices) ? 'Envoyer à l’entreprise pour signature' : 'Signer et envoyer au salarié';
     const s = sector();
-    $('#cf-sector', f).innerHTML = st.company ? `<span class="pill">${esc(s?.label || 'Autre activité')}</span> <span class="muted">${esc(st.company.activity || s?.example || '')}</span>${s?.note ? `<p class="cf-note">${esc(s.note)}</p>` : ''}` : '';
+    const all = st.company ? sectorsOf(st.company).map(k => SECTOR_BY_KEY[k]) : [];
+    $('#cf-sector', f).innerHTML = st.company ? `${(all.length ? all : [s]).map(x => `<span class="pill">${esc(x?.label || 'Autre activité')}</span>`).join(' ')} <span class="muted">${esc(st.company.activity || s?.example || '')}</span>${all.filter(x => x.note).map(x => `<p class="cf-note">${esc(x.note)}</p>`).join('')}` : '';
     if (!$('#cf-wp', f).value || $('#cf-wp', f).dataset.auto) { $('#cf-wp', f).value = st.company?.address || ''; $('#cf-wp', f).dataset.auto = '1'; }
-    $('#cf-clauses', f).innerHTML = st.company ? suggestedClauses(st.company.sector).map(c => `<div class="cf-clause"><label class="check"><input type="checkbox" data-cl="${esc(c.id)}"> <span><b>${esc(c.title)}</b></span></label>
+    $('#cf-clauses', f).innerHTML = st.company ? suggestedClauses(sectorsOf(st.company)).map(c => `<div class="cf-clause"><label class="check"><input type="checkbox" data-cl="${esc(c.id)}"> <span><b>${esc(c.title)}</b></span></label>
       <textarea class="input" data-clt="${esc(c.id)}" data-title="${esc(c.title)}" rows="3" maxlength="900" hidden>${esc(c.text)}</textarea></div>`).join('') : '';
     $$('[data-cl]', f).forEach(c => c.onchange = () => { $(`[data-clt="${c.dataset.cl}"]`, f).hidden = !c.checked; applyTier(); });
     applyTier();
@@ -546,7 +549,7 @@ function openPayment(box, pay, done) {
 
 // ── Autres documents (RH, rupture, commercial, sociétés) : formulaire construit depuis le modèle du document
 // solo : acte signé en son nom propre (particulier) — seuls les actes immobiliers et entre particuliers, sans entreprise
-function openDocForm(box, ctx, done, preselect = null, solo = false) {
+function openDocForm(box, ctx, done, preselect = null, solo = false, preset = null) {
   const M = (solo ? ctx.rights.solo : ctx.rights.modules) || {};
   const fams = Object.entries(FAMILIES).map(([k, l]) => [k, l, DOCS.filter(d => d.family === k && (!solo || d.individual))]).filter(x => x[2].length);
   const first = (preselect && M[preselect]?.active && DOC_BY_KEY[preselect]) || DOCS.find(d => M[d.key]?.active);
@@ -565,7 +568,7 @@ function openDocForm(box, ctx, done, preselect = null, solo = false) {
         <div id="df-info" class="cf-sector"></div></div>
     </fieldset>
     <fieldset class="cf-step" id="df-party-s"><legend><span class="n">2</span><span id="df-party-t">L’autre partie</span></legend><div id="df-party"></div></fieldset>
-    <fieldset class="cf-step"><legend><span class="n" id="df-n3">3</span>Contenu</legend><div class="cf-grid" id="df-fields"></div></fieldset>
+    <fieldset class="cf-step"><legend><span class="n" id="df-n3">3</span>Contenu</legend><div id="df-scen" class="da-scenarios"></div><div class="cf-grid" id="df-fields"></div></fieldset>
     <fieldset class="cf-step"><legend><span class="n" id="df-n4">4</span>Clauses</legend><div id="df-clauses"></div></fieldset>
     ${ctx.cases.some(k => solo ? !k.company : k.company) ? `<fieldset class="cf-step"><legend><span class="n" id="df-n5">5</span>Dossier du cabinet (facultatif)</legend>
       <div class="field"><label for="df-case">Joindre le document à un dossier</label><select class="input" id="df-case" name="case_number"><option value="">Aucun dossier</option>${ctx.cases.filter(k => solo ? !k.company : k.company).map(k => `<option value="${esc(k.number)}">${esc(k.number)} — ${k.company ? `${esc(k.company)} · ` : ''}${esc(k.title)}</option>`).join('')}</select></div></fieldset>` : ''}
@@ -586,8 +589,50 @@ function openDocForm(box, ctx, done, preselect = null, solo = false) {
       : fl.type === 'money' ? `<input ${attrs} type="text" inputmode="numeric" data-money>`
       : fl.type === 'number' ? `<input ${attrs} type="number" step="1" ${fl.min != null ? `min="${fl.min}"` : 'min="0"'} ${fl.max != null ? `max="${fl.max}"` : ''}>`
       : `<input ${attrs} maxlength="200">`;
-    return `<div class="field${fl.type === 'textarea' ? ' wide' : ''}"><label for="${id}">${esc(fl.label)}${req}</label>${ctl}</div>`;
+    const help = ASSIST[doc().key]?.help?.[fl.k] || fl.hint;
+    return `<div class="field${fl.type === 'textarea' ? ' wide' : ''}"><label for="${id}">${esc(fl.label)}${req}</label>${ctl}${help ? `<p class="hint da-help">${esc(help)}</p>` : ''}<div class="da-sug" data-sug="${fl.k}"></div></div>`;
   };
+  // ── Assistant de rédaction : situations types, suggestions par champ, pré-remplissage depuis la fiche de l'entreprise
+  const tk = () => tokens({ company: company(), signataire: $('#df-en', f)?.value.trim() || ctx.me_name || '', fonction: $('#df-et', f)?.value.trim(), partie: $('#df-pn', f)?.value.trim(), adresse: $('#df-ad', f)?.value.trim() });
+  const setField = (k, v) => {
+    const el = $(`[data-f="${k}"]`, f); if (!el || v == null || v === '') return;
+    if (el.tagName === 'SELECT') { if ([...el.options].some(o => o.value === v || o.text === v)) el.value = v; }
+    else el.value = el.matches('[data-money]') ? String(v).replace(/\D/g, '').replace(/\B(?=(\d{3})+(?!\d))/g, '.') : v;
+    delete el.dataset.auto; el.dispatchEvent(new Event('input', { bubbles: true }));
+  };
+  const assist = () => {
+    const d = doc(), A = ASSIST[d.key] || {}, t = tk();
+    for (const [k, v] of Object.entries(A.auto || {})) { const el = $(`[data-f="${k}"]`, f), val = fill(v, t); if (el && (!el.value || el.dataset.auto) && val && !/\{\w+\}/.test(val)) { el.value = val; el.dataset.auto = '1'; } }
+    const sc = A.scenarios || [];
+    $('#df-scen', f).innerHTML = sc.length ? `<p class="da-title">Situations types <span class="muted">— un clic pré-remplit le document ; complétez ensuite les passages [entre crochets]</span></p>
+      <div class="da-chips">${sc.map((x, i) => `<button type="button" class="da-chip da-scen" data-scen="${i}">${esc(x.label)}</button>`).join('')}</div>` : '';
+    $$('[data-scen]', f).forEach(b => b.onclick = () => {
+      const x = sc[+b.dataset.scen], t2 = tk();
+      for (const [k, v] of Object.entries(x.set)) setField(k, fill(v, t2));
+      $$('[data-scen]', f).forEach(o => o.classList.toggle('on', o === b));
+      markHoles(); toast(`« ${x.label} » appliqué : relisez et complétez les passages entre crochets.`);
+    });
+    for (const fl of d.fields) {
+      const box2 = $(`[data-sug="${fl.k}"]`, f); if (!box2) continue;
+      const list = fl.type === 'textarea' || fl.type === 'text' ? suggestionsFor(d.key, fl.k, t).slice(0, 8) : [];
+      box2.innerHTML = list.length ? `<div class="da-chips">${list.map((x, i) => `<button type="button" class="da-chip" data-add="${i}" title="${esc(x)}">${fl.type === 'textarea' ? '+ ' : ''}${esc(x.length > 70 ? `${x.slice(0, 68)}…` : x)}</button>`).join('')}</div>` : '';
+      $$('[data-add]', box2).forEach(b => b.onclick = () => {
+        const el = $(`[data-f="${fl.k}"]`, f), v = list[+b.dataset.add];
+        if (fl.type === 'textarea') { if (!el.value.split('\n').map(x => x.trim()).includes(v)) el.value = el.value.trim() ? `${el.value.trim()}\n${v}` : v; } else el.value = v;
+        delete el.dataset.auto; el.dispatchEvent(new Event('input', { bubbles: true })); el.focus(); markHoles();
+      });
+    }
+    markHoles();
+  };
+  // Passages à compléter : signalés sous le champ, et bloquants à l'envoi
+  const HOLE = /\[[^\]\n]{1,60}\]/g;
+  const markHoles = () => $$('[data-f]', f).forEach(el => {
+    if (el.tagName === 'TEXTAREA') el.rows = Math.min(14, Math.max(3, Math.ceil(el.value.length / 95) + el.value.split('\n').length));
+    const n = (String(el.value).match(HOLE) || []).length; el.classList.toggle('da-hole', n > 0);
+    let w = el.parentElement.querySelector('.da-warn');
+    if (n && !w) { w = document.createElement('p'); w.className = 'hint da-warn'; el.after(w); }
+    if (w) { w.hidden = !n; w.textContent = n ? `${n} passage${n > 1 ? 's' : ''} entre crochets à compléter.` : ''; }
+  });
   const render = () => {
     const d = doc(), m = M[d.key] || {}, pr = !!m.premium, co = company();
     const s = co && SECTOR_BY_KEY[co.sector];
@@ -607,8 +652,9 @@ function openDocForm(box, ctx, done, preselect = null, solo = false) {
         ${pt.countersign ? `<p class="hint">${pt.ack ? 'Le salarié signe pour accuser réception du document, pas pour l’approuver.' : 'L’autre partie signe en ligne avec le lien que vous recevrez ; avec son identifiant Discord, elle reçoit aussi le document en message privé.'}</p>` : '<p class="hint">Document remis à l’intéressé : il ne le signe pas.</p>'}`;
     }
     $('#df-fields', f).innerHTML = d.fields.map(input).join('');
+    $$('[data-f]', f).forEach(el => el.addEventListener('input', () => { delete el.dataset.auto; markHoles(); }));
     const extra = PREMIUM_CLAUSES[d.family] || [];
-    const sector = d.sectorRules && co ? requiredClauses(co.sector) : [];
+    const sector = d.sectorRules && co ? requiredClauses(sectorsOf(co)) : [];
     $('#df-clauses', f).innerHTML = `${sector.length ? `<div class="cf-required"><b>Obligations imposées par la loi pour cette activité</b> <span class="muted">— ajoutées d’office</span>${sector.map(c => `<p><span class="cf-lock" aria-hidden="true">●</span><b>${esc(c.title)}.</b> ${esc(c.text)}</p>`).join('')}</div>` : ''}
       <p class="cf-tier">${pr ? `${tierPill(true)} Clauses avancées et clause libre incluses.` : `${tierPill(false)} Le document est complet. Les clauses avancées et la clause libre sont réservées à la formule Premium (module payé pour 3 semaines).`}</p>
       <div class="cf-clauses">${extra.map(c => `<div class="cf-clause"><label class="check"><input type="checkbox" data-dcl="${c.id}" ${pr ? '' : 'disabled'}> <span><b>${esc(c.title)}</b></span></label>
@@ -619,10 +665,18 @@ function openDocForm(box, ctx, done, preselect = null, solo = false) {
     const ob = behalf(f, co, { en: '#df-en', note: '#df-behalf', ok: '#df-ok' }, d.key, ctx.prices);
     $('#df-send', f).textContent = ob ? 'Envoyer à l’entreprise pour signature' : pt?.countersign ? `Signer et envoyer ${pt.kind === 'salarie' ? 'au salarié' : 'à l’autre partie'}` : 'Signer et envoyer au cabinet';
     $('#df-after', f).textContent = ob ? 'L’entreprise relit et signe l’acte dans son espace client, puis l’autre partie signe en ligne, puis un avocat du cabinet le valide.' : pt?.countersign ? 'Après votre signature, l’autre partie signe en ligne, puis un avocat du cabinet valide le document.' : 'Après votre signature, un avocat du cabinet valide le document. Vous recevez ensuite la version définitive.';
+    assist();
   };
   $('#df-doc', f).onchange = render; if (!solo) $('#df-co', f).onchange = render;
+  ['#df-en', '#df-ad'].forEach(sel => $(sel, f)?.addEventListener('change', assist));
   bindMoney(f);
   render();
+  // Document qui suit un autre (ex. procès-verbal après la convocation) : entreprise et champs repris
+  if (preset) {
+    if (!solo && preset.company_id && $(`#df-co option[value="${preset.company_id}"]`, f)) { $('#df-co', f).value = String(preset.company_id); render(); }
+    for (const [k, v] of Object.entries(preset.fields || {})) setField(k, v);
+    markHoles();
+  }
 
   const body = () => {
     const d = doc(), val = id => $(id, f)?.value?.trim() || '';
@@ -652,24 +706,28 @@ function openDocForm(box, ctx, done, preselect = null, solo = false) {
   f.onsubmit = async e => {
     e.preventDefault();
     if (!check()) return;
+    const hole = $$('[data-f]', f).find(el => HOLE.test(el.value) && !(HOLE.lastIndex = 0)); HOLE.lastIndex = 0;
+    if (hole) { hole.focus(); toast('Complétez les passages entre crochets avant d’envoyer (ou supprimez-les).', 'error'); return; }
     if (!$('#df-ok', f).checked) { toast('Cochez la case de signature pour envoyer le document.', 'error'); $('#df-ok', f).focus(); return; }
     const btn = $('#df-send', f); btn.disabled = true;
     try {
       const r = await api('/documents', { method: 'POST', body: body() });
-      const c = r.contract;
+      const c = r.contract, sent = body(), nexts = (ASSIST[sent.doc]?.next || []).filter(n => (!n.when || n.when(sent.fields)) && M[n.doc]?.active);
+      const nextHtml = nexts.length ? `<div class="da-next"><p class="da-title">Et ensuite ?</p><div class="da-chips">${nexts.map((n, i) => `<button type="button" class="btn btn-sm" data-next="${i}">${esc(n.label)}</button>`).join('')}</div></div>` : '';
+      const bindNext = root => $$('[data-next]', root).forEach(b => b.onclick = () => { const n = nexts[+b.dataset.next]; openDocForm(root, ctx, done, n.doc, solo, { company_id: sent.company_id, fields: n.map(sent.fields) }); root.scrollIntoView({ behavior: 'smooth', block: 'start' }); });
       box.innerHTML = r.awaiting_company ? `<div class="card cf-done"><h3 style="margin-top:0">${esc(c.type_label)} ${esc(c.ref)} envoyé à ${esc(c.company)}</h3>
         <p>Son représentant le reçoit dans son espace client (onglet Contrats) et par message privé Discord. Dès qu’il l’a signé, l’autre partie reçoit son lien, puis l’acte revient au cabinet pour validation.</p>
         ${r.fee_due ? `<p><b>Honoraires à facturer : ${fmtDots(r.fee_due)} $</b> (sans abonnement). Noté dans le dossier ; enregistrez l’encaissement dans le dossier une fois payé.</p>` : ''}
-        ${r.case_number ? `<p class="muted">Joint au dossier ${esc(r.case_number)}.</p>` : ''}</div>`
+        ${r.case_number ? `<p class="muted">Joint au dossier ${esc(r.case_number)}.</p>` : ''}${nextHtml}</div>`
         : `<div class="card cf-done"><h3 style="margin-top:0">${esc(c.type_label)} ${esc(c.ref)} signé ${solo ? 'en votre nom' : 'pour l’entreprise'}</h3>
         ${r.sign_link ? `<p>Envoyez ce lien à <b>${esc(c.employee_name)}</b> : il ouvre le lien (sans compte ni Discord), relit le document et le signe en recopiant son nom.${r.dm ? ' Il l’a aussi reçu en message privé Discord.' : r.dm === false ? ' <span class="muted">(Message privé Discord impossible : envoyez-lui le lien.)</span>' : ''}</p>
         <div class="cf-link"><input class="input" readonly value="${esc(r.sign_link)}" aria-label="Lien de signature"><button class="btn" data-copy="${esc(r.sign_link)}">Copier le lien</button></div>`
         : '<p>Le document part directement en validation auprès d’un avocat du cabinet.</p>'}
         ${r.case_number ? `<p class="muted">Joint au dossier ${esc(r.case_number)}.</p>` : ''}
-        <p class="muted" style="margin-bottom:0">Vous suivez son état dans « Mes contrats et documents ».</p></div>`;
+        <p class="muted" style="margin-bottom:0">Vous suivez son état dans « Mes contrats et documents ».</p>${nextHtml}</div>`;
       toast(r.awaiting_company ? 'Envoyé à l’entreprise pour signature.' : 'Document signé et envoyé.');
       const keep = box.innerHTML; await done(); const nb = document.getElementById('ct-form');
-      if (nb) { nb.innerHTML = keep; $('[data-copy]', nb)?.addEventListener('click', ev => copy(ev.target.dataset.copy)); }
+      if (nb) { nb.innerHTML = keep; $('[data-copy]', nb)?.addEventListener('click', ev => copy(ev.target.dataset.copy)); bindNext(nb); } else bindNext(box);
     } catch (err) { toast(err.message, 'error'); btn.disabled = false; }
   };
 }

@@ -25,6 +25,13 @@ const N = (k, label, o = {}) => ({ k, label, type: 'number', required: true, ...
 const S = (k, label, options, o = {}) => ({ k, label, type: 'select', options, required: true, ...o });
 const opt = f => ({ ...f, required: false });
 
+// Assemblées : nature de la décision, votes, numérotation des résolutions
+const AG_NATURES = ['Assemblée générale ordinaire', 'Assemblée générale extraordinaire', 'Assemblée générale mixte (ordinaire et extraordinaire)'];
+const AG_UNIQUE = 'Décision de l’associé unique';
+const VOTES = ['À l’unanimité', 'À la majorité des voix'];
+const ORDS = ['Première', 'Deuxième', 'Troisième', 'Quatrième', 'Cinquième', 'Sixième', 'Septième', 'Huitième', 'Neuvième', 'Dixième'];
+const ORD = i => ORDS[i] || `${i + 1}e`;
+
 // Parties : qui signe en face de l'entreprise
 const SAL = { kind: 'salarie', label: 'LE SALARIÉ', who: 'Le salarié', countersign: true };
 const SAL_ACK = { ...SAL, ack: true };             // le salarié signe « reçu en main propre »
@@ -502,9 +509,15 @@ export const DOCS = [
 
   // ── Vie sociale et corporative
   { key: 'statuts', family: 'societe', service: 'Statuts de Corporation (Articles of Incorporation)', title: 'Statuts de société', party: NONE,
-    fields: [T('denomination', 'Dénomination'), TA('objet', 'Objet social'), T('siege', 'Siège'), M('capital', 'Capital ($)'), TA('actionnaires', 'Actionnaires et parts (un par ligne)'), T('dirigeant', 'Dirigeant')],
-    body: (f, c) => [['Forme et dénomination', [`Il est constitué une société dénommée « ${f.denomination} », dont le siège est fixé à ${f.siege}.`]], ['Objet', [f.objet]],
+    titleOf: f => f?.version === 'Statuts mis à jour' ? 'Statuts mis à jour' : 'Statuts de société',
+    fields: [S('version', 'Version', ['Statuts constitutifs', 'Statuts mis à jour'], { value: 'Statuts constitutifs' }), opt(D('maj', 'Date de la décision qui les modifie (si mise à jour)')),
+      T('denomination', 'Dénomination'), TA('objet', 'Objet social'), T('siege', 'Siège'), M('capital', 'Capital ($)'), TA('actionnaires', 'Actionnaires et parts (un par ligne)'), T('dirigeant', 'Dirigeant'),
+      opt(TA('decisions', 'Règles de décision des associés'))],
+    check: f => f.version === 'Statuts mis à jour' && !f.maj ? 'Indiquez la date de l’assemblée (ou de la décision) qui modifie les statuts.' : null,
+    body: (f, c) => [...(f.version === 'Statuts mis à jour' ? [['Mise à jour', [`Statuts mis à jour à la suite de la décision des associés du ${dFr(f.maj)}. Ils remplacent la version précédente.`]]] : []),
+      ['Forme et dénomination', [`Il est constitué une société dénommée « ${f.denomination} », dont le siège est fixé à ${f.siege}.`]], ['Objet', [f.objet]],
       ['Capital', [`Le capital est fixé à ${$$(f.capital)}, réparti comme suit :`, ...bullets(f.actionnaires)]], ['Direction', [`La société est dirigée par ${f.dirigeant}, qui la représente à l’égard des tiers.`]],
+      ['Décisions des associés', [f.decisions || 'Les décisions de gestion courante (comptes, nominations) sont prises en assemblée générale ordinaire à la majorité des parts. Toute modification des présents statuts (objet, capital, siège, dénomination) est décidée en assemblée générale extraordinaire à la majorité des deux tiers des parts.']],
       ['Obligations fiscales', ['La société tient le registre de ses recettes, dépenses et salaires et déclare son impôt chaque semaine (CGI, art. 220-3).']]] },
   { key: 'llc_articles', family: 'societe', service: 'Articles d\'organisation LLC', title: 'Articles d’organisation (LLC)', party: NONE,
     fields: [T('denomination', 'Dénomination de la LLC'), TA('objet', 'Objet'), T('siege', 'Siège'), TA('membres', 'Membres fondateurs (un par ligne)'), S('gestion', 'Gestion', ['par les membres', 'par un gérant désigné'])],
@@ -516,15 +529,32 @@ export const DOCS = [
     fields: [TA('conseil', 'Conseil d’administration'), TA('assemblees', 'Assemblées et votes'), TA('dirigeants', 'Dirigeants et pouvoirs')],
     body: (f, c) => [['Objet', [`Le présent règlement complète les statuts de ${c.company}.`]], ['Conseil d’administration', [f.conseil]], ['Assemblées', [f.assemblees]], ['Dirigeants', [f.dirigeants]]] },
   { key: 'pv_ag', family: 'societe', service: 'Procès-verbal d\'assemblée générale', title: 'Procès-verbal d’assemblée générale', party: NONE,
-    fields: [D('date', 'Date de l’assemblée'), T('lieu', 'Lieu'), TA('presents', 'Présents ou représentés'), TA('resolutions', 'Résolutions adoptées (une par ligne)')],
-    body: (f, c) => [['Réunion', [`L’assemblée générale de ${c.company} s’est réunie le ${dFr(f.date)} à ${f.lieu}, sous la présidence de ${c.employer_name}.`, `Présents ou représentés : ${f.presents}.`]], ['Résolutions', bullets(f.resolutions)],
-      ['Clôture', ['L’ordre du jour étant épuisé, la séance est levée. Le présent procès-verbal est signé par le président de séance.']]] },
+    titleOf: f => f?.nature === AG_UNIQUE ? 'Procès-verbal des décisions de l’associé unique' : f?.nature ? `Procès-verbal d’${f.nature.replace(/ \(.*\)$/, '').replace(/^A/, 'a')}` : 'Procès-verbal d’assemblée générale',
+    fields: [S('nature', 'Nature de la décision', [...AG_NATURES, AG_UNIQUE], { value: AG_NATURES[1], hint: 'Ordinaire : comptes, nominations, gestion courante. Extraordinaire : toute modification des statuts (objet social, capital, siège, dénomination).' }),
+      D('date', 'Date'), opt(T('heure', 'Heure', { placeholder: 'Ex. : 20 h 00' })), T('lieu', 'Lieu'), opt(T('president', 'Président de séance (si différent du signataire)')),
+      TA('presents', 'Présents ou représentés (associés et parts détenues)'), opt(T('quorum', 'Quorum', { placeholder: 'Ex. : 100 % des parts présentes ou représentées' })),
+      TA('resolutions', 'Résolutions (une par ligne)'), S('vote', 'Vote', VOTES)],
+    body: (f, c) => {
+      const unique = f.nature === AG_UNIQUE, pres = f.president || c.employer_name, res = lines(f.resolutions);
+      return [['Réunion', unique
+        ? [`Le ${dFr(f.date)}${f.heure ? ` à ${f.heure}` : ''}, à ${f.lieu}, l’associé unique de ${c.company}, ${f.presents}, a pris les décisions suivantes.`]
+        : [`Le ${dFr(f.date)}${f.heure ? ` à ${f.heure}` : ''}, les associés de ${c.company} se sont réunis en ${(f.nature || 'assemblée générale').replace(/^A/, 'a')}, à ${f.lieu}, sous la présidence de ${pres}.`,
+          `Présents ou représentés : ${f.presents}.`, ...(f.quorum ? [`Quorum : ${f.quorum}. L’assemblée peut valablement délibérer.`] : [])]],
+        ['Résolutions', res.flatMap((r, i) => [`${ORD(i)} ${unique ? 'décision' : 'résolution'} — ${r.replace(/^(première|deuxième|troisième|quatrième|cinquième|sixième|septième|huitième|neuvième|dixième)\s+(résolution|décision)\s*[:—-]\s*/i, '')}`,
+          unique ? 'Décision prise par l’associé unique.' : `Cette résolution est adoptée ${String(f.vote || VOTES[0]).toLowerCase()}.`])],
+        ['Clôture', [unique ? 'Le présent procès-verbal est signé par l’associé unique et conservé avec les statuts.' : 'L’ordre du jour étant épuisé, la séance est levée. Le présent procès-verbal est signé par le président de séance et conservé avec les statuts.']]];
+    } },
   { key: 'pv_ca', family: 'societe', service: 'Procès-verbal de conseil d\'administration', title: 'Procès-verbal de conseil d’administration', party: NONE,
-    fields: [D('date', 'Date du conseil'), TA('presents', 'Administrateurs présents'), TA('decisions', 'Décisions (une par ligne)')],
-    body: (f, c) => [['Réunion', [`Le conseil d’administration de ${c.company} s’est réuni le ${dFr(f.date)}.`, `Présents : ${f.presents}.`]], ['Décisions', bullets(f.decisions)], ['Clôture', ['La séance est levée après épuisement de l’ordre du jour.']]] },
+    fields: [D('date', 'Date du conseil'), opt(T('lieu', 'Lieu')), TA('presents', 'Administrateurs présents'), TA('decisions', 'Décisions (une par ligne)'), S('vote', 'Vote', VOTES)],
+    body: (f, c) => [['Réunion', [`Le conseil d’administration de ${c.company} s’est réuni le ${dFr(f.date)}${f.lieu ? ` à ${f.lieu}` : ''}, sous la présidence de ${c.employer_name}.`, `Présents : ${f.presents}.`]],
+      ['Décisions', lines(f.decisions).flatMap((r, i) => [`${ORD(i)} décision — ${r}`, `Adoptée ${String(f.vote || VOTES[0]).toLowerCase()}.`])], ['Clôture', ['La séance est levée après épuisement de l’ordre du jour.']]] },
   { key: 'convocation_ag', family: 'societe', service: 'Convocation d\'assemblée générale', title: 'Convocation d’assemblée générale', party: NONE,
-    fields: [D('date', 'Date'), T('heure', 'Heure'), T('lieu', 'Lieu'), TA('ordre', 'Ordre du jour (un point par ligne)')],
-    body: (f, c) => [['Convocation', [`Les associés de ${c.company} sont convoqués en assemblée générale le ${dFr(f.date)} à ${f.heure}, à : ${f.lieu}.`]], ['Ordre du jour', bullets(f.ordre)], ['Participation', ['Chaque associé peut se faire représenter par un autre associé muni d’un pouvoir écrit.']]] },
+    titleOf: f => f?.nature ? `Convocation à l’${f.nature.replace(/ \(.*\)$/, '').replace(/^A/, 'a')}` : 'Convocation d’assemblée générale',
+    fields: [S('nature', 'Nature de l’assemblée', AG_NATURES, { value: AG_NATURES[1] }), D('date', 'Date'), T('heure', 'Heure'), T('lieu', 'Lieu'), TA('ordre', 'Ordre du jour (un point par ligne)'),
+      opt(TA('documents', 'Documents mis à disposition des associés'))],
+    body: (f, c) => [['Convocation', [`Les associés de ${c.company} sont convoqués en ${(f.nature || 'assemblée générale').replace(/^A/, 'a')} le ${dFr(f.date)} à ${f.heure}, à : ${f.lieu}.`]], ['Ordre du jour', bullets(f.ordre)],
+      ...(f.documents ? [['Documents', ['Les documents suivants sont tenus à la disposition des associés avant l’assemblée :', ...bullets(f.documents)]]] : []),
+      ['Participation', ['Chaque associé peut se faire représenter par un autre associé muni d’un pouvoir écrit.', 'Un associé empêché peut transmettre son vote par écrit au président avant la séance.']]] },
   { key: 'registre', family: 'societe', service: 'Registre des actionnaires', title: 'Registre des actionnaires', party: NONE,
     fields: [D('date', 'Arrêté au'), TA('actionnaires', 'Actionnaires et nombre de parts (un par ligne)')],
     body: (f, c) => [['Registre', [`Registre des actionnaires de ${c.company}, arrêté au ${dFr(f.date)} :`, ...bullets(f.actionnaires), 'Toute cession de parts est inscrite au présent registre dès sa signature.']]] },

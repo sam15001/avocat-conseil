@@ -8,7 +8,7 @@ import { FAMILIES } from '../../shared/documents.mjs';
 import { CONTRACT_TYPES, contractStatus, contractPdf, createContract, getContract, listContracts, signContract, refuseContract, parseBirth, dateFr,
   findCaseForContract, attachToCase, autoFile, caseNote, contractSummary, partyName, titleOf, needsCounter, joinTitles } from '../contracts.mjs';
 import { listCompanies, getCompany, companiesOf, canDraftOnSite, cleanCompany, resolveNewReps, discordIdByName, dropStaffReps, isStaffUser } from '../companies.mjs';
-import { SECTOR_BY_KEY, requiredClauses, sectorLabel, suggestedClauses } from '../../shared/sectors.mjs';
+import { SECTOR_BY_KEY, requiredClauses, sectorLabel, suggestedClauses, sectorsOf, companySectorLabel } from '../../shared/sectors.mjs';
 import { STANDARD_MAX_CLAUSES } from '../../shared/offers.mjs';
 import { syncMembers } from '../member-sync.mjs';
 import { createCompanyChannel, syncCompanyChannel, contractToCompany } from '../company-channel.mjs';
@@ -29,7 +29,7 @@ route('GET', '/api/admin/companies', async () => {
   const [companies, users, contracts] = await Promise.all([listCompanies(), all('users'), listContracts()]);
   const U = new Map(users.map(u => [u.id, u]));
   return json({
-    companies: companies.map(c => ({ ...c, sector_label: sectorLabel(c.sector), contracts: contracts.filter(k => k.company_id === c.id).length,
+    companies: companies.map(c => ({ ...c, sector_label: companySectorLabel(c, null), contracts: contracts.filter(k => k.company_id === c.id).length,
       reps: c.rep_ids.map(id => U.get(id)).filter(Boolean).map(u => { const R = draftRights(u);
         return { id: u.id, name: displayName(u) || `Discord ${u.discord_id}`, waiting: !u.last_login, documents_access: !!u.documents_access, access_until: R.subs.acces.active ? R.subs.acces.until : null,
           modules: Object.entries(R.modules).filter(([, m]) => m.active).map(([k, m]) => ({ key: k, premium: m.premium })) }; }) })),
@@ -199,11 +199,11 @@ async function readForm(req, user) {
   else {
     if (picked.length > STANDARD_MAX_CLAUSES) fail(403, `Formule Standard : ${STANDARD_MAX_CLAUSES} clauses proposées au maximum. La formule Premium (3 semaines) ouvre toutes les clauses.`);
     if (extra) fail(403, 'La clause libre est réservée à la formule Premium (module payé pour 3 semaines).');
-    const known = new Map(suggestedClauses(co.sector).map(k => [k.id, k]));
+    const known = new Map(suggestedClauses(sectorsOf(co)).map(k => [k.id, k]));
     clause_list = picked.map(k => known.get(k.id) || [...known.values()].find(x => x.title === k.title) || fail(400, 'Clause inconnue pour ce secteur.')).map(k => ({ title: k.title, text: k.text }));
   }
   return { co, case_number: String(b.case_number || '').trim() || null, data: {
-    type, company: co.name, company_id: co.id, sector: co.sector, activity: co.activity || null, company_address: co.address || null, company_profile: co.profile || null,
+    type, company: co.name, company_id: co.id, sector: co.sector, sectors_extra: co.sectors_extra || [], activity: co.activity || null, company_address: co.address || null, company_profile: co.profile || null,
     employer_title: str(b.employer_title, 'Votre fonction', { optional: true, max: 60 }) || 'Employeur',
     // Signataire pour l'entreprise : le gérant indiqué (ex. Tony Castellano), sinon le rédacteur connecté
     employer_name: str(b.employer_name, 'Signataire pour l’entreprise', { optional: true, max: 80 }) || user.rp_name || displayName(user), drafted_by: user.rp_name || displayName(user),
@@ -211,7 +211,7 @@ async function readForm(req, user) {
     ...readPositions(b),
     salary: Math.round(salary), salary_mode, commission_rate, commission_base, salary_period: b.salary_period === 'semaine' ? 'semaine' : 'mois', workplace: str(b.workplace, 'Lieu de travail', { optional: true, max: 120 }),
     start_date, duration, trial_days: num(b.trial_days, 30, 0, 365), hours_mode: b.hours_mode === 'variable' ? 'variable' : 'fixe', hours: b.hours_mode === 'variable' ? null : num(b.hours, 40, 1, 80), employee, employee_discord_id: discord || null,
-    required_clauses: requiredClauses(co.sector, employee, start_date), clause_list, clauses: extra, tier: mod.premium ? 'premium' : 'standard',
+    required_clauses: requiredClauses(sectorsOf(co), employee, start_date), clause_list, clauses: extra, tier: mod.premium ? 'premium' : 'standard',
     source: 'site'
   } };
 }
@@ -246,7 +246,7 @@ route('POST', '/api/contracts', async ({ req, user }) => {
       description: `**${c.company}** vous propose un contrat de travail : vous signez **en tant que salarié**.\n\n**Poste :** ${c.position}\n**Prise de fonction :** ${dateFr(c.start_date)}\n\nLisez le contrat joint, puis signez-le avec le bouton ci-dessous ou sur le site : ${signLink(c)}`,
       footer: { text: 'Dominion Law Firm - Avocat & Conseil · Signature électronique' } }], components: signButtons(c.id) }, filename(c), pdf) : null,
     channelFile('requests', { embeds: [{ color: GOLD, title: `Contrat rédigé sur le site — ${c.ref}`,
-      description: `${CONTRACT_TYPES[c.type]}\n**Entreprise :** ${c.company} · ${sectorLabel(c.sector, c.activity)}\n**Employeur :** ${c.employer_name} (signé)\n**Salarié :** ${emp} · ${c.position}\nEn attente de la signature du salarié.` }] }, filename(c), pdf)
+      description: `${CONTRACT_TYPES[c.type]}\n**Entreprise :** ${c.company} · ${companySectorLabel(c)}\n**Employeur :** ${c.employer_name} (signé)\n**Salarié :** ${emp} · ${c.position}\nEn attente de la signature du salarié.` }] }, filename(c), pdf)
   ]);
   return json({ contract: contractSummary(c), sign_link: signLink(c), dm: dm ? !!dm.ok : null, case_number: c.case_id ? (await get('cases', c.case_id))?.number || null : null }, 201);
 }, { auth: 'user' });

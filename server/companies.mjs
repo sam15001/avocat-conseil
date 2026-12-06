@@ -65,8 +65,10 @@ export function cleanCompany(b, existing = []) {
   if (!SECTOR_BY_KEY[b.sector]) fail(400, 'Choisissez un secteur d’activité.');
   const activity = String(b.activity || '').trim().slice(0, 140);
   if (b.sector === 'autre' && activity.length < 3) fail(400, 'Pour « Autre activité », précisez l’activité exacte.');
+  // Activités secondaires (ex. un casino qui fait aussi restaurant) : leurs obligations s'ajoutent aux contrats
+  const sectors_extra = [...new Set((Array.isArray(b.sectors_extra) ? b.sectors_extra : []).filter(k => SECTOR_BY_KEY[k] && k !== b.sector && k !== 'autre'))].slice(0, 3);
   const rep_ids = [...new Set((Array.isArray(b.rep_ids) ? b.rep_ids : []).map(Number).filter(Number.isInteger))].slice(0, 20);
   const channel = String(b.channel_id ?? '').trim();
   if (channel && !/^\d{15,22}$/.test(channel)) fail(400, 'Salon Discord : collez l’identifiant du salon (15 à 22 chiffres), ou laissez vide.');
-  return { name, sector: b.sector, activity: activity || null, address: String(b.address || '').trim().slice(0, 160) || null, rep_ids, ...(b.channel_id !== undefined ? { channel_id: channel || null } : {}) };
+  return { name, sector: b.sector, sectors_extra, activity: activity || null, address: String(b.address || '').trim().slice(0, 160) || null, rep_ids, ...(b.channel_id !== undefined ? { channel_id: channel || null } : {}) };
 }
