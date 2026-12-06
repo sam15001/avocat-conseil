@@ -336,7 +336,7 @@ export async function sendToEmployee(c) {
       <p class="hint">Sur Discord : Paramètres → Avancés → Mode développeur, puis clic droit sur son profil → « Copier l’identifiant ».</p>`,
     onSubmit: data => api(`/contracts/${c.id}/send`, { method: 'POST', body: { discord_id: data.discord_id } }) });
   if (!r) return false;
-  if (r.ok) { toast('Contrat envoyé au salarié en message privé.'); return true; }
+  if (r.ok) { toast(r.warning ? `Envoyé au salarié avec le lien de signature. ${r.warning}` : 'Contrat envoyé au salarié en message privé.', r.warning ? 'error' : undefined); return true; }
   await modal({ title: 'Message privé impossible', confirm: 'Copier le lien', cancel: 'Fermer',
     body: `<p>${esc(r.reason)}</p><p class="muted">En attendant, envoyez-lui ce lien : il l’ouvre sans compte ni Discord et signe en recopiant son prénom et son nom.</p><input class="input" readonly value="${esc(r.sign_link)}">`,
     onSubmit: async () => { try { await navigator.clipboard.writeText(r.sign_link); toast('Lien copié.'); } catch { prompt('Lien de signature :', r.sign_link); } } });

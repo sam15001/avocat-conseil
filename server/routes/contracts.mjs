@@ -433,7 +433,7 @@ route('POST', '/api/contracts/:id/send', async ({ req, params, user }) => {
     await update('contracts', c.id, { sign_token: tok }); c.sign_token = tok;
   }
   const r = await dmSigner(c, to);
-  if (r.ok) return json({ ok: true, sign_link: signLink(c) });
+  if (r.ok) return json({ ok: true, sign_link: signLink(c), ...(r.without_pdf ? { warning: `Message envoyé sans le PDF. ${r.pdf_error}` } : {}) });
   return json({ ok: false, reason: dmFailure(r), sign_link: signLink(c) });
 }, { auth: 'user' });
 
@@ -447,15 +447,30 @@ export async function dmSigner(c, to, reminder = false) {
   const r = await dmFile(to, { embeds: [{ color: GOLD, title: `${reminder ? '⏰ Rappel : ' : ''}${titleOf(c)} — ${c.ref}`,
     description: `${reminder ? `**${c.company}** attend toujours votre signature.` : `**${c.company}** vous a envoyé ${c.doc ? 'un document' : 'un contrat de travail'} à signer.`}\n\nLisez le PDF joint, puis signez avec le bouton ci-dessous ou sur le site (aucun compte nécessaire) : ${signLink(c)}`,
     footer: { text: 'Dominion Law Firm - Avocat & Conseil · Signature électronique' } }], components: signButtons(c.id) }, filename(c), pdf);
-  if (reminder && r.ok) await update('contracts', c.id, { reminded_at: now(), reminders: (Number(c.reminders) || 0) + 1 });
-  return r;
+  let out = r;
+  // PDF refusé (pièce jointe, taille, droit d'envoi de fichiers) : on renvoie au moins le message avec le lien de signature
+  if (!r.ok && ![50007, 10013, 20026, 40002].includes(r.data?.code) && r.status !== 401 && r.status !== 0) {
+    const t = await dm(to, { title: `${reminder ? '⏰ Rappel : ' : ''}${titleOf(c)} — ${c.ref}`, url: signLink(c),
+      description: `**${c.company}** ${reminder ? 'attend toujours votre signature' : `vous a envoyé ${c.doc ? 'un document' : 'un contrat'} à signer`}.\n\nLe PDF n’a pas pu être joint : lisez-le et signez-le sur le site (aucun compte nécessaire) : ${signLink(c)}` },
+      [['Lire et signer', `/signer-contrat.html?t=${c.sign_token}`]]).catch(() => null);
+    if (t?.ok) out = { ...t, ok: true, without_pdf: true, pdf_error: dmFailure(r) };
+  }
+  if (reminder && out.ok) await update('contracts', c.id, { reminded_at: now(), reminders: (Number(c.reminders) || 0) + 1 });
+  return out;
 }
+// Cause exacte renvoyée par Discord, avec son code (pour diagnostiquer sans deviner)
 export function dmFailure(r) {
-  const code = r.data?.code;
-  return code === 50007 ? 'Discord refuse le message : le salarié a fermé ses messages privés, ou il n’est pas sur le serveur du cabinet. Il doit activer « Autoriser les messages privés des membres du serveur » (Paramètres de confidentialité du serveur).'
-    : code === 10013 || r.status === 404 ? 'Cet identifiant Discord ne correspond à aucun compte : vérifiez-le.'
-    : r.status === 401 || r.status === 403 ? 'Le bot du cabinet n’a pas le droit d’envoyer ce message (jeton du bot ou permissions).'
+  const code = r.data?.code, said = typeof r.data?.message === 'string' ? r.data.message : '';
+  const why = code === 50007 ? 'Discord refuse le message privé : le salarié n’est pas sur le serveur du cabinet, ou il a désactivé « Autoriser les messages privés des membres du serveur » (paramètres de confidentialité du serveur).'
+    : code === 10013 || r.status === 404 ? 'Cet identifiant Discord ne correspond à aucun compte : vérifiez-le (17 à 19 chiffres, « Copier l’identifiant » sur son profil).'
+    : code === 20026 ? 'Discord a bloqué le bot par son anti-spam (trop de messages privés d’un coup). Il faut faire appel depuis le portail développeur Discord ; en attendant, copiez le lien de signature.'
+    : code === 40002 ? 'Le compte du salarié doit être vérifié sur Discord (e-mail ou téléphone) pour recevoir des messages privés.'
+    : r.status === 401 ? 'Le jeton du bot (DISCORD_BOT_TOKEN sur Vercel) est invalide ou a été régénéré : remettez le jeton actuel puis redéployez.'
+    : r.status === 403 ? 'Discord refuse ce message au bot.'
+    : r.status === 429 ? 'Discord limite le bot (trop de messages en peu de temps) : réessayez dans quelques minutes.'
+    : r.skipped === 'no-token' || r.status === 0 ? 'Le bot n’est pas configuré sur le site (DISCORD_BOT_TOKEN manquant sur Vercel).'
     : 'Discord n’a pas répondu.';
+  return `${why}${code || r.status ? ` (Discord : ${r.status || ''}${code ? ` · code ${code}` : ''}${said ? ` · ${said}` : ''})` : ''}`;
 }
 
 // Contrats qui attendent la signature du salarié (ou de l'autre partie) et dont on connaît l'identifiant Discord
