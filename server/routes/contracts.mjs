@@ -456,6 +456,14 @@ export async function dmSigner(c, to, reminder = false) {
     if (t?.ok) out = { ...t, ok: true, without_pdf: true, pdf_error: dmFailure(r) };
   }
   if (reminder && out.ok) await update('contracts', c.id, { reminded_at: now(), reminders: (Number(c.reminders) || 0) + 1 });
+  // Salarié injoignable (pas sur le serveur du cabinet, messages privés fermés) : une seule fois, le lien part dans le salon
+  // de l'entreprise pour que l'employeur le lui transmette (le lien marche sans compte ni Discord)
+  if (!out.ok && !c.link_to_company) {
+    const { postToCompany } = await import('../company-channel.mjs');
+    const p = await postToCompany(c, { color: GOLD, title: `📨 À transmettre à ${partyName(c) || 'l’autre partie'} — ${c.ref}`,
+      description: `Le bot ne peut pas lui écrire en privé : ${partyName(c) || 'cette personne'} n’est pas sur le serveur Discord du cabinet, ou ses messages privés sont fermés.\n\nTransmettez-lui ce lien (en jeu ou ailleurs) : il signe **sans compte ni Discord**, en recopiant son prénom et son nom.\n${signLink(c)}` }).catch(() => null);
+    if (p?.ok) await update('contracts', c.id, { link_to_company: now() });
+  }
   return out;
 }
 // Cause exacte renvoyée par Discord, avec son code (pour diagnostiquer sans deviner)
