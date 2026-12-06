@@ -20,7 +20,9 @@ const signLink = c => `${SITE_URL()}/signer-contrat.html?t=${c.sign_token}`;
 
 // Valeur d'un champ selon son type (le modèle du document fixe les champs attendus)
 function fieldValue(f, raw) {
-  const v = raw == null ? '' : String(raw).trim();
+  let v = raw == null ? '' : String(raw).trim();
+  // Choix ajouté à un modèle (ex. nature de l'assemblée) : une page ouverte avant la mise à jour ne l'envoie pas → valeur par défaut
+  if (!v && f.type === 'select' && f.required && f.legacy !== undefined) return f.legacy;
   if (!v) return f.required ? fail(400, `Complétez : ${f.label}.`) : null;
   switch (f.type) {
     case 'date': return parseBirth(v) || fail(400, `${f.label} : date invalide.`);

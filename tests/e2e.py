@@ -1383,6 +1383,9 @@ with sync_playwright() as p:
     with _tf2.NamedTemporaryFile(suffix='.pdf') as tf:
         tf.write(pv.body()); tf.flush(); pvt = ' '.join(_sp2.run(['pdftotext', '-layout', tf.name, '-'], capture_output=True, text=True).stdout.split())
     check('PDF du PV : titre « assemblée générale extraordinaire », résolutions numérotées et votées', pv.status == 200 and 'extraordinaire' in pvt.lower() and 'Première résolution' in pvt and 'adoptée à l’unanimité' in pvt, pvt[:400])
+    old = d.request.post(BASE + '/api/documents/preview', headers={**H, 'content-type': 'application/json'}, data=json.dumps({'doc': 'pv_ag', 'company_id': bar_id, 'employer_name': 'Tony', 'employer_title': 'Gérant',
+        'fields': {'date': date.today().isoformat(), 'lieu': 'Del Perro', 'presents': 'Tony (100 parts)', 'resolutions': 'Approbation des comptes'}}))
+    check('PV envoyé par une page ouverte avant la mise à jour (sans « nature » ni « vote ») : accepté, sans vote inventé', old.status == 200, old.status)
 
     print('\n[10i] Contrats de l’équipe du cabinet et effacement des rendez-vous passés')
     ctxd2 = api(d, '/contracts/context')[1]
