@@ -1284,6 +1284,8 @@ with sync_playwright() as p:
     nxt_ = (date.fromisoformat(rw_['week']) + timedelta(days=7)).isoformat()
     rn_ = api(d, f'/admin/compta?week={nxt_}')[1]['report']
     check('Abonnement Premium (3 semaines) : rémunéré chaque semaine qu’il couvre (1/3 par semaine)', any('(semaine 1/3)' in x['label'] for x in rw_['entries']['subs']) and any('(semaine 2/3)' in x['label'] for x in rn_['entries']['subs']), [x['label'] for x in rn_['entries']['subs']][:4])
+    me_d = api(d, '/me')[1]['user']['id']
+    check('Abonnement : la commission revient à l’avocat qui l’a souscrit (activé ou validé)', any(x['label'].startswith(vu['name']) and x['lawyer'] == next(l['name'] for l in rw_['lawyers'] if l['id'] == api(a1, '/me')[1]['user']['id']) for x in rw_['entries']['subs']), [(x['label'], x['lawyer']) for x in rw_['entries']['subs']][:6])
     st, py = api(j3, '/payments', 'POST', {**P, 'items': ['acces', 'nda'], 'reference': 'VIR-TEST'})
     if st == 201:
         pid = py['payment']['id']
