@@ -118,6 +118,26 @@ async function grantSubscription(userIds, b, actor, company = null) {
   return { amount, users: users.length };
 }
 
+// Correction d'un règlement déjà validé (ex. abonnement saisi « offert » alors qu'il a été payé) : responsable ou direction.
+// L'ancienne valeur est conservée dans l'historique de la ligne ; la recette compte dans la semaine de la validation.
+route('POST', '/api/lawyer/payments/:id/correct', async ({ req, params, user }) => {
+  const p = await get('payments', int(params.id, 'id'));
+  if (!p) fail(404, 'Paiement introuvable.');
+  if (p.status !== 'valide') fail(400, 'Seul un paiement validé peut être corrigé.');
+  const b = await readJson(req, 4000);
+  const method = ['especes', 'virement', 'cheque', 'offert'].includes(b.method) ? b.method : fail(400, 'Mode de règlement inconnu.');
+  const amount = method === 'offert' ? 0 : Number(String(b.amount ?? '').replace(/[\s.$]/g, ''));
+  if (method !== 'offert' && (!Number.isInteger(amount) || amount <= 0 || amount > 1e9)) fail(400, 'Indiquez le montant encaissé, en dollars.');
+  const motif = str(b.motif, 'Motif de la correction', { min: 5, max: 300 });
+  const lawyer = (await all('lawyers')).find(l => l.user_id === user.id), by = lawyer?.display_name || user.rp_name || displayName(user);
+  const corrections = [...(Array.isArray(p.corrections) ? p.corrections : Object.values(p.corrections || {})), { at: now(), by, motif, from: { method: p.method, amount: Number(p.amount) || 0 }, to: { method, amount } }];
+  await update('payments', p.id, { method, amount, reference: str(b.reference, 'Référence', { optional: true, max: 120 }) ?? p.reference ?? null,
+    reason: method === 'offert' ? 'Abonnement offert par le cabinet' : 'Payé au cabinet', corrections });
+  const { comptaConfig, weekOf, isClosedWeek } = await import('../accounting.mjs');
+  const closed = isClosedWeek(await comptaConfig(), weekOf(p.decided_at || p.created_at));
+  return json({ ok: true, amount, closed_week: closed });
+}, { auth: 2 });
+
 // Réponse du client à une demande d'informations : la souscription repasse en attente de validation
 route('POST', '/api/payments/:id/reply', async ({ req, params, user }) => {
   const p = await get('payments', int(params.id, 'id'));

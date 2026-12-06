@@ -1274,6 +1274,12 @@ with sync_playwright() as p:
     check('Avocat : entreprises clientes avec abonnement et profil', cvu['profile']['activite'] == 'Club de nuit et cabaret' and any(m['key'] == 'reglement_interieur' for m in cvu['active']), cvu)
     st, ga = api(a1, f"/admin/companies/{vu['id']}/subscription", 'POST', {'period': 'semaine', 'items': ['CDI'], 'method': 'offert'})
     check('… l’avocat active un abonnement sans passer par l’administration', st == 200, ga)
+    po_ = next(x for x in api(d, '/lawyer/payments')[1]['payments'] if x['method'] == 'offert' and x.get('company') in (vu['name'], None) and x['amount'] == 0)
+    check('Correction d’un règlement : refusée à un simple avocat', api(a1, f"/lawyer/payments/{po_['id']}/correct", 'POST', {'method': 'especes', 'amount': '705.000', 'motif': 'Payé en espèces'})[0] == 403)
+    subs_before = api(d, '/admin/compta')[1]['report']['revenue']['subs']
+    st, fx = api(d, f"/lawyer/payments/{po_['id']}/correct", 'POST', {'method': 'especes', 'amount': '705.000', 'motif': 'Saisi offert par erreur : payé en espèces'})
+    po2 = next(x for x in api(d, '/lawyer/payments')[1]['payments'] if x['id'] == po_['id'])
+    check('… « offert » corrigé en 705.000 $ payés : historique gardé, recette ajoutée à la comptabilité', st == 200 and po2['amount'] == 705000 and po2['method'] == 'especes' and po2['corrections'][0]['from']['method'] == 'offert' and api(d, '/admin/compta')[1]['report']['revenue']['subs'] == subs_before + 705000, (fx, po2.get('corrections')))
     st, py = api(j3, '/payments', 'POST', {**P, 'items': ['acces', 'nda'], 'reference': 'VIR-TEST'})
     if st == 201:
         pid = py['payment']['id']

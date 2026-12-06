@@ -269,7 +269,8 @@ const loaders = {
           <p class="muted" style="margin:0;font-size:.88rem">${esc(methods[x.method] || x.method)}${x.reference ? ` · réf. ${esc(x.reference)}` : ''} · déclaré le ${fmtDateTime(x.created_at)}</p>
           ${(x.exchanges || []).map(m => `<p style="margin:6px 0 0;font-size:.88rem"><b>${esc(m.from === 'cabinet' ? m.by : `${x.user_name} (client)`)} :</b> ${esc(m.text)}</p>`).join('')}
           ${x.status === 'infos' ? '<p class="cf-note" style="margin:8px 0 0">En attente de la réponse du client.</p>' : ''}
-          ${!['attente', 'infos'].includes(x.status) ? `<p class="muted" style="margin:8px 0 0;font-size:.88rem">${x.status === 'valide' ? 'Validé' : 'Refusé'} par ${esc(x.decided_by)} le ${fmtDateTime(x.decided_at)}${x.reason ? ` — <i>${esc(x.reason)}</i>` : ''}</p>`
+          ${(x.corrections || []).map(k => `<p class="muted" style="margin:6px 0 0;font-size:.85rem">Corrigé par ${esc(k.by)} le ${fmtDateTime(k.at)} : ${esc(methods[k.from.method] || k.from.method)} ${dollars(k.from.amount)} → ${esc(methods[k.to.method] || k.to.method)} ${dollars(k.to.amount)} — <i>${esc(k.motif)}</i></p>`).join('')}
+          ${!['attente', 'infos'].includes(x.status) ? `<p class="muted" style="margin:8px 0 0;font-size:.88rem">${x.status === 'valide' ? 'Validé' : 'Refusé'} par ${esc(x.decided_by)} le ${fmtDateTime(x.decided_at)}${x.reason ? ` — <i>${esc(x.reason)}</i>` : ''}</p>${x.status === 'valide' && me.role >= 2 ? `<button class="btn btn-quiet btn-sm" style="margin-top:8px" data-fix="${x.id}">Corriger le règlement…</button>` : ''}`
             : `<div style="display:flex;gap:8px;margin-top:14px;flex-wrap:wrap"><button class="btn btn-sm" data-ok="${x.id}">Valider le paiement</button><button class="btn btn-quiet btn-sm" data-ask="${x.id}">Demander des informations…</button><button class="btn btn-quiet btn-sm" data-no="${x.id}">Refuser…</button></div>`}
         </div></div>`).join('') : '<div class="empty"><h3>Aucun paiement</h3><p>Les paiements déclarés par les clients apparaissent ici.</p></div>';
       $$('[data-proof]', p).forEach(b => b.onclick = () => zoom(`/api/payments/${b.dataset.proof}/proof`));
@@ -277,6 +278,17 @@ const loaders = {
         const x = payments.find(y => y.id === +b.dataset.ok);
         if (!await confirmModal(`Valider ${money(x.amount)} ?`, `${x.user_name} : ${x.items_label}, ${x.period_label}. La rédaction de contrats s’ouvre aussitôt pour ce client.`, { confirm: 'Valider le paiement' })) return;
         try { await api(`/lawyer/payments/${x.id}/decide`, { method: 'POST', body: { decision: 'valide' } }); toast('Paiement validé.'); loaders.paiements(); } catch (e) { toast(e.message, 'error'); }
+      });
+      $$('[data-fix]', p).forEach(b => b.onclick = async () => {
+        const x = payments.find(y => y.id === +b.dataset.fix);
+        const r = await modal({ title: `Corriger le règlement — ${x.company || x.user_name}`, confirm: 'Enregistrer la correction',
+          body: `<p class="muted" style="margin:0 0 10px">Actuellement : ${esc(methods[x.method] || x.method)}, ${dollars(x.amount)}. L’ancienne valeur reste dans l’historique ; la recette compte dans la semaine de la validation (${fmtDateTime(x.decided_at)}).</p>
+            <div class="field"><label for="fx-m">Règlement</label><select class="input" id="fx-m" name="method">${Object.entries(methods).map(([k, l]) => `<option value="${k}" ${k === (x.method === 'offert' ? 'especes' : x.method) ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select></div>
+            <div class="field"><label for="fx-a">Montant encaissé ($)</label><input class="input" id="fx-a" name="amount" inputmode="numeric" value="${x.amount || ''}" placeholder="705000"></div>
+            <div class="field"><label for="fx-r">Référence (facultatif)</label><input class="input" id="fx-r" name="reference" maxlength="120" value="${esc(x.reference || '')}"></div>
+            <div class="field"><label for="fx-w">Motif</label><input class="input" id="fx-w" name="motif" required minlength="5" maxlength="300" placeholder="Saisi « offert » par erreur : payé en espèces"></div>`,
+          onSubmit: d => api(`/lawyer/payments/${x.id}/correct`, { method: 'POST', body: d }) });
+        if (r) { toast(r.closed_week ? 'Correction enregistrée. Attention : la semaine de ce paiement est déjà clôturée, ses chiffres figés ne changent pas.' : `Règlement corrigé : ${dollars(r.amount)} comptés dans la comptabilité.`); loaders.paiements(); }
       });
       $$('[data-ask]', p).forEach(b => b.onclick = async () => {
         const x = payments.find(y => y.id === +b.dataset.ask);

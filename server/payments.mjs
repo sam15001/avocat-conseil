@@ -42,7 +42,7 @@ export const itemsLabel = p => p.items.map(k => OFFER_BY_KEY[k]?.short || k).joi
 export const periodLabel = p => { const i = p.solo ? SOLO_PERIODS[p.period] : periodInfo(p.period); return i ? `${i.label} · ${i.tier}` : p.period; };
 export const paymentView = (p, U) => ({ id: p.id, user_id: p.user_id, user_name: U?.get(p.user_id) ?? p.user_name, company: p.company || null, period: p.period, period_label: periodLabel(p), solo: !!p.solo,
   items: p.items, items_label: itemsLabel(p), amount: p.amount, method: p.method, reference: p.reference || null, status: p.status, status_label: PAY_STATUS[p.status],
-  manual: !!p.manual, reason: p.reason || null, exchanges: Array.isArray(p.exchanges) ? p.exchanges : Object.values(p.exchanges || {}), decided_by: p.decided_by || null, decided_at: p.decided_at || null, created_at: p.created_at });
+  manual: !!p.manual, reason: p.reason || null, exchanges: Array.isArray(p.exchanges) ? p.exchanges : Object.values(p.exchanges || {}), corrections: Array.isArray(p.corrections) ? p.corrections : Object.values(p.corrections || {}), decided_by: p.decided_by || null, decided_at: p.decided_at || null, created_at: p.created_at });
 
 // Décision d'un avocat (site ou bouton Discord). Un refus doit être motivé.
 export async function decidePayment(id, decision, reason, actor) {
