@@ -184,6 +184,8 @@ export function tabs(root, onChange) {
   const all = $$('[role=tab]', root);
   const show = name => {
     all.forEach(t => t.setAttribute('aria-selected', String(t.dataset.tab === name)));
+    // Seule la catégorie de l'onglet affiché reste dépliée
+    $$('.side-group', root).forEach(g => { const has = !!g.querySelector(`[data-tab="${name}"]`); g.open = has; g.classList.toggle('is-current', has); });
     $$('[data-panel]').forEach(p => { p.hidden = p.dataset.panel !== name; });
     history.replaceState(null, '', '#' + name);
     Promise.resolve().then(() => onChange?.(name)).catch(e => toast(e.message, 'error'));
@@ -272,7 +274,9 @@ const DISCORD_SVG = '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="t
 export const discordBadge = () => `<span class="discord-badge">${DISCORD_SVG}Connecté sur Discord<span class="dot" aria-hidden="true"></span></span>`;
 
 export function dashShell({ label, nav, title, sub = '', actions = '' }) {
-  const item = n => n.sep ? '<div class="side-sep"></div>'
+  // Catégorie repliable : { group, icon, items: [...] } (comme l'administration de la PDM)
+  const item = n => n.group ? `<details class="side-group" data-group="${esc(n.group)}"><summary class="side-group-head">${ICONS[n.icon] || ''}<span>${esc(n.group)}</span><span class="count" data-group-count hidden></span></summary><div class="side-group-items">${n.items.map(item).join('')}</div></details>`
+    : n.sep ? '<div class="side-sep"></div>'
     : n.href ? `<a class="side-link" href="${n.href}">${ICONS[n.icon] || ''}<span>${esc(n.label)}</span></a>`
     : `<button class="side-link" role="tab" data-tab="${n.key}">${ICONS[n.icon] || ''}<span>${esc(n.label)}</span><span class="count" data-count="${n.key}" hidden></span></button>`;
   return `<div class="dash">
@@ -280,7 +284,7 @@ export function dashShell({ label, nav, title, sub = '', actions = '' }) {
       <div class="side-foot"><button class="side-link" data-side-logout>${ICONS.logout}<span>Se déconnecter</span></button></div></aside>
     <div class="dash-main">
       <header class="dash-head"><div><h1>${title}</h1>${sub ? `<div class="sub">${sub}</div>` : ''}</div><div class="actions">${actions}</div></header>
-      ${nav.filter(n => n.key).map(n => `<section class="panel" data-panel="${n.key}"></section>`).join('')}
+      ${nav.flatMap(n => n.items || [n]).filter(n => n.key).map(n => `<section class="panel" data-panel="${n.key}"></section>`).join('')}
     </div></div>`;
 }
 document.addEventListener('click', e => { if (e.target.closest('[data-side-logout]')) logout(); });

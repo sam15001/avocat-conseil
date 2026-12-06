@@ -161,6 +161,11 @@ with sync_playwright() as p:
         f = {x['name']: x['value'] for x in msg[0]['embeds'][0]['fields']}
         check('Notification : citoyen, ID Discord, domaine, date, lien', 'Tony Moretti' in f['Citoyen'] and '500000000000000002' in f['Discord'] and f['Domaine'] == 'Droit administratif et routier' and 'Reçue le' in f and num in f['Dossier'], f)
     check('Message privé de confirmation au citoyen', any(m['channel'] == 'dm-500000000000000002' for m in messages()))
+    time.sleep(0.6)
+    gch = mock('/mock/guild-channels')
+    cch = next((x for x in gch['channels'] if x.get('name', '').startswith('👤-')), None)
+    check('Particulier : salon Discord privé créé à sa première demande (catégorie Clients, visible par lui)', cch is not None and any(o['id'] == '500000000000000002' for o in cch.get('permission_overwrites', [])), gch['channels'][-3:])
+    check('… le suivi de sa demande y est copié (sans les boutons d’action)', cch is not None and any(m['channel'] == cch['id'] and 'Demande enregistrée' in json.dumps(m, ensure_ascii=False) and all(b.get('style') == 5 for r in m.get('components', []) for b in r.get('components', [])) for m in messages()))
     st, num2 = api(c, '/cases', 'POST', {'domain': 'civil', 'title': 'Litige avec un voisin', 'description': 'Mon voisin a garé son véhicule sur mon terrain trois nuits de suite.'})
     num2 = num2['case']['number']
     check('Deuxième dossier : numéro différent', num2 != num, num2)
@@ -1109,6 +1114,12 @@ with sync_playwright() as p:
     st, kob3 = api(a1, '/documents', 'POST', PS)
     st, rob = api(c, f"/contracts/{kob3['contract']['id']}/company-sign", 'POST', {'action': 'refuse'})
     check('Le représentant peut refuser l’acte préparé', st == 200 and rob['contract']['status'] == 'refuse', (st, rob))
+    print('\n[Menu] Espace avocat par catégories')
+    a1.goto(BASE + '/espace-avocat.html#registre'); a1.wait_for_selector('#reg-list .reg-item')
+    check('Menu de l’espace avocat en 6 catégories repliables, seule celle de l’onglet ouvert est dépliée', a1.locator('.side-group').count() == 6 and a1.locator('.side-group[open]').count() == 1 and a1.locator('.side-group[open] [data-tab=registre]').count() == 1)
+    a1.click('.side-group[data-group="Agenda"] > summary'); a1.click('[data-tab=calendrier]'); a1.wait_for_timeout(300)
+    check('… ouvrir une catégorie puis un onglet : la catégorie précédente se replie', a1.locator('.side-group[open]').count() == 1 and a1.locator('.side-group[open] [data-tab=calendrier]').count() == 1)
+    a1.locator('.dash-side').screenshot(path=f'{SHOTS}/71-menu-avocat.png')
     print('\n[Veille] Nouveautés du droit')
     st, nw = api(a1, '/lawyer/legal-news')
     check('Nouveautés du droit : publications listées pour l’avocat, marquées « nouveau »', st == 200 and any(n['id'] == 'test-decret-2026-099' and n['unseen'] and n['type_label'] == 'Décret' for n in nw['items']), nw)
@@ -1123,7 +1134,7 @@ with sync_playwright() as p:
     a1.wait_for_timeout(300)
     check('… une fois l’onglet ouvert, la publication n’est plus « nouvelle »', not any(n['unseen'] for n in api(a1, '/lawyer/legal-news')[1]['items']))
     print('\n[Registre] Prestations expliquées avec LégiFrat')
-    a1.goto(BASE + '/espace-avocat.html'); a1.wait_for_selector('[data-tab=registre]'); a1.click('[data-tab=registre]'); a1.wait_for_selector('#reg-list .reg-item')
+    a1.goto(BASE + '/espace-avocat.html#registre'); a1.wait_for_selector('#reg-list .reg-item')
     n_reg = a1.locator('#reg-list .reg-item').count()
     check('Registre : toutes les prestations actives listées', n_reg >= 150, n_reg)
     a1.fill('#reg-q', 'caution'); a1.wait_for_timeout(150)
@@ -1135,7 +1146,7 @@ with sync_playwright() as p:
     check('… filtre Immobilier : bail d’habitation, préavis 72 h (CPI 610-4), phrase à dire au client', 'art. 610-4' in a1.inner_text('[data-reg="Bail d\'habitation"]') and a1.locator('[data-reg="Bail d\'habitation"] blockquote').count() == 1)
     a1.evaluate('window.scrollTo(0,0)'); a1.screenshot(path=f'{SHOTS}/60-registre-prestations.png', full_page=True)
     a1.click('[data-dom=""]'); a1.fill('#reg-q', 'garde à vue'); a1.wait_for_timeout(150); a1.evaluate('window.scrollTo(0,0)'); a1.screenshot(path=f'{SHOTS}/61-registre-garde-a-vue.png', full_page=True)
-    a1.goto(BASE + '/espace-avocat.html'); a1.wait_for_selector('[data-tab=rediger]'); a1.click('[data-tab=rediger]'); a1.wait_for_selector('#rd-panel [data-pick=prestation_services]')
+    a1.goto(BASE + '/espace-avocat.html#rediger'); a1.wait_for_selector('#rd-panel [data-pick=prestation_services]')
     a1.click('#rd-panel [data-pick=prestation_services]'); a1.wait_for_selector('#df'); a1.select_option('#df-co', str(bar_id)); a1.wait_for_timeout(200)
     check('Espace avocat › Rédiger : formulaire « pour le compte de », bouton « Envoyer à l’entreprise »', a1.is_visible('#df-behalf') and 'Représentant qui signera' in a1.inner_text('label[for=df-en]') and 'Envoyer à l’entreprise' in a1.inner_text('#df-send'), a1.inner_text('#df-send'))
     a1.screenshot(path=f'{SHOTS}/24f-avocat-redige.png', full_page=True)
@@ -1379,7 +1390,7 @@ with sync_playwright() as p:
     check('Créer le salon : réservé à l’administration', api(a1, f'/admin/companies/{pdm_id}/channel', 'POST')[0] == 403)
     st, chn = api(r, f'/admin/companies/{pdm_id}/channel', 'POST')
     G = mock('/mock/guild-channels')
-    cat = [x for x in G['channels'] if x.get('type') == 4]
+    cat = [x for x in G['channels'] if x.get('type') == 4 and x.get('name') == 'Entreprises']
     pch = [x for x in G['channels'] if x.get('id') == chn.get('channel_id')]
     ow = pch[0]['permission_overwrites'] if pch else []
     check('Salon créé dans la catégorie « Entreprises », privé (tout le monde masqué), ouvert au représentant et aux rôles du cabinet',

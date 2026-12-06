@@ -156,7 +156,7 @@ route('PATCH', '/api/admin/lawyers/:id', async ({ req, params, user }) => {
 // ── Clients
 const clientRow = (u, L) => ({ id: u.id, discord_id: u.discord_id, username: u.username, global_name: u.global_name, rp_name: u.rp_name, phone: u.phone,
   disabled: !!u.disabled, created_at: u.created_at, last_login: u.last_login ?? null, site_role: u.site_role || 0, discord_role: u.discord_role || 0,
-  role: Math.max(u.discord_role || 0, u.site_role || 0), badges: { client: !!u.badges?.client, entreprise: !!u.badges?.entreprise }, documents_access: !!u.documents_access, referent_lawyer_id: u.referent_lawyer_id ?? null, referent_name: L.get(u.referent_lawyer_id)?.display_name ?? null });
+  role: Math.max(u.discord_role || 0, u.site_role || 0), badges: { client: !!u.badges?.client, entreprise: !!u.badges?.entreprise }, channel: !!u.channel_id, documents_access: !!u.documents_access, referent_lawyer_id: u.referent_lawyer_id ?? null, referent_name: L.get(u.referent_lawyer_id)?.display_name ?? null });
 
 // Membres du serveur Discord → comptes du site (bouton, tâche quotidienne, et à l'ouverture de l'onglet Clients)
 route('POST', '/api/admin/members/sync', async () => {
@@ -223,6 +223,15 @@ route('POST', '/api/admin/clients/:id/companies', async ({ req, params }) => {
   return json({ ok: true, company: { id: co.id, name: co.name }, rep_ids });
 }, { auth: 2 });
 
+// Salon Discord privé d'un client particulier (créé à la main si besoin ; sinon à sa première demande)
+route('POST', '/api/admin/clients/:id/channel', async ({ params }) => {
+  const u = await get('users', int(params.id, 'id'));
+  if (!u) fail(404, 'Compte introuvable.');
+  const r = await (await import('../client-channel.mjs')).createClientChannel(u);
+  if (!r.ok) fail(400, r.reason);
+  return json(r);
+}, { auth: 1 });
+
 // Avocat référent d'un client (portefeuille). transfer = confier aussi ses dossiers en cours au nouvel avocat.
 route('PUT', '/api/admin/clients/:id/referent', async ({ req, params, user }) => {
   const id = int(params.id, 'id');
@@ -236,7 +245,9 @@ route('PUT', '/api/admin/clients/:id/referent', async ({ req, params, user }) =>
     lawyer = await get('lawyers', lawyerId);
     if (!lawyer || !lawyer.active) fail(400, 'Avocat introuvable ou inactif.');
   }
+  const beforeRef = (await get('users', id))?.referent_lawyer_id || null;
   await update('users', id, { referent_lawyer_id: lawyerId });
+  (await import('../client-channel.mjs')).syncClientChannel({ ...(await get('users', id)) }, beforeRef).catch(() => null);
   const moved = [];
   if (lawyer && b.transfer) {
     for (const c of (await all('cases')).filter(c => c.client_id === id && !isClosed(c.status) && c.lawyer_id !== lawyerId)) {

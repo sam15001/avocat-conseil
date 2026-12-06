@@ -1523,3 +1523,16 @@ table.compta td:not(:first-child), table.compta th:not(:first-child) { text-alig
 .news-item h4 { margin: 8px 0 6px; font-family: var(--sans); font-size: 1.05rem; }
 .news-item h4 a { color: var(--paper); text-decoration: none; border-bottom: 1px solid var(--bronze-lo); }
 .news-item p { margin: 6px 0 0; }
+
+/* ── Menu latéral par catégories repliables ─────────────────────────────── */
+.side-group { margin: 2px 0; }
+.side-group-head { display: flex; align-items: center; gap: 12px; padding: 10px 14px; cursor: pointer; list-style: none; border-radius: var(--radius);
+  font-size: .72rem; letter-spacing: .14em; text-transform: uppercase; font-weight: 600; color: var(--muted); }
+.side-group-head::-webkit-details-marker { display: none; }
+.side-group-head::after { content: ''; margin-left: auto; width: 7px; height: 7px; border-right: 1.5px solid currentColor; border-bottom: 1.5px solid currentColor; transform: rotate(-45deg); transition: transform .2s; }
+.side-group[open] > .side-group-head::after { transform: rotate(45deg); }
+.side-group-head svg { width: 16px; height: 16px; opacity: .8; }
+.side-group-head:hover, .side-group.is-current > .side-group-head { color: var(--bronze); }
+.side-group-items { padding-left: 10px; border-left: 1px solid var(--line); margin-left: 21px; }
+.side-group-items .side-link { padding-top: 8px; padding-bottom: 8px; }
+.side-group-items .side-link svg { display: none; }

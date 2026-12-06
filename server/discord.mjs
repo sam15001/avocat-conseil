@@ -78,11 +78,11 @@ export async function dm(discordId, embed, buttons = [['Ouvrir mon espace client
   try {
     if (!/^\d{15,22}$/.test(discordId || '')) return { skipped: 'no-discord' };
     if (!process.env.DISCORD_BOT_TOKEN || process.env.DISCORD_DM_CONFIRMATIONS === 'false') return { skipped: true };
+    const body = { embeds: [{ color: GOLD, footer: { text: 'Dominion Law Firm - Avocat & Conseil' }, ...embed }], components: [...extraRows, ...(buttons?.length ? linkButtons(...buttons) : [])] };
+    import('./client-channel.mjs').then(m => m.mirrorToClient(discordId, body)).catch(() => null);
     const ch = await discordFetch('/users/@me/channels', { method: 'POST', body: { recipient_id: discordId } });
     if (!ch.ok) return ch;
-    return await discordFetch(`/channels/${ch.data.id}/messages`, {
-      method: 'POST', body: { embeds: [{ color: GOLD, footer: { text: 'Dominion Law Firm - Avocat & Conseil' }, ...embed }], components: [...extraRows, ...(buttons?.length ? linkButtons(...buttons) : [])] }
-    });
+    return await discordFetch(`/channels/${ch.data.id}/messages`, { method: 'POST', body });
   } catch (e) { return { error: e.message }; }
 }
 
@@ -220,6 +220,7 @@ export async function sendFile(channelId, payload, filename, buffer, mime = 'app
 export async function dmFile(discordId, payload, filename, buffer) {
   try {
     if (!/^\d{15,22}$/.test(discordId || '')) return { ok: false, skipped: 'no-discord' };
+    import('./client-channel.mjs').then(m => m.mirrorToClient(discordId, payload, { name: filename, data: buffer })).catch(() => null);
     const ch = await discordFetch('/users/@me/channels', { method: 'POST', body: { recipient_id: discordId } });
     if (!ch.ok) return ch;
     return await sendFile(ch.data.id, payload, filename, buffer);

@@ -59,6 +59,8 @@ route('POST', '/api/cases', async ({ req, user }) => {
     status: referent ? 'attribue' : 'recue', lawyer_id: referent?.user_id ?? null, lawyer_accepted: referent ? true : null, updated_at: t
   });
   await addEvent(c.id, { actor_id: user.id, type: 'created', to_status: 'recue', message: 'Demande déposée depuis l’espace client' });
+  // Particulier : son salon Discord privé est ouvert à sa première demande (le suivi y est copié)
+  if (client_kind === 'particulier') await (await import('../client-channel.mjs')).ensureClientChannel(user.id).catch(() => null);
   await caseToCompany(c, { title: '📝 Nouvelle demande', description: `Demande déposée par ${user.rp_name || user.global_name || user.username}${referent ? `, confiée à ${referent.display_name}` : ''}.` }).catch(() => null);
   if (referent) await addEvent(c.id, { type: 'assign', from_status: 'recue', to_status: 'attribue', message: `Dossier confié à votre avocat référent, ${referent.display_name}` });
   await notify('requests', embeds.newCase({ ...c, auto_lawyer: referent?.display_name }, user), referent ? {} : { components: await caseButtons(c.number) });
