@@ -1,5 +1,5 @@
 import { route } from '../router.mjs';
-import { json, readJson, str, int, fail } from '../http.mjs';
+import { json, readJson, str, int, fail, cronAllowed } from '../http.mjs';
 import { all, get, insert, update, remove, rtdb, addEvent, now, allAvailability, putBlob, delBlob } from '../store.mjs';
 import { stats, displayName, isClosed } from '../services.mjs';
 import { notify, discordFetch, postMessage, welcomeMessage } from '../discord.mjs';
@@ -165,7 +165,7 @@ route('POST', '/api/admin/members/sync', async () => {
   return json(r);
 }, { auth: 2 });
 route('GET', '/api/cron/members', async ({ req }) => {
-  if (process.env.CRON_SECRET && req.headers.get('authorization') !== `Bearer ${process.env.CRON_SECRET}`) fail(401, 'Non autorisé.');
+  if (!cronAllowed(req)) fail(401, 'Non autorisé.');
   const members = await syncMembers({ force: true }).catch(e => ({ ok: false, reason: e.message }));
   const renewals = await remindRenewals().catch(e => ({ error: e.message }));
   const { runReminders, dailyDigest } = await import('../agenda.mjs');
@@ -176,7 +176,7 @@ route('GET', '/api/cron/members', async ({ req }) => {
 });
 // Assistant : lecture des nouveaux messages (tâche planifiée chaque minute, cron-job.org)
 route('GET', '/api/cron/assistant', async ({ req }) => {
-  if (process.env.CRON_SECRET && req.headers.get('authorization') !== `Bearer ${process.env.CRON_SECRET}`) fail(401, 'Non autorisé.');
+  if (!cronAllowed(req)) fail(401, 'Non autorisé.');
   return json(await (await import('../bot-listener.mjs')).scanMessages());
 });
 // Relance manuelle des échéances (mêmes règles que la tâche quotidienne, jamais deux fois le même message)

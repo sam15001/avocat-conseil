@@ -1,3 +1,4 @@
+import crypto from 'node:crypto';
 // Outils HTTP communs (Web Request/Response, Node 20+)
 
 export class HttpError extends Error {
@@ -63,4 +64,13 @@ export function int(v, field, { optional = false } = {}) {
   const n = Number(v);
   if (!Number.isInteger(n)) fail(400, `Le champ « ${field} » est invalide.`);
   return n;
+}
+
+// Tâches planifiées : secret dans l'en-tête « Authorization: Bearer … » (Vercel) ou dans l'adresse « ?key=… » (cron-job.org)
+export function cronAllowed(req) {
+  const secret = process.env.CRON_SECRET;
+  if (!secret) return true;
+  const given = (req.headers.get('authorization') || '').replace(/^Bearer\s+/i, '').trim() || new URL(req.url, 'http://x').searchParams.get('key') || '';
+  const a = Buffer.from(given), b = Buffer.from(secret);
+  return a.length === b.length && crypto.timingSafeEqual(a, b);
 }
