@@ -515,8 +515,8 @@ const loaders = {
       let paid_at = null;
       if (status === 'paid') {
         const today = new Date().toISOString().slice(0, 10);
-        const ok = await modal({ title: kind === 'partner' ? 'Part d’associé versée' : 'Paie versée', confirm: 'Enregistrer', body: `<div class="field"><label for="po-d">Date du versement</label><input class="input" id="po-d" type="date" value="${today}" max="${today}"></div>` });
-        if (!ok) return; paid_at = document.getElementById('po-d')?.value || today;
+        const ok = await modal({ title: kind === 'partner' ? 'Part d’associé versée' : 'Paie versée', confirm: 'Enregistrer', body: `<div class="field"><label for="po-d">Date du versement</label><input class="input" id="po-d" name="paid_at" type="date" value="${today}" max="${today}"></div>` });
+        if (!ok) return; paid_at = ok.paid_at || today;
       } else if (!await confirmModal('Laisser cette part au cabinet ?', 'L’associé renonce à sa part de la semaine : elle reste dans la trésorerie du cabinet.', { confirm: 'Laisser au cabinet', cancel: 'Annuler' })) return;
       try { const x = await api('/admin/compta/payouts', { method: 'POST', body: { week, lawyer_id: id, kind, status, paid_at } }); toast(status === 'waived' ? 'Part laissée au cabinet.' : `${dollars(x.amount)} marqués versés.`); reload(); } catch (e) { toast(e.message, 'error'); }
     };

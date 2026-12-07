@@ -43,8 +43,47 @@ export async function ensureSeeded() {
   await fileOldContracts();
   await cleanStaffReps();
   await casinoRestauration();
+  await travisNote();
   done = true;
   import('./legal-news.mjs').then(m => m.announceLegalNews()).catch(() => null);
+}
+
+// Une fois : note de préparation du dossier Travis Miller (PPA saisi en DEFCON 2), dans « Mes notes » de Michael Castellano
+async function travisNote() {
+  const r = await rtdb.txn('meta/note_travis_v', v => (Number(v) >= 1 ? undefined : 1));
+  if (!r.committed) return;
+  const u = (await all('users')).find(x => /castellano/i.test(`${x.rp_name || ''} ${x.global_name || ''} ${x.username || ''}`) && Math.max(x.site_role || 0, x.discord_role || 0) >= 1);
+  if (!u) return;
+  await insert('lawyer_notes', { author_id: u.id, author: u.rp_name || u.global_name || u.username, title: 'Restitution du PPA — rendez-vous au commissariat puis au DOJ', client: 'Travis Miller', case_number: '',
+    services: ['Contestation d’une saisie judiciaire', 'Demande de classement sans suite', 'Dépôt de plainte'].map(x => x.replace('’', "'")),
+    body: [
+      '## Faits',
+      '- PPA obtenu le 29/11/2026 (document physique, Government of Los Santos County).',
+      '- Ville en DEFCON 2 depuis 4 jours : les civils ne peuvent plus passer le PPA.',
+      '- Contrôle FRPD : arme ni sortie ni visible. Arme et PPA retenus, PPA déclaré « non valide ».',
+      '- Arme de poing achetée 550.000 $ (argent propre) à un particulier : NON recensée.',
+      '## Objectif',
+      '- 1. Récupérer le PPA (priorité). 2. Arme : ne pas la réclamer, éviter les poursuites.',
+      '## Demandes à faire (par écrit)',
+      '- Le texte qui rend le PPA invalide.',
+      '- L’acte officiel instaurant le DEFCON 2 et ses mesures (aucun texte trouvé sur LégiFrat ni dans le règlement du serveur).',
+      '- Le procès-verbal de la saisie et l’identité des agents (CPP, art. 510-4).',
+      '## Arguments PPA',
+      '- PPA délivré AVANT le DEFCON : une mesure non publiée ne peut pas annuler un permis déjà délivré.',
+      '- CPP, art. 232-1 : désarmement seulement temporaire, pour la durée du contrôle.',
+      '- Le Code pénal reconnaît le permis de port civil (art. 360-2, exclusions).',
+      '- Séparer les sujets : aucun texte ne dit qu’une arme non recensée annule le PPA.',
+      '- Levier, en dernier recours seulement : abus de pouvoir (CP, art. 340-6).',
+      '## Arme (défense, pas attaque)',
+      '- CP, art. 360-2 : arme non enregistrée = port illégal (jusqu’à 500.000 $ / 10 ans). Saisie justifiée : ne pas la réclamer.',
+      '- Si procédure : demander le classement sans suite (CPP, art. 315-2 opportunité ; 315-4 mesures alternatives).',
+      '- Bonne foi : argent propre, PPA en règle, arme jamais sortie, coopération.',
+      '- Vendeur : vente d’armes sans licence (CP, art. 360-1), délit plus grave. Plainte possible si le client le décide.',
+      '## À récupérer auprès du client',
+      '- Qui lui a fait passer le PPA (attestation de délivrance).',
+      '- Date, heure, lieu du contrôle, matricules des agents, document remis lors de la saisie.',
+      '- Nom du vendeur et échanges (seulement s’il veut porter plainte).'
+    ].join('\n'), created_at: new Date().toISOString(), updated_at: new Date().toISOString() });
 }
 
 // Une fois : le Diamond Casino est passé de « jeux d'argent » à « jeux d'argent et restauration » —

@@ -25,6 +25,7 @@ function render() {
     nav: [
       { group: 'Dossiers et clients', icon: 'folder', items: [
         { key: 'dossiers', icon: 'folder', label: 'Mes dossiers' },
+        { key: 'notes', icon: 'pen', label: 'Mes notes' },
         { key: 'portefeuille', icon: 'users', label: 'Mon portefeuille' },
         { key: 'historique', icon: 'history', label: 'Historique' }] },
       { group: 'Agenda', icon: 'calendar', items: [
@@ -74,6 +75,45 @@ document.addEventListener('click', e => { const tr = e.target.closest('tr[data-h
 
 const loaders = {
   // Nouveautés du droit : veille quotidienne de LégiFrat (textes, décrets, Journal officiel, jurisprudence, glossaire)
+  // Notes de préparation (DOJ, commissariat, audience) : objet, client, dossier, prestations à proposer, notes
+  async notes() {
+    const p = panel('notes');
+    p.innerHTML = '<span class="loader">Chargement</span>';
+    const [{ notes }, services] = await Promise.all([api('/lawyer/notes'), loadServices()]);
+    const byName = new Map(services.map(s => [s.name, s]));
+    const price = n => { const s = byName.get(n); return s ? fmtPrice(s.price, s.price_unit) : ''; };
+    const total = list => list.reduce((t, n) => t + (Number(byName.get(n)?.price) || 0), 0);
+    const card = n => `<article class="card note-card" data-note="${n.id}">
+      <div class="card-head"><div><h2 style="margin:0">${esc(n.title)}</h2><span class="muted" style="font-size:.85rem">${n.client ? `Client : <b>${esc(n.client)}</b> · ` : ''}${n.case_number ? `Dossier ${esc(n.case_number)} · ` : ''}modifiée le ${fmtDateTime(n.updated_at)}${n.author ? ` · ${esc(n.author)}` : ''}</span></div>
+        <div style="display:flex;gap:6px"><button class="btn btn-ghost btn-sm" data-edit-note="${n.id}">Modifier</button><button class="btn btn-quiet btn-sm" data-del-note="${n.id}">Supprimer</button></div></div>
+      ${n.services.length ? `<div class="note-sv"><p class="note-k">Prestations à proposer</p><ul class="list-plain">${n.services.map(x => `<li style="display:flex;justify-content:space-between;gap:12px"><span>${esc(x)}</span><b>${esc(price(x))}</b></li>`).join('')}</ul>${n.services.length > 1 ? `<p class="muted" style="margin:6px 0 0;text-align:right">Total si tout est retenu : <b>${dollars(total(n.services))}</b></p>` : ''}</div>` : ''}
+      ${n.body ? `<div class="note-body">${esc(n.body).replace(/^## (.*)$/gm, '<h3>$1</h3>').replace(/^- (.*)$/gm, '<span class="note-li">• $1</span>').replace(/\n/g, '<br>').replace(/(<\/h3>|<\/span>)<br>/g, '$1')}</div>` : ''}</article>`;
+    const svOptions = sel => {
+      const groups = new Map();
+      for (const s of services.filter(x => x.price != null)) { const k = `${domainName(s.domain)} — ${s.group_name}`; if (!groups.has(k)) groups.set(k, []); groups.get(k).push(s); }
+      return [...groups].map(([g, list]) => `<optgroup label="${esc(g)}">${list.map(s => `<option value="${esc(s.name)}" ${sel.includes(s.name) ? 'selected' : ''}>${esc(s.name)} — ${esc(fmtPrice(s.price, s.price_unit))}</option>`).join('')}</optgroup>`).join('');
+    };
+    const edit = async (n = {}) => {
+      const ok = await modal({ title: n.id ? 'Modifier la note' : 'Nouvelle note', confirm: 'Enregistrer', wide: true, body: `<div class="form" style="gap:14px">
+        <div class="field"><label for="nt-t">Objet</label><input class="input" id="nt-t" name="title" maxlength="140" required value="${esc(n.title || '')}" placeholder="Ex. : Restitution du PPA — rendez-vous au DOJ"></div>
+        <div class="cf-grid"><div class="field"><label for="nt-c">Client</label><input class="input" id="nt-c" name="client" maxlength="100" value="${esc(n.client || '')}"></div>
+          <div class="field"><label for="nt-d">Dossier (facultatif)</label><input class="input" id="nt-d" name="case_number" maxlength="30" value="${esc(n.case_number || '')}" placeholder="AC-2026-…"></div></div>
+        <div class="field"><label for="nt-s">Prestations à proposer au client</label><select class="input" id="nt-s" name="services" multiple size="8">${svOptions(n.services || [])}</select>
+          <p class="hint">Maintenez Ctrl (ou Cmd) pour en choisir plusieurs. Prix du catalogue en vigueur.</p></div>
+        <div class="field"><label for="nt-b">Notes</label><textarea class="input" id="nt-b" name="body" rows="14" maxlength="12000" placeholder="## Faits&#10;- …&#10;## Arguments&#10;- …">${esc(n.body || '')}</textarea>
+          <p class="hint">« ## Titre » pour une rubrique, « - » pour une puce.</p></div></div>`,
+        onSubmit: (x, f) => api(n.id ? `/lawyer/notes/${n.id}` : '/lawyer/notes', { method: n.id ? 'PUT' : 'POST', body: { title: x.title, client: x.client, case_number: x.case_number, services: [...f.elements.services.selectedOptions].map(o => o.value), body: x.body } }) });
+      if (ok) { toast('Note enregistrée.'); loaders.notes(); }
+    };
+    p.innerHTML = `<div class="card-head" style="margin-bottom:14px"><div><h2 style="margin:0">Mes notes</h2><p class="muted" style="margin:4px 0 0">Vos notes de préparation (DOJ, commissariat, audience), visibles par vous seul${'' }.</p></div><button class="btn btn-sm" id="nt-new">Nouvelle note</button></div>
+      ${notes.length ? notes.map(card).join('') : '<p class="muted">Aucune note pour le moment.</p>'}`;
+    $('#nt-new', p).onclick = () => edit();
+    $$('[data-edit-note]', p).forEach(b => b.onclick = () => edit(notes.find(x => x.id === +b.dataset.editNote)));
+    $$('[data-del-note]', p).forEach(b => b.onclick = async () => {
+      if (!await confirmModal('Supprimer cette note ?', 'Elle sera définitivement effacée.', { confirm: 'Supprimer', cancel: 'Annuler' })) return;
+      try { await api(`/lawyer/notes/${b.dataset.delNote}`, { method: 'DELETE' }); toast('Note supprimée.'); loaders.notes(); } catch (e) { toast(e.message, 'error'); }
+    });
+  },
   async veille() {
     const p = panel('veille');
     p.innerHTML = '<span class="loader">Chargement</span>';

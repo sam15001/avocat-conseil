@@ -4,6 +4,7 @@ import './routes/public.mjs';
 import './routes/cases.mjs';
 import './routes/appointments.mjs';
 import './routes/lawyer.mjs';
+import './routes/notes.mjs';
 import './routes/admin.mjs';
 import './routes/services.mjs';
 import './routes/contracts.mjs';

@@ -1556,3 +1556,11 @@ table.compta td:not(:first-child), table.compta th:not(:first-child) { text-alig
 .da-warn { margin: 4px 0 0; font-size: .8rem; color: #D9A55B; }
 .input.da-hole { border-color: #D9A55B; }
 .da-next { margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--line); }
+
+/* Mes notes (espace avocat) */
+.note-card { margin-bottom: 16px; }
+.note-k { margin: 0 0 6px; font-size: .78rem; letter-spacing: .08em; text-transform: uppercase; color: var(--bronze-hi); }
+.note-sv { margin: 12px 0; padding: 12px 14px; border: 1px solid var(--line); }
+.note-body { line-height: 1.6; }
+.note-body h3 { margin: 16px 0 4px; font-size: 1rem; color: var(--bronze-hi); }
+.note-li { display: block; padding-left: 4px; }
