@@ -11,7 +11,7 @@ import { listCompanies, getCompany, companiesOf, canDraftOnSite, cleanCompany, r
 import { SECTOR_BY_KEY, requiredClauses, sectorLabel, suggestedClauses, sectorsOf, companySectorLabel } from '../../shared/sectors.mjs';
 import { STANDARD_MAX_CLAUSES } from '../../shared/offers.mjs';
 import { syncMembers } from '../member-sync.mjs';
-import { createCompanyChannel, syncCompanyChannel, contractToCompany } from '../company-channel.mjs';
+import { createCompanyChannel, syncCompanyChannel, contractToCompany, channelFailure } from '../company-channel.mjs';
 import { askCabinet, sendFinal, signButtons, filename } from '../contract-bot.mjs';
 import { dm, dmFile, channelFile } from '../discord.mjs';
 import { displayName } from '../services.mjs';
@@ -29,7 +29,7 @@ route('GET', '/api/admin/companies', async () => {
   const [companies, users, contracts] = await Promise.all([listCompanies(), all('users'), listContracts()]);
   const U = new Map(users.map(u => [u.id, u]));
   return json({
-    companies: companies.map(c => ({ ...c, sector_label: companySectorLabel(c, null), contracts: contracts.filter(k => k.company_id === c.id).length,
+    companies: companies.map(c => ({ ...c, sector_label: companySectorLabel(c, null), channel_problem: c.channel_error ? channelFailure({ status: c.channel_error.status, data: { code: c.channel_error.code } }) : null, contracts: contracts.filter(k => k.company_id === c.id).length,
       reps: c.rep_ids.map(id => U.get(id)).filter(Boolean).map(u => { const R = draftRights(u);
         return { id: u.id, name: displayName(u) || `Discord ${u.discord_id}`, waiting: !u.last_login, documents_access: !!u.documents_access, access_until: R.subs.acces.active ? R.subs.acces.until : null,
           modules: Object.entries(R.modules).filter(([, m]) => m.active).map(([k, m]) => ({ key: k, premium: m.premium })) }; }) })),
@@ -50,6 +50,8 @@ route('PUT', '/api/admin/companies/:id', async ({ req, params, user }) => {
   const before = await getCompany(id);
   const b = await readJson(req, 20000);
   const cleaned = await dropStaffReps(cleanCompany(await resolveNewReps(b), (await listCompanies()).filter(c => c.id !== id)), b.internal ?? before.internal), data = cleaned.data;
+  // Nouveau salon lié : l'ancienne alerte d'envoi ne le concerne plus
+  if ('channel_id' in data && (data.channel_id || null) !== (before.channel_id || null)) data.channel_error = null;
   // « C'est notre cabinet » (direction) : une seule entreprise interne, celle de l'équipe (contrats des avocats, gratuits)
   if (b.internal !== undefined && user.role >= 3) {
     data.internal = !!b.internal;
@@ -79,6 +81,13 @@ route('POST', '/api/admin/companies/:id/channel', async ({ params }) => {
   if (!r.ok) fail(502, r.reason);
   return json(r);
 }, { auth: 2 });
+
+route('POST', '/api/admin/companies/:id/test-channel', async ({ params }) => {
+  const co = await getCompany(int(params.id, 'id'));
+  if (!co) fail(404, 'Entreprise introuvable.');
+  const { testCompanyChannel } = await import('../company-channel.mjs');
+  return json(await testCompanyChannel(co));
+}, { auth: 1 });
 
 // Transmettre un contrat ou document au salon de son entreprise
 // Profil (questionnaire) d'une entreprise : son représentant ou un membre du cabinet le complète

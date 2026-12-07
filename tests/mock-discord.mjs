@@ -85,6 +85,8 @@ http.createServer(async (req, res) => {
   if (m && req.method === 'POST') {
     // Destinataire de test qui n'accepte pas les pièces jointes : 403 sur un message avec fichier
     if (m[1] === 'dm-599999999999999990' && String(req.headers['content-type'] || '').startsWith('multipart/form-data')) return send(res, 403, { message: 'Missing Permissions', code: 50013 });
+    // Salon d'entreprise que le bot ne voit pas
+    if (m[1] === '599999999999999992') return send(res, 403, { message: 'Missing Access', code: 50001 });
     if (m[1] === 'dm-599999999999999991') return send(res, 403, { message: 'Cannot send messages to this user', code: 50007 });
     if (String(req.headers['content-type'] || '').startsWith('multipart/form-data')) {
       // Message avec fichier : payload_json + fichier joint

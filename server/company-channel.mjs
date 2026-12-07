@@ -78,8 +78,37 @@ export async function postToCompany(x, embed, file = null, { ping = [], buttons 
     const payload = { ...(ids.length ? { content: ids.map(id => `<@${id}>`).join(' '), allowed_mentions: { users: ids } } : {}),
       embeds: [{ footer: { text: 'Dominion Law Firm - Avocat & Conseil' }, ...embed }],
       ...(buttons.length ? { components: [{ type: 1, components: buttons.map(([label, path]) => ({ type: 2, style: 5, label, url: `${SITE_URL()}${path}` })) }] } : {}) };
-    return file ? await sendFile(co.channel_id, payload, file.name, file.data) : await postMessage(co.channel_id, payload);
+    const r = file ? await sendFile(co.channel_id, payload, file.name, file.data) : await postMessage(co.channel_id, payload);
+    await noteChannel(co, r);
+    return r;
   } catch (e) { return { ok: false, error: e.message }; }
+}
+
+// Dernier échec d'envoi dans le salon de l'entreprise : affiché dans Administration › Entreprises, effacé au prochain envoi réussi
+async function noteChannel(co, r) {
+  if (!r || r.skipped || !r.status) return;
+  if (r.ok) { if (co.channel_error) await update('companies', co.id, { channel_error: null }).catch(() => null); return; }
+  await update('companies', co.id, { channel_error: { status: r.status, code: r.data?.code ?? null, at: new Date().toISOString() } }).catch(() => null);
+}
+
+// Explication d'un refus de Discord pour un salon d'entreprise
+export function channelFailure(r) {
+  const code = r?.data?.code ?? r?.code, status = r?.status;
+  if (!status) return 'Le bot n’est pas configuré (DISCORD_BOT_TOKEN).';
+  if (code === 10003 || status === 404) return 'Ce salon n’existe plus ou l’identifiant est faux : recréez le salon, ou collez le bon identifiant dans la fiche de l’entreprise.';
+  if (code === 50001) return 'Le bot ne voit pas ce salon : dans les permissions du salon, ajoutez le bot (ou son rôle) avec « Voir le salon », « Envoyer des messages », « Joindre des fichiers » et « Voir les anciens messages ».';
+  if (code === 50013 || status === 403) return 'Le bot voit le salon mais n’a pas le droit d’y écrire ou d’y joindre le PDF : donnez-lui « Envoyer des messages », « Intégrer des liens » et « Joindre des fichiers » dans ce salon.';
+  if (status === 401) return 'Le jeton du bot est invalide : à régénérer dans le portail développeur Discord.';
+  if (status === 429) return 'Discord limite temporairement le bot : réessayez dans une minute.';
+  return `Discord a refusé le message (erreur ${status}${code ? ` · code ${code}` : ''}).`;
+}
+
+// Test du salon : un message court, et l'explication en cas de refus
+export async function testCompanyChannel(co) {
+  if (!co?.channel_id) return { ok: false, reason: 'Aucun salon Discord n’est lié à cette entreprise : créez-le, ou collez l’identifiant du salon existant dans sa fiche.' };
+  const r = await sendFile(co.channel_id, { embeds: [{ color: GREEN, title: '🔔 Test du salon', description: `Les notifications de **${co.name}** (contrats, documents, abonnement, dossiers) arrivent bien ici, avec leur PDF.`, footer: { text: 'Dominion Law Firm - Avocat & Conseil' } }] }, 'test.txt', Buffer.from('Test du salon : les PDF des contrats et documents seront joints ainsi.'), 'text/plain');
+  await noteChannel(co, r);
+  return r.ok ? { ok: true } : { ok: false, reason: channelFailure(r) };
 }
 
 // Étapes d'un contrat ou document, avec le PDF à jour
