@@ -1750,6 +1750,28 @@ with sync_playwright() as p:
     api(d, '/admin/compta/config', 'PUT', {'closer_ids': []})
     check('Rouvrir la semaine', api(d, '/admin/compta/close', 'POST', {'week': pw_, 'action': 'reopen'})[0] == 200 and not api(d, f'/admin/compta?week={pw_}')[1]['report']['closed'])
     check('Semaine non clôturée : paie pas encore versable', api(d, '/admin/compta/payouts', 'POST', {'week': cp['current'], 'lawyer_id': kn_['lawyer_id']})[0] == 400)
+    # Semaine passée avec recettes : part d'associé à verser, versée, ou laissée au cabinet
+    FB = lambda path, method='GET', body=None: json.loads(urllib.request.urlopen(urllib.request.Request(f'http://localhost:9998/{path}.json?auth=test-firebase-secret', method=method, data=json.dumps(body).encode() if body is not None else None)).read() or b'null')
+    d_uid = api(d, '/me')[1]['user']['id']
+    FB('tables/lawyers/990002', 'PUT', {'id': 990002, 'user_id': d_uid, 'display_name': 'Associé Test', 'active': True, 'specialties': ['penal'], 'accepts_appointments': False})  # la direction avec une fiche avocat = associé
+    FB('tables/fees/990001', 'PUT', {'id': 990001, 'at': f'{pw_}T18:00:00.000Z', 'amount': 10000000, 'label': 'Test part associé', 'lawyer_id': kn_['lawyer_id'], 'created_by_name': 'Test'})
+    api(d, '/admin/compta/close', 'POST', {'week': pw_})
+    cwp = api(d, f'/admin/compta?week={pw_}')[1]
+    pa_ = next((x for x in cwp['report']['partners'] if x['share'] > 0), None)
+    check('Part d’associé de la semaine clôturée : « non versée » par défaut, comptée dans « encore à verser »', pa_ and pa_['paid'] is None and any(o['kind'] == 'associe' and o['id'] == pa_['id'] and o['week'] == pw_ for o in cwp['treasury']['owed']) and cwp['treasury']['bank_expected'] == cwp['treasury']['total'] + cwp['treasury']['owed_total'], (pa_, cwp['treasury']))
+    st, _ = api(d, '/admin/compta/payouts', 'POST', {'week': pw_, 'lawyer_id': pa_['id'], 'kind': 'partner', 'paid_at': pw_})
+    cwp2 = api(d, f'/admin/compta?week={pw_}')[1]
+    pa2 = next(x for x in cwp2['report']['partners'] if x['id'] == pa_['id'])
+    check('… marquée versée (date du virement), retirée de « encore à verser »', st == 200 and pa2['paid']['status'] == 'paid' and pa2['paid']['at'].startswith(pw_) and not any(o['kind'] == 'associe' and o['id'] == pa_['id'] and o['week'] == pw_ for o in cwp2['treasury']['owed']), pa2)
+    check('… pas deux fois', api(d, '/admin/compta/payouts', 'POST', {'week': pw_, 'lawyer_id': pa_['id'], 'kind': 'partner'})[0] == 409)
+    tot_paid = cwp2['treasury']['total']
+    api(d, f"/admin/compta/payouts?week={pw_}&lawyer_id={pa_['id']}&kind=partner", 'DELETE')
+    st, _ = api(d, '/admin/compta/payouts', 'POST', {'week': pw_, 'lawyer_id': pa_['id'], 'kind': 'partner', 'status': 'waived'})
+    cwp3 = api(d, f'/admin/compta?week={pw_}')[1]
+    check('… ou laissée au cabinet : elle reste dans la trésorerie', st == 200 and next(x for x in cwp3['report']['partners'] if x['id'] == pa_['id'])['paid']['status'] == 'waived' and cwp3['treasury']['total'] == tot_paid + pa_['share'], (cwp3['treasury'], tot_paid, pa_['share']))
+    api(d, f"/admin/compta/payouts?week={pw_}&lawyer_id={pa_['id']}&kind=partner", 'DELETE')
+    d.goto(BASE + f'/administration.html#comptabilite'); d.reload(); d.wait_for_selector('.compta-nav')
+    api(d, '/admin/compta/close', 'POST', {'week': pw_, 'action': 'reopen'}); FB('tables/fees/990001', 'DELETE'); FB('tables/lawyers/990002', 'DELETE')
     check('Espace avocat : ma rémunération', api(d, '/lawyer/compta')[0] == 200)
     d.goto(BASE + '/administration.html#comptabilite'); d.reload(); d.wait_for_selector('.compta-nav'); d.wait_for_timeout(300)
     check('Administration › Comptabilité : bilan comme PDM (KPI, compte de résultat, reste pour les paies)', 'Reste pour les paies' in d.inner_text('[data-panel=comptabilite]') and d.locator('table.compta').count() == 1 and d.locator('.cp-kpi').count() == 5)

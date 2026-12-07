@@ -393,7 +393,7 @@ const loaders = {
         ${kpi('Paies (dont primes)', r.payroll, pv.payroll, r.primes ? `Primes : ${dollars(r.primes)}` : '', true)}
         ${kpi('Impôt', r.tax, pv.tax, r.before_tax > 0 ? `Taux effectif ${pc(r.effective_rate)}` : 'Pas d’impôt (déficit)', true)}
         ${kpi(r.net >= 0 ? 'Bénéfice net' : 'Perte nette', r.net, pv.net)}
-        <div class="cp-kpi accent"><small>Trésorerie du cabinet</small><b>${dollars(T.total)}</b><span class="evo ${T.change > 0 ? 'up' : T.change < 0 ? 'down' : 'flat'}">${T.change > 0 ? '▲ +' : T.change < 0 ? '▼ ' : '= '}${dollars(T.change).replace('−', '')} cette semaine</span><span class="muted">Base financière ${dollars(T.capital)}</span></div>
+        <div class="cp-kpi accent"><small>Trésorerie du cabinet</small><b>${dollars(T.total)}</b><span class="evo ${T.change > 0 ? 'up' : T.change < 0 ? 'down' : 'flat'}">${T.change > 0 ? '▲ +' : T.change < 0 ? '▼ ' : '= '}${dollars(T.change).replace('−', '')} cette semaine</span><span class="muted">Base financière ${dollars(T.capital)}</span>${T.owed_total ? `<span class="muted" style="color:#D9A55B">${dollars(T.owed_total)} encore à verser · solde bancaire attendu ${dollars(T.bank_expected)}</span>` : ''}</div>
       </div>
       ${alerts.map(a => `<p class="cp-alert ${a.kind}">${a.kind === 'warn' ? '⚠️ ' : ''}${esc(a.text)}</p>`).join('')}
       <div class="card" style="margin-top:18px"><div class="card-head"><h2>Compte de résultat</h2></div>
@@ -441,7 +441,19 @@ const loaders = {
               : locked && l.total > 0 ? `<button class="btn btn-sm" data-pay="${l.id}">Marquer versée</button>` : '<span class="muted">—</span>'}</td></tr>`).join('') || '<tr><td colspan="7" class="muted">Aucun avocat.</td></tr>'}
           <tr class="total"><td><b>Total</b></td><td>${dollars(r.revenue.fees)} · ${dollars(r.revenue.subs)}</td><td>${dollars(r.commissions)}</td><td>${dollars(r.fixes)}</td><td>${dollars(r.primes)}</td><td><b>${dollars(r.payroll)}</b></td><td></td></tr>
         </tbody></table></div>
-        <p class="hint" style="margin:12px 0 0">Commission = honoraires de ses dossiers × taux + abonnements de ses clients × taux. Les associés n’ont ni commission ni fixe par défaut : ils se partagent le bénéfice net. Une prime demande un motif (justificatif, art. 220-3).</p></div>`;
+        <p class="hint" style="margin:12px 0 0">Commission = honoraires de ses dossiers × taux + abonnements de ses clients × taux. Les associés n’ont ni commission ni fixe par défaut : ils se partagent le bénéfice net. Une prime demande un motif (justificatif, art. 220-3).</p></div>
+      ${r.partners.length ? `<div class="card" style="margin-top:18px"><div class="card-head"><h2>Parts des associés</h2><span class="muted">${locked ? 'Semaine clôturée' : 'À clôturer avant de verser'}</span></div>
+        <div class="table-wrap"><table class="data stack"><thead><tr><th>Associé</th><th>Part de la semaine</th><th>Versement</th></tr></thead><tbody>
+          ${r.partners.map(x => `<tr><td data-label="Associé"><b>${esc(x.name)}</b></td><td data-label="Part"><b>${dollars(x.share)}</b></td>
+            <td data-label="Versement">${x.paid ? `<span class="pill ${x.paid.status === 'waived' ? '' : 's-cloture'}">${x.paid.status === 'waived' ? 'Laissée au cabinet' : 'Versée'}</span> <span class="muted" style="font-size:.8rem">${fmtDate(x.paid.at)} · ${esc(x.paid.by)}</span> <button class="btn btn-quiet btn-sm" data-unpay-p="${x.id}">Annuler</button>`
+              : locked && x.share > 0 ? `<span class="pill s-attente_docs">Non versée</span> <button class="btn btn-sm" data-pay-p="${x.id}">Marquer versée</button> <button class="btn btn-ghost btn-sm" data-waive-p="${x.id}">Laisser au cabinet</button>` : '<span class="muted">—</span>'}</td></tr>`).join('')}
+        </tbody></table></div>
+        <p class="hint" style="margin:12px 0 0">« Non versée » : la part est due à l’associé et l’argent est encore sur le compte du cabinet. « Laisser au cabinet » : l’associé renonce à sa part de la semaine, elle reste dans la trésorerie.</p></div>` : ''}
+      ${T.owed.length ? `<div class="card" style="margin-top:18px"><div class="card-head"><h2>Encore à verser</h2><span class="muted">${dollars(T.owed_total)} sur les semaines clôturées</span></div>
+        <div class="table-wrap"><table class="data stack"><thead><tr><th>Semaine</th><th>Bénéficiaire</th><th>Montant</th><th></th></tr></thead><tbody>
+          ${T.owed.map(o => `<tr><td data-label="Semaine">S${o.number} <span class="muted" style="font-size:.8rem">${esc(o.label)}</span></td><td data-label="Bénéficiaire">${esc(o.name)} <span class="pill">${o.kind === 'associe' ? 'Part d’associé' : 'Paie'}</span></td>
+            <td data-label="Montant"><b>${dollars(o.amount)}</b></td><td><button class="btn btn-sm" data-owed="${o.week}|${o.id}|${o.kind}">Marquer versée</button>${o.kind === 'associe' ? ` <button class="btn btn-ghost btn-sm" data-owed-w="${o.week}|${o.id}">Laisser au cabinet</button>` : ''}</td></tr>`).join('')}
+        </tbody></table></div></div>` : ''}`;
     const recettes = `<div class="card"><h2>Recettes de la semaine</h2>
       ${r.entries.fees.length + r.entries.subs.length ? `<ul class="list-plain fee-list">${[...r.entries.fees.map(f => ({ ...f, t: 'Honoraires', href: `/dossier.html?n=${encodeURIComponent(f.case_number)}`, sub: `${f.case_number} · ${f.lawyer}` })), ...r.entries.subs.map(s_ => ({ ...s_, t: 'Abonnement', sub: `crédité à ${s_.lawyer}` }))]
         .sort((a, b) => b.at.localeCompare(a.at)).map(x => `<li><span>${x.href ? `<a href="${x.href}">${esc(x.label)}</a>` : esc(x.label)}<br><span class="muted" style="font-size:.8rem">${x.t} · ${esc(x.sub)} · ${fmtDate(x.at)}</span></span><b>${dollars(x.amount)}</b></li>`).join('')}</ul>`
@@ -498,9 +510,25 @@ const loaders = {
     bindMoney(p);
     $('#wk-form', p)?.addEventListener('submit', e => { e.preventDefault(); const f = e.currentTarget; withLoading(f.querySelector('[type=submit]'), async () => {
       try { await api('/admin/compta/week', { method: 'PUT', body: { week: r.week, bank: f.bank.value, adj: f.adj.value || 0 } }); toast('Déclaration enregistrée.'); reload(); } catch (err) { toast(err.message, 'error'); } }); });
-    $$('[data-pay]', p).forEach(b => b.onclick = () => withLoading(b, async () => {
-      try { const x = await api('/admin/compta/payouts', { method: 'POST', body: { week: r.week, lawyer_id: +b.dataset.pay } }); toast(`Paie de ${dollars(x.amount)} marquée versée.`); reload(); } catch (e) { toast(e.message, 'error'); }
-    }));
+    // Versement : date réelle du virement (par défaut aujourd'hui)
+    const payOut = async (week, id, kind, status = 'paid') => {
+      let paid_at = null;
+      if (status === 'paid') {
+        const today = new Date().toISOString().slice(0, 10);
+        const ok = await modal({ title: kind === 'partner' ? 'Part d’associé versée' : 'Paie versée', confirm: 'Enregistrer', body: `<div class="field"><label for="po-d">Date du versement</label><input class="input" id="po-d" type="date" value="${today}" max="${today}"></div>` });
+        if (!ok) return; paid_at = document.getElementById('po-d')?.value || today;
+      } else if (!await confirmModal('Laisser cette part au cabinet ?', 'L’associé renonce à sa part de la semaine : elle reste dans la trésorerie du cabinet.', { confirm: 'Laisser au cabinet', cancel: 'Annuler' })) return;
+      try { const x = await api('/admin/compta/payouts', { method: 'POST', body: { week, lawyer_id: id, kind, status, paid_at } }); toast(status === 'waived' ? 'Part laissée au cabinet.' : `${dollars(x.amount)} marqués versés.`); reload(); } catch (e) { toast(e.message, 'error'); }
+    };
+    $$('[data-pay]', p).forEach(b => b.onclick = () => payOut(r.week, +b.dataset.pay, 'paie'));
+    $$('[data-pay-p]', p).forEach(b => b.onclick = () => payOut(r.week, +b.dataset.payP, 'partner'));
+    $$('[data-waive-p]', p).forEach(b => b.onclick = () => payOut(r.week, +b.dataset.waiveP, 'partner', 'waived'));
+    $$('[data-owed]', p).forEach(b => b.onclick = () => { const [w, id, k] = b.dataset.owed.split('|'); payOut(w, +id, k === 'associe' ? 'partner' : 'paie'); });
+    $$('[data-owed-w]', p).forEach(b => b.onclick = () => { const [w, id] = b.dataset.owedW.split('|'); payOut(w, +id, 'partner', 'waived'); });
+    $$('[data-unpay-p]', p).forEach(b => b.onclick = async () => {
+      if (!await confirmModal('Annuler ?', 'La part redevient « non versée ».', { confirm: 'Annuler', cancel: 'Garder' })) return;
+      try { await api(`/admin/compta/payouts?week=${r.week}&lawyer_id=${b.dataset.unpayP}&kind=partner`, { method: 'DELETE' }); toast('Annulé.'); reload(); } catch (e) { toast(e.message, 'error'); }
+    });
     $$('[data-unpay]', p).forEach(b => b.onclick = async () => {
       if (!await confirmModal('Annuler ce versement ?', 'La paie redevient « à verser ».', { confirm: 'Annuler le versement', cancel: 'Garder' })) return;
       try { await api(`/admin/compta/payouts?week=${r.week}&lawyer_id=${b.dataset.unpay}`, { method: 'DELETE' }); toast('Versement annulé.'); reload(); } catch (e) { toast(e.message, 'error'); }

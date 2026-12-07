@@ -184,7 +184,8 @@ const loaders = {
     const { current, previous } = await api('/lawyer/compta');
     // Associé (direction) : pas de commission, sa paie est sa part du bénéfice net du cabinet
     const partnerBlock = (w, title) => { const c = w.cabinet, share = w.partner_share || 0;
-      return `<div class="card pay-card"><div class="card-head"><div><h2 style="margin:0">${title}</h2><span class="muted" style="font-size:.85rem">${esc(w.label)}</span></div></div>
+      const st = w.partner_paid ? (w.partner_paid.status === 'waived' ? '<span class="pill">Laissée au cabinet</span>' : `<span class="pill s-cloture">Versée le ${fmtDate(w.partner_paid.at)}</span>`) : w.closed && share > 0 ? '<span class="pill s-attente_docs">Non versée</span>' : w.closed ? '' : '<span class="pill">En cours</span>';
+      return `<div class="card pay-card"><div class="card-head"><div><h2 style="margin:0">${title}</h2><span class="muted" style="font-size:.85rem">${esc(w.label)}</span></div>${st}</div>
         <div class="big">${dollars(share)}</div><p class="muted" style="margin:4px 0 16px">Votre part d’associé : le bénéfice net du cabinet, après impôt, paies et réserve, partagé ${c.partners ? `entre ${c.partners} associé${c.partners > 1 ? 's' : ''}` : 'entre les associés'}. Les associés ne touchent pas de commission.</p>
         <dl class="recap" style="border:0;margin:0">
           <div><dt>Chiffre d’affaires</dt><dd>${dollars(c.revenue)} <span class="muted">(honoraires ${dollars(c.fees)} · abonnements ${dollars(c.subs)})</span></dd></div>

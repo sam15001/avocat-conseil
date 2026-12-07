@@ -138,20 +138,29 @@ route('DELETE', '/api/admin/compta/expenses/:id', async ({ params }) => {
   return json({ ok: true });
 }, { auth: 2 });
 
-// Commission versée à un avocat pour une semaine close (montant figé au moment du versement)
+// Paie versée à un avocat, ou part versée (ou laissée au cabinet) par un associé, pour une semaine close (montant figé)
 route('POST', '/api/admin/compta/payouts', async ({ req, user }) => {
-  const b = await readJson(req), week = okWeek(b.week), id = int(b.lawyer_id, 'Avocat');
+  const b = await readJson(req), week = okWeek(b.week), id = int(b.lawyer_id, 'Avocat'), kind = b.kind === 'partner' ? 'partner' : 'paie';
   const [lg, cfg] = await Promise.all([ledger(), comptaConfig()]);
   if (!isClosedWeek(cfg, week)) fail(400, 'Clôturez d’abord la semaine : les paies se versent sur les chiffres figés.');
-  const line = weekReport(lg, cfg, week).lawyers.find(l => l.id === id);
+  const r = weekReport(lg, cfg, week);
+  if (kind === 'partner') {
+    const x = r.partners.find(p => p.id === id);
+    if (!x || x.share <= 0) fail(400, 'Aucune part d’associé à verser à cette personne cette semaine.');
+    if (x.paid) fail(409, x.paid.status === 'waived' ? `Part déjà laissée au cabinet (${x.paid.by}).` : `Part déjà versée par ${x.paid.by}.`);
+    const status = b.status === 'waived' ? 'waived' : 'paid';
+    await insert('payouts', { week, lawyer_id: id, kind, status, amount: x.share, paid_by: who(user), paid_by_id: user.id, paid_at: b.paid_at && /^\d{4}-\d{2}-\d{2}$/.test(b.paid_at) ? `${b.paid_at}T12:00:00.000Z` : now() });
+    return json({ ok: true, amount: x.share, status });
+  }
+  const line = r.lawyers.find(l => l.id === id);
   if (!line || line.total <= 0) fail(400, 'Rien à verser à cet avocat cette semaine.');
   if (line.paid) fail(409, `Paie déjà versée par ${line.paid.by}.`);
-  await insert('payouts', { week, lawyer_id: id, amount: line.total, paid_by: who(user), paid_by_id: user.id, paid_at: now() });
+  await insert('payouts', { week, lawyer_id: id, kind, amount: line.total, paid_by: who(user), paid_by_id: user.id, paid_at: b.paid_at && /^\d{4}-\d{2}-\d{2}$/.test(b.paid_at) ? `${b.paid_at}T12:00:00.000Z` : now() });
   return json({ ok: true, amount: line.total });
 }, { auth: 2 });
 route('DELETE', '/api/admin/compta/payouts', async ({ query }) => {
-  const week = okWeek(query.get('week')), id = int(query.get('lawyer_id'), 'Avocat');
-  const p = (await all('payouts')).find(x => x.week === week && x.lawyer_id === id);
+  const week = okWeek(query.get('week')), id = int(query.get('lawyer_id'), 'Avocat'), partner = query.get('kind') === 'partner';
+  const p = (await all('payouts')).find(x => x.week === week && x.lawyer_id === id && (x.kind === 'partner') === partner);
   if (!p) fail(404, 'Versement introuvable.');
   await remove('payouts', p.id);
   return json({ ok: true });
@@ -195,7 +204,7 @@ route('GET', '/api/lawyer/compta', async ({ user }) => {
     const r = weekReport(lg, cfg, w), line = r.lawyers.find(l => l.id === user.id) || null;
     return { week: w, label: r.label, line, fees: r.entries.fees.filter(f => lg.fees.find(x => x.id === f.id)?.lawyer_id === user.id),
       subs: lg.subs.filter(s => s.week === w && s.lawyer_id === user.id).map(s => ({ at: s.at, amount: s.amount, label: s.label })),
-      partner_share: r.partners.find(p => p.id === user.id)?.share ?? null,
+      partner_share: r.partners.find(p => p.id === user.id)?.share ?? null, partner_paid: r.partners.find(p => p.id === user.id)?.paid || null, closed: !!r.closed,
       // Associé : vue du résultat du cabinet, d'où vient sa part
       ...(user.role >= 3 ? { cabinet: { revenue: r.revenue.total, subs: r.revenue.subs, fees: r.revenue.fees, expenses: r.expenses_total, tax: r.tax, exempt: !!r.exempt, payroll: r.payroll, reserve: r.reserve, net: r.net, partners: r.partners.length } } : {}) };
   };

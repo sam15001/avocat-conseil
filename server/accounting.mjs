@@ -73,12 +73,17 @@ export function weekReport(lg, cfg, week) {
   const snap = cfg.weeks?.[week]?.closed;
   if (snap?.report) {
     const r = snap.report;
-    return { ...r, closed: { at: snap.at, by: snap.by }, lawyers: (r.lawyers || []).map(l => { const paid = lg.payouts.find(p => p.week === week && p.lawyer_id === l.id);
-      return { ...l, primes: l.primes || [], paid: paid ? { amount: paid.amount, by: paid.paid_by, at: paid.paid_at } : null }; }), partners: r.partners || [], alerts: r.alerts || [], entries: r.entries || { fees: [], subs: [], expenses: [] } };
+    return { ...r, closed: { at: snap.at, by: snap.by }, lawyers: (r.lawyers || []).map(l => { const paid = lg.payouts.find(p => p.week === week && p.lawyer_id === l.id && p.kind !== 'partner');
+      return { ...l, primes: l.primes || [], paid: paid ? { amount: paid.amount, by: paid.paid_by, at: paid.paid_at } : null }; }), partners: withPartnerPaid(lg, week, r.partners || []), alerts: r.alerts || [], entries: r.entries || { fees: [], subs: [], expenses: [] } };
   }
   return liveReport(lg, cfg, week);
 }
 export const isClosedWeek = (cfg, week) => !!cfg.weeks?.[week]?.closed;
+// Part d'associé : versée, laissée au cabinet (non prise), ou encore à verser
+function withPartnerPaid(lg, week, partners) {
+  return partners.map(x => { const p = lg.payouts.find(y => y.week === week && y.lawyer_id === x.id && y.kind === 'partner');
+    return { ...x, paid: p ? { amount: p.amount, by: p.paid_by, at: p.paid_at, status: p.status || 'paid' } : null }; });
+}
 // Qui peut clôturer : les membres choisis dans les réglages, sinon toute la direction
 export const canClose = (cfg, user) => user.role >= 3 && (!(cfg.closer_ids || []).length || cfg.closer_ids.map(Number).includes(user.id));
 function liveReport(lg, cfg, week) {
@@ -104,7 +109,7 @@ function liveReport(lg, cfg, week) {
     const r = rates(id), f = fees.filter(x => x.lawyer_id === id), s = subs.filter(x => x.lawyer_id === id), pr = primes.filter(x => x.lawyer_id === id);
     const fees_total = sum(f), subs_total = sum(s);
     const commission = pct(fees_total, r.rate_fees) + pct(subs_total, r.rate_subs), prime = sum(pr), total = commission + r.fixe + prime;
-    const paid = lg.payouts.find(p => p.week === week && p.lawyer_id === id) || null;
+    const paid = lg.payouts.find(p => p.week === week && p.lawyer_id === id && p.kind !== 'partner') || null;
     return { id, name: lg.name(id), partner: r.partner, rate_fees: r.rate_fees, rate_subs: r.rate_subs, n_fees: f.length, fees: fees_total, n_subs: s.length, subs: subs_total, commission, fixe: r.fixe,
       prime, primes: pr.map(x => ({ id: x.id, amount: Number(x.amount), motif: x.motif, by: x.created_by_name })), total,
       paid: paid ? { amount: paid.amount, by: paid.paid_by, at: paid.paid_at } : null };
@@ -121,7 +126,7 @@ function liveReport(lg, cfg, week) {
   if (before_tax < 0) alerts.push({ kind: 'info', text: 'Semaine déficitaire : aucun impôt n’est dû, et le déficit ne se reporte pas (art. 220-1).' });
   return {
     week, closed: null, number: weekNumber(week), label: weekLabel(week), revenue, expenses_total, before_tax, adj, brackets, tax, exempt, effective_rate: before_tax > 0 ? Math.round((tax / before_tax) * 1000) / 10 : null, after_tax,
-    commissions, fixes, primes: primes_total, payroll, net, bank: meta.bank ?? null, reserve_rate: Number(cfg.reserve) || 0, reserve, partners_total, partners: partnerIds.map(id => ({ id, name: lg.name(id), share: each })),
+    commissions, fixes, primes: primes_total, payroll, net, bank: meta.bank ?? null, reserve_rate: Number(cfg.reserve) || 0, reserve, partners_total, partners: withPartnerPaid(lg, week, partnerIds.map(id => ({ id, name: lg.name(id), share: each }))),
     lawyers, alerts, entries: {
       fees: fees.map(f => ({ id: f.id, at: f.at, amount: f.amount, label: f.label, case_number: f.case_number, lawyer: lg.name(f.lawyer_id), by: f.created_by_name })).sort((a, b) => b.at.localeCompare(a.at)),
       subs: subs.map(s => ({ id: s.id, at: s.at, amount: s.amount, label: s.label, lawyer: s.lawyer_id ? lg.name(s.lawyer_id) : 'Cabinet' })).sort((a, b) => b.at.localeCompare(a.at)),
@@ -139,11 +144,19 @@ export const brief = r => ({ week: r.week, number: r.number, label: r.label, rev
 export function treasury(lg, cfg, week) {
   const weeks = [...lg.fees, ...lg.subs, ...lg.expenses, ...lg.primes].map(r => r.week).filter(Boolean).sort();
   const capital = Number(cfg.capital ?? COMPTA_DEFAULTS.capital) || 0;
-  let total = capital, before = capital, results = 0, distributed = 0;
+  let total = capital, before = capital, results = 0, distributed = 0, waived = 0;
+  const owed = [];   // paies et parts d'associés des semaines clôturées, pas encore versées (l'argent est encore sur le compte)
   if (weeks.length) for (let w = weeks[0]; w <= week; w = shiftWeek(w, 1)) {
     const r = weekReport(lg, cfg, w);
     if (w === week) before = total;
-    results += r.net; distributed += r.partners_total; total += r.net - r.partners_total;
+    // Part laissée au cabinet par un associé : elle reste dans la trésorerie
+    const left = r.partners.filter(x => x.paid?.status === 'waived').reduce((t, x) => t + x.share, 0);
+    results += r.net; distributed += r.partners_total - left; waived += left; total += r.net - (r.partners_total - left);
+    if (isClosedWeek(cfg, w)) {
+      for (const l of r.lawyers) if (l.total > 0 && !l.paid) owed.push({ week: w, number: r.number, label: r.label, id: l.id, name: l.name, amount: l.total, kind: 'paie' });
+      for (const x of r.partners) if (x.share > 0 && !x.paid) owed.push({ week: w, number: r.number, label: r.label, id: x.id, name: x.name, amount: x.share, kind: 'associe' });
+    }
   }
-  return { capital, results, distributed, total, before, change: total - before };
+  const owed_total = owed.reduce((t, o) => t + o.amount, 0);
+  return { capital, results, distributed, waived, total, before, change: total - before, owed, owed_total, bank_expected: total + owed_total };
 }
