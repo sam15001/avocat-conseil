@@ -177,13 +177,13 @@ async function startDoc(u, i, key) {
   if (!solo) {
     const { companiesOf } = await import('./companies.mjs');
     const cos = (await companiesOf(u)).filter(c => !c.internal);
-    if (!cos.length) return upd({ content: '', embeds: [{ color: RED, description: 'Aucune entreprise n’est liée à votre compte : demandez au cabinet de vous ajouter comme représentant.' }], components: [] });
-    if (cos.length > 1) { await save(id, st); return upd({ content: '', embeds: [{ color: GOLD, title: '🏢 Pour quelle entreprise ?', description: `Document : **${work ? WORK[key] : d.title}**` }], components: [select('wz:co', 'Entreprise…', cos.map(c => ({ label: c.name, value: c.id }))), { type: 1, components: [btn('Annuler', 'wz:cancel', 4)] }] }); }
+    if (!cos.length) return { content: '', embeds: [{ color: RED, description: 'Aucune entreprise n’est liée à votre compte : demandez au cabinet de vous ajouter comme représentant.' }], components: [] };
+    if (cos.length > 1) { await save(id, st); return { content: '', embeds: [{ color: GOLD, title: '🏢 Pour quelle entreprise ?', description: `Document : **${work ? WORK[key] : d.title}**` }], components: [select('wz:co', 'Entreprise…', cos.map(c => ({ label: c.name, value: c.id }))), { type: 1, components: [btn('Annuler', 'wz:cancel', 4)] }] }; }
     st.company_id = cos[0].id;
   }
   await prefill(u, st);
   await save(id, st);
-  return upd(await hub(u, st));
+  return hub(u, st);
 }
 // Préremplissage depuis la fiche de l'entreprise (comme sur le site)
 async function prefill(u, st) {
@@ -269,13 +269,20 @@ export async function wizardComponent(i) {
   if (!u) return needLogin();
   const reply = msg => (i.message?.flags & 64 ? upd(msg) : eph(msg));
   if (kind === 'start') return reply(a === 'rdv' ? await rdvStart(u, i) : a === 'case' ? await caseStart(u, i) : await docFamilies(u, i));
+  // Bouton de la réponse du bot à un message (« je veux un CDI ») : document précis
+  if (kind === 'go') {
+    await rights();
+    if (!availableDocs(u).some(d => d.key === a)) return reply({ content: '', embeds: [{ color: RED, title: 'Document non compris dans votre abonnement', description: 'Pour le rédiger, souscrivez le module correspondant (ou un pack) depuis votre espace client : un avocat valide le paiement, puis vous pourrez le remplir ici.' }], components: [linkRow(['Mon abonnement', '/espace-client.html#contrats'], ['Nos formules', '/honoraires.html'])] });
+    await save(id, { kind: 'doc' });
+    return reply(await startDoc(u, i, a));
+  }
   const st = await load(id);
   if (!st) return reply({ content: 'Cet assistant a expiré : recommencez avec /rediger, /rdv ou /demande.', embeds: [], components: [] });
   const v = i.data.values?.[0];
 
   // Documents
   if (kind === 'fam') { await rights(); return upd(docList(availableDocs(u), v)); }
-  if (kind === 'pick') { await rights(); if (!availableDocs(u).some(d => d.key === v)) return eph({ content: 'Ce document n’est pas compris dans votre abonnement.' }); return startDoc(u, i, v); }
+  if (kind === 'pick') { await rights(); if (!availableDocs(u).some(d => d.key === v)) return eph({ content: 'Ce document n’est pas compris dans votre abonnement.' }); return upd(await startDoc(u, i, v)); }
   if (kind === 'co') {
     const { companiesOf } = await import('./companies.mjs');
     if (!(await companiesOf(u)).some(c => c.id === Number(v))) return eph({ content: 'Vous ne représentez pas cette entreprise.' });

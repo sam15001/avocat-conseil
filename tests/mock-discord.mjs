@@ -18,6 +18,7 @@ const USERS = {
 };
 let nextUser = 'citoyen';
 const messages = [];
+const inbox = {};
 const pins = [];
 const guildChannels = [];
 const permLog = [];
@@ -34,6 +35,7 @@ http.createServer(async (req, res) => {
   if (p === '/mock/next-user' && req.method === 'POST') { nextUser = JSON.parse(body).user; return send(res, 200, { ok: true }); }
   if (p === '/mock/guild-channels') return send(res, 200, { channels: guildChannels, perms: permLog });
   if (p === '/mock/pins') return send(res, 200, pins);
+  if (p === '/mock/inbox' && req.method === 'POST') { const b = JSON.parse(body); (inbox[b.channel] ||= []).push(b.message); return send(res, 200, { ok: true }); }
   if (p === '/mock/messages') { if (req.method === 'DELETE') messages.length = 0; return send(res, 200, messages); }
   if (p === '/oauth2/authorize') {
     const state = url.searchParams.get('state');
@@ -81,6 +83,9 @@ http.createServer(async (req, res) => {
   if (gc && req.method === 'POST') { const ch = { id: String(700000000000000000n + BigInt(guildChannels.length + 1)), ...JSON.parse(body) }; guildChannels.push(ch); return send(res, 201, ch); }
   const perm = p.match(/^\/channels\/(\d+)\/permissions\/(\d+)$/);
   if (perm) { permLog.push({ channel: perm[1], id: perm[2], method: req.method }); res.writeHead(204); return res.end(); }
+  // Messages « reçus » dans un salon (lus par l'assistant) : POST /mock/inbox { channel, message }
+  const rm = p.match(/^\/channels\/(\d+)\/messages$/);
+  if (rm && req.method === 'GET') { const after = new URL(req.url, 'http://x').searchParams.get('after'); return send(res, 200, (inbox[rm[1]] || []).filter(x => !after || BigInt(x.id) > BigInt(after)).slice(-20).reverse()); }
   const m = p.match(/^\/channels\/([\w-]+)\/messages$/);
   if (m && req.method === 'POST') {
     // Destinataire de test qui n'accepte pas les pièces jointes : 403 sur un message avec fichier

@@ -1371,6 +1371,28 @@ with sync_playwright() as p:
     o = interaction({'type': 5, 'data': {'custom_id': 'wz:cmodal', 'components': [{'type': 1, 'components': [{'type': 4, 'custom_id': 'title', 'value': 'Demande depuis Discord'}]}, {'type': 1, 'components': [{'type': 4, 'custom_id': 'description', 'value': 'Je souhaite contester une amende reçue hier soir sur Vinewood Boulevard.'}]}]}, 'member': M2(), 'message': {'flags': 64}})
     check('Demande déposée depuis l’assistant : numéro de dossier', 'Demande enregistrée — AC-' in json.dumps(o, ensure_ascii=False) and any(x['title'] == 'Demande depuis Discord' for x in api(c2, '/cases')[1]['cases']), json.dumps(o, ensure_ascii=False)[:300])
 
+    print('\n[Assistant : le bot répond aux messages écrits normalement]')
+    AS = '300000000000000099'
+    api(d, '/admin/settings', 'PUT', {'settings': {'channel_assistant': AS}})
+    cron_ = lambda: json.loads(urllib.request.urlopen(BASE + '/api/cron/assistant').read())
+    mock_post = lambda ch, msg: mock('/mock/inbox', 'POST', {'channel': ch, 'message': msg})
+    mock_post(AS, {'id': '900000000000000001', 'content': 'ancien message : je veux un cdi', 'author': {'id': j3d}})
+    first = cron_()
+    mock('/mock/messages', 'DELETE')
+    check('Premier passage : point de départ, aucun ancien message traité', first['ok'] and first['replies'] == 0 and not messages(AS), first)
+    mock_post(AS, {'id': '900000000000000002', 'content': 'Je veux un contrat cdi', 'author': {'id': j3d}})
+    mock_post(AS, {'id': '900000000000000003', 'content': 'salut tout le monde', 'author': {'id': j3d}})
+    mock_post(AS, {'id': '900000000000000004', 'content': 'je voudrais un rendez-vous avec un avocat', 'author': {'id': c2d}})
+    mock_post(AS, {'id': '900000000000000005', 'content': 'Je veux un CDI', 'author': {'id': '100000000000000001', 'bot': True}})
+    sc = cron_()
+    rep = messages(AS)
+    check('« Je veux un contrat cdi » : le bot répond avec le bouton du formulaire CDI ; la conversation et les bots sont ignorés', sc['replies'] == 2 and any('wz:go:CDI' in json.dumps(x) and x.get('message_reference', {}).get('message_id') == '900000000000000002' for x in rep) and any('wz:start:rdv' in json.dumps(x) for x in rep), (sc, rep))
+    check('… rien n’est traité deux fois', cron_()['replies'] == 0)
+    o = interaction({'type': 3, 'data': {'custom_id': 'wz:go:CDI', 'component_type': 2}, 'member': member(j3d, [])})
+    check('… le bouton ouvre le formulaire en privé', o['type'] == 4 and o['data']['flags'] == 64 and ('wz:co' in json.dumps(o) or 'wz:page:0' in json.dumps(o)), json.dumps(o, ensure_ascii=False)[:300])
+    o = interaction({'type': 3, 'data': {'custom_id': 'wz:go:CDD', 'component_type': 2}, 'member': member(JADE, [])})
+    check('… document hors abonnement : explication et lien vers l’abonnement', 'non compris' in json.dumps(o, ensure_ascii=False), json.dumps(o, ensure_ascii=False)[:300])
+
     print('\n[Profil d’entreprise et archives documentaires]')
     PROF = {'activite': 'Club de nuit et cabaret', 'effectif': '12', 'niveaux': 'Gérant\nResponsable de salle\nDanseuses et serveurs', 'materiel': 'Caisse enregistreuse\nTalkies-walkies',
             'regles': 'Aucune boisson offerte sans accord du responsable', 'contraintes': 'Clients alcoolisés\nTransport des recettes'}

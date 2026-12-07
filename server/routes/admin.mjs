@@ -174,6 +174,11 @@ route('GET', '/api/cron/members', async ({ req }) => {
   const legal_news = await (await import('../legal-news.mjs')).announceLegalNews().catch(e => ({ error: e.message }));
   return json({ members, renewals, agenda, unsigned, legal_news });
 });
+// Assistant : lecture des nouveaux messages (tâche planifiée chaque minute, cron-job.org)
+route('GET', '/api/cron/assistant', async ({ req }) => {
+  if (process.env.CRON_SECRET && req.headers.get('authorization') !== `Bearer ${process.env.CRON_SECRET}`) fail(401, 'Non autorisé.');
+  return json(await (await import('../bot-listener.mjs')).scanMessages());
+});
 // Relance manuelle des échéances (mêmes règles que la tâche quotidienne, jamais deux fois le même message)
 route('POST', '/api/admin/renewals/remind', async () => json(await remindRenewals()), { auth: 2 });
 
