@@ -46,7 +46,11 @@ export function clearSessionCookie() {
 export async function currentUser(req) {
   const data = verify(parseCookies(req)[SESSION_COOKIE]);
   if (!data) return null;
-  const base = await get('users', data.uid);
+  return enrichUser(await get('users', data.uid));
+}
+
+// Utilisateur complet (rôle, avocat, référent) : session du site et assistant Discord
+export async function enrichUser(base) {
   if (!base) return null;
   const lawyer = await get('lawyers', base.id);
   const ref = base.referent_lawyer_id ? await get('lawyers', base.referent_lawyer_id) : null;

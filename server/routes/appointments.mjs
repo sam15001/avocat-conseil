@@ -81,8 +81,10 @@ route('GET', '/api/appointments', async ({ user }) => {
   return json({ appointments: (await apptViews(a => a.client_id === user.id)).sort(byWhen).reverse() });
 }, { auth: 'user' });
 
-route('POST', '/api/appointments', async ({ req, user }) => {
-  const b = await readJson(req, 120000);
+route('POST', '/api/appointments', async ({ req, user }) => createAppointment(user, await readJson(req, 120000)), { auth: 'user' });
+
+// Prise de rendez-vous par un client (site et assistant Discord)
+export async function createAppointment(user, b) {
   const domain = str(b.domain, 'Domaine');
   if (!DOMAIN_BY_SLUG[domain]) fail(400, 'Domaine juridique inconnu.');
   let caseRow = null;
@@ -110,7 +112,7 @@ route('POST', '/api/appointments', async ({ req, user }) => {
     reason: str(b.reason, 'Motif', { min: 5, max: 500 })
   });
   return json({ appointment: { id: appt.id } }, 201);
-}, { auth: 'user' });
+}
 
 route('POST', '/api/appointments/:id/cancel', async ({ params, user }) => {
   const aid = int(params.id, 'id');

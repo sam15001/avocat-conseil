@@ -37,8 +37,8 @@ function fieldValue(f, raw) {
   }
 }
 
-async function readDoc(req, user) {
-  const b = await readJson(req, 80000);
+async function readDoc(req, user) { return readDocBody(await readJson(req, 80000), user); }
+async function readDocBody(b, user) {
   const d = DOC_BY_KEY[b.doc] || fail(400, 'Document inconnu.');
   // En son nom propre : actes immobiliers et actes entre particuliers, sans entreprise ni accès au service B2B
   const solo = b.as === 'particulier';
@@ -79,7 +79,7 @@ async function readDoc(req, user) {
     employer_name, drafted_by: user.rp_name || displayName(user), employer_user_id: user.id, employer_discord_id: user.discord_id || null,
     fields, party, employee: { first_name: party?.name || '', last_name: '' }, employee_discord_id: party?.discord_id || null,
     position: titleOf({ doc: d.key }), missions: [],
-    required_clauses: d.sectorRules ? requiredClauses(sectorsOf(co)) : [], clause_list, clauses: extra, source: 'site'
+    required_clauses: d.sectorRules ? requiredClauses(sectorsOf(co)) : [], clause_list, clauses: extra, source: b.source === 'discord' ? 'discord' : 'site'
   } };
 }
 
@@ -89,14 +89,17 @@ route('POST', '/api/documents/preview', async ({ req, user }) => {
     { headers: { 'content-type': 'application/pdf', 'content-disposition': 'inline; filename="apercu.pdf"', 'cache-control': 'private, no-store', 'x-content-type-options': 'nosniff' } });
 }, { auth: 'user' });
 
-route('POST', '/api/documents', async ({ req, user }) => {
-  const { co, credit, case_number, d, data } = await readDoc(req, user);
+route('POST', '/api/documents', async ({ req, user }) => createDocument(user, await readJson(req, 80000)), { auth: 'user' });
+
+// Création d'un document (site et assistant Discord)
+export async function createDocument(user, body) {
+  const { co, credit, case_number, d, data } = await readDocBody(body, user);
   // Acte payé à l'acte : retiré avant la rédaction (deux envois simultanés ne consomment jamais le même acte)
   const used = credit ? await useCredit(user.id, d.key, credit === 'prem') : null;
   if (credit && !used) fail(403, `Aucun acte « ${d.service} » disponible : payez-le à l’acte dans l’onglet Contrats.`);
   try { return await draftDocument(user, co, case_number, d, data); }
   catch (e) { if (used) await rtdb.txn(`tables/users/${user.id}/acts/${d.key}/${used}`, v => (Number(v) || 0) + 1); throw e; }
-}, { auth: 'user' });
+}
 
 async function draftDocument(user, co, case_number, d, data) {
   const found = data.individual && !case_number ? {} : await findCaseForContract({ number: case_number, company: co.name, siteUserId: user.id, staff: user.role >= 1 });

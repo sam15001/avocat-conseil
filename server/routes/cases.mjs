@@ -34,8 +34,10 @@ route('GET', '/api/cases', async ({ user }) => {
 // Entreprise : les dossiers de chaque entreprise dont l'utilisateur est représentant (reconnu par son compte Discord)
 route('GET', '/api/company/dossiers', async ({ user }) => json({ companies: await companyDossiers(user) }), { auth: 'user' });
 
-route('POST', '/api/cases', async ({ req, user }) => {
-  const b = await readJson(req, 40000);
+route('POST', '/api/cases', async ({ req, user }) => createCase(user, await readJson(req, 40000)), { auth: 'user' });
+
+// Dépôt d'une demande (site et assistant Discord)
+export async function createCase(user, b) {
   const domain = str(b.domain, 'Domaine');
   if (!DOMAIN_BY_SLUG[domain]) fail(400, 'Domaine juridique inconnu.');
   const service = str(b.service, 'Prestation', { max: 120, optional: true });
@@ -67,7 +69,7 @@ route('POST', '/api/cases', async ({ req, user }) => {
   await dm(user.discord_id, { title: `Demande enregistrée : ${c.number}`, description: `Votre demande « ${title} » a bien été reçue.${referent ? ` Elle est confiée à votre avocat référent, ${referent.display_name}.` : ''} Suivez son avancement dans votre espace client.` }, [['Voir mon dossier', `/dossier.html?n=${c.number}`], ['Prendre rendez-vous', `/rendez-vous.html?dossier=${c.number}`]]);
   if (referent) await dm(referent.discord_id, { title: `Nouveau dossier de votre client : ${c.number}`, description: `${title}\n\nCe client fait partie de votre portefeuille : le dossier vous est confié directement.` }, [['Ouvrir le dossier', `/dossier.html?n=${c.number}`]]);
   return json({ case: { number: c.number, lawyer_name: referent?.display_name ?? null } }, 201);
-}, { auth: 'user' });
+}
 
 route('GET', '/api/cases/:number', async ({ params, user }) => {
   const c = await getCase(params.number);

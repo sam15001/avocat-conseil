@@ -169,9 +169,9 @@ function readPositions(b) {
   return { positions, position: joinTitles(positions.map(p => p.title)), missions: positions.flatMap(p => p.missions) };
 }
 
-async function readForm(req, user) {
+async function readForm(req, user) { return readFormBody(await readJson(req, 60000), user); }
+async function readFormBody(b, user) {
   if (!canDraftOnSite(user)) fail(403, 'La rédaction de contrats est réservée aux entreprises abonnées au service documentaire du cabinet : déclarez votre paiement dans l’onglet Contrats.');
-  const b = await readJson(req, 60000);
   const co = (await companiesOf(user)).find(c => c.id === Number(b.company_id));
   if (!co) fail(403, 'Choisissez une entreprise dont vous êtes représentant auprès du cabinet.');
   const type = String(b.type || '').toUpperCase();
@@ -221,7 +221,7 @@ async function readForm(req, user) {
     salary: Math.round(salary), salary_mode, commission_rate, commission_base, salary_period: b.salary_period === 'semaine' ? 'semaine' : 'mois', workplace: str(b.workplace, 'Lieu de travail', { optional: true, max: 120 }),
     start_date, duration, trial_days: num(b.trial_days, 30, 0, 365), hours_mode: b.hours_mode === 'variable' ? 'variable' : 'fixe', hours: b.hours_mode === 'variable' ? null : num(b.hours, 40, 1, 80), employee, employee_discord_id: discord || null,
     required_clauses: requiredClauses(sectorsOf(co), employee, start_date), clause_list, clauses: extra, tier: mod.premium ? 'premium' : 'standard',
-    source: 'site'
+    source: b.source === 'discord' ? 'discord' : 'site'
   } };
 }
 
@@ -232,8 +232,11 @@ route('POST', '/api/contracts/preview', async ({ req, user }) => {
 }, { auth: 'user' });
 
 // Création : l'employeur signe tout de suite, le salarié reçoit un lien (et un message privé si son Discord est connu)
-route('POST', '/api/contracts', async ({ req, user }) => {
-  const { co, case_number, data } = await readForm(req, user);
+route('POST', '/api/contracts', async ({ req, user }) => createWorkContract(user, await readJson(req, 60000)), { auth: 'user' });
+
+// Création d'un contrat de travail (site et assistant Discord) : même règles, mêmes envois
+export async function createWorkContract(user, body) {
+  const { co, case_number, data } = await readFormBody(body, user);
   const found = await findCaseForContract({ number: case_number, company: co.name, siteUserId: user.id, staff: user.role >= 1 });
   if (found.err) fail(400, found.err);
   if (onBehalf(user, co)) {
@@ -258,7 +261,7 @@ route('POST', '/api/contracts', async ({ req, user }) => {
       description: `${CONTRACT_TYPES[c.type]}\n**Entreprise :** ${c.company} · ${companySectorLabel(c)}\n**Employeur :** ${c.employer_name} (signé)\n**Salarié :** ${emp} · ${c.position}\nEn attente de la signature du salarié.` }] }, filename(c), pdf)
   ]);
   return json({ contract: contractSummary(c), sign_link: signLink(c), dm: dm ? !!dm.ok : null, case_number: c.case_id ? (await get('cases', c.case_id))?.number || null : null }, 201);
-}, { auth: 'user' });
+}
 
 // Mes contrats : comme représentant d'entreprise ou comme salarié
 route('GET', '/api/contracts/mine', async ({ user }) => {

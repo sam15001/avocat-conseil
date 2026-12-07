@@ -464,7 +464,7 @@ with sync_playwright() as p:
     pub.request.post(BASE + '/api/public/contact', headers=H, data=json.dumps({'name': 'Test', 'contact': 'x', 'subject': 'Salon modifié', 'message': 'Vérifie le nouveau salon admin.'}))
     check('Salon modifié dans l’administration pris en compte par le bot', any('Salon modifié' in m['embeds'][0]['title'] for m in messages('300000000000000099')))
     st, cm = api(d, '/admin/discord/commands', 'POST')
-    check('Bouton « Installer les commandes Discord » (11 commandes)', st == 200 and len(cm['commands']) == 11 and '/contrat' in cm['commands'] and '/convocation' in cm['commands'], cm)
+    check('Bouton « Installer les commandes Discord » (13 commandes, dont l’assistant)', st == 200 and len(cm['commands']) == 13 and '/rediger' in cm['commands'] and '/contrat' in cm['commands'] and '/convocation' in cm['commands'], cm)
     st, tc = api(d, '/admin/discord/test', 'POST')
     check('Bouton « Tester les salons » : 5 salons joignables (+ #avis et #convocation signalés si vides)', st == 200 and all(x['ok'] for x in tc['results'][:5]) and [x['key'] for x in tc['results'][5:]] == ['reviews', 'convocations', 'archives'] and all(x['error'] == 'Identifiant non renseigné' for x in tc['results'][5:]), tc)
     check('Outils Discord réservés à la direction', api(r, '/admin/discord/commands', 'POST')[0] == 403)
@@ -475,7 +475,9 @@ with sync_playwright() as p:
     wm = [m for m in messages('300000000000000010')]
     check('Message d’accueil publié avec 4 boutons vers le site', st == 200 and wm and len(wm[-1]['components'][0]['components']) == 4 and wm[-1]['components'][0]['components'][0]['url'].endswith('/rendez-vous.html'), wm[-1:] )
     resp = interaction({'type': 2, 'data': {'name': 'rdv'}, 'member': member('500000000000000002', [])})
-    check('/rdv ouvert aux citoyens : bouton vers la prise de rendez-vous', resp['data']['components'][0]['components'][0]['url'].endswith('/rendez-vous.html') and resp['data']['flags'] == 64, resp)
+    check('/rdv : assistant privé (choix du domaine) pour un citoyen inscrit', resp['data']['flags'] == 64 and resp['data']['components'][0]['components'][0]['custom_id'] == 'wz:rdom', resp)
+    resp = interaction({'type': 2, 'data': {'name': 'rdv'}, 'member': member('599999999999999998', [])})
+    check('/rdv sans compte sur le site : bouton vers la prise de rendez-vous', resp['data']['components'][0]['components'][0]['url'].endswith('/rendez-vous.html') and resp['data']['flags'] == 64, resp)
     resp = interaction({'type': 2, 'data': {'name': 'site'}})
     check('/site fonctionne aussi en message privé', resp['data']['components'][0]['components'][0]['style'] == 5, resp)
     resp = interaction({'type': 2, 'data': {'name': 'stats'}, 'member': member('500000000000000002', [])})
@@ -869,11 +871,25 @@ with sync_playwright() as p:
     check('… et le lien ne permet plus de signer', api(j2, f'/contracts/sign/{tok2}', 'POST', {'action': 'sign', 'name': 'Jade Morel'})[0] == 400)
     # /contrat sur Discord : l'entreprise du registre applique son secteur
     mock('/mock/messages', 'DELETE')
-    resp = interaction({'type': 2, 'data': {'name': 'contrat', 'options': copts}, 'member': member(CIT, [])})
-    txt = fill(full, {'Entreprise': 'bahama mamas', 'Date de naissance': '01/01/1990'})
-    interaction({'type': 5, 'data': {'custom_id': resp['data']['custom_id'], 'components': fields({'formulaire': txt, 'clauses': ''})}, 'member': member(CIT, [])})
+    # Représentant d'une entreprise du registre : /contrat ouvre l'assistant (menus et cases à remplir)
+    comps = lambda o: [c for row in (o.get('data') or o).get('components', []) for c in row['components']]
+    MW = lambda: member(CIT, [])
+    resp = interaction({'type': 2, 'data': {'name': 'contrat', 'options': copts}, 'member': MW()})
+    check('/contrat pour un représentant d’entreprise : assistant avec le choix du contrat', resp['data']['flags'] == 64 and any(x['value'] == 'CDI' for c in comps(resp) if c.get('options') for x in c['options']), json.dumps(resp, ensure_ascii=False)[:300])
+    o = interaction({'type': 3, 'data': {'custom_id': 'wz:pick:0', 'component_type': 3, 'values': ['CDI']}, 'member': MW(), 'message': {'flags': 64}})
+    if any(c.get('custom_id') == 'wz:co' for c in comps(o)): o = interaction({'type': 3, 'data': {'custom_id': 'wz:co', 'component_type': 3, 'values': [str(bar_id)]}, 'member': MW(), 'message': {'flags': 64}})
+    check('… postes du secteur proposés (missions préremplies)', any(c.get('custom_id') == 'wz:pos' and any(x['label'] == 'Barman' for x in c['options']) for c in comps(o)), json.dumps(o, ensure_ascii=False)[:400])
+    pos = next(c for c in comps(o) if c.get('custom_id') == 'wz:pos'); bi = next(x['value'] for x in pos['options'] if x['label'] == 'Barman')
+    interaction({'type': 3, 'data': {'custom_id': 'wz:pos', 'component_type': 3, 'values': [bi]}, 'member': MW(), 'message': {'flags': 64}})
+    page = lambda n, vals: interaction({'type': 5, 'data': {'custom_id': f'wz:modal:{n}', 'components': [{'type': 1, 'components': [{'type': 4, 'custom_id': k, 'value': v}]} for k, v in vals.items()]}, 'member': MW(), 'message': {'flags': 64}})
+    page(0, {'last_name': 'Anakin', 'first_name': 'Bow', 'birth_date': '01/01/1990', 'birth_place': 'Los Santos', 'discord_id': CIT2})
+    page(1, {'position': 'Barman', 'missions': 'Préparer et servir les boissons', 'start_date': (date.today() + timedelta(days=3)).strftime('%d/%m/%Y'), 'duration': '', 'workplace': 'Bahama Mamas'})
+    o = page(2, {'salary': '1500', 'hours': '30', 'trial_days': '7'})
+    check('… trois étapes remplies : « Signer et envoyer » actif', next(c for c in comps(o) if c.get('custom_id') == 'wz:send').get('disabled') is False, json.dumps(o, ensure_ascii=False)[:400])
+    interaction({'type': 3, 'data': {'custom_id': 'wz:send', 'component_type': 2}, 'member': MW(), 'message': {'flags': 64}})
+    check('… contrat créé et confirmé dans l’assistant', 'AC-CT-' in json.dumps(followup(), ensure_ascii=False), followup())
     kd = api(r, '/admin/contracts')[1]['contracts'][0]
-    check('/contrat Discord : entreprise reconnue dans le registre, secteur appliqué', kd['company'] == 'Bahama Mamas' and kd['sector_label'] == 'Restauration et bars (Bar et boîte de nuit)' and kd['source'] == 'discord', kd)
+    check('/contrat Discord : entreprise du registre, secteur appliqué', kd['company'] == 'Bahama Mamas' and kd['sector_label'].startswith('Restauration et bars') and kd['source'] == 'discord' and kd['position'] == 'Barman', kd)
     check('… avec la clause légale alcool', '430-3' in pdf_text(r, f"/admin/contracts/{kd['id']}/pdf"))
     # Interface : générateur et onglet Entreprises
     c.goto(BASE + '/espace-client.html#contrats'); c.wait_for_selector('[data-pick=CDI]'); c.click('[data-pick=CDI]'); c.wait_for_selector('#cf')
@@ -1197,8 +1213,10 @@ with sync_playwright() as p:
         check(f'Contrats sur téléphone ({who}) : aucune barre de défilement horizontale', m.evaluate('document.documentElement.scrollWidth <= window.innerWidth + 1'), m.evaluate('document.documentElement.scrollWidth'))
         m.screenshot(path=f'{SHOTS}/{shot}.png', full_page=True); m_ctx.close()
     resp = interaction({'type': 2, 'data': {'name': 'contrat', 'options': copts}, 'member': member(JADE, [])})
-    interaction({'type': 5, 'data': {'custom_id': resp['data']['custom_id'], 'components': fields({'formulaire': cddtxt.replace('LTD - F4L', 'Bahama Mamas'), 'clauses': ''})}, 'member': member(JADE, [])})
-    check('/contrat Discord : module CDD non payé → refusé avec explication', 'module CDD' in followup().get('content', ''), followup())
+    offered = [x['value'] for row in resp['data'].get('components', []) for c in row['components'] if c.get('options') for x in c['options']]
+    check('/contrat Discord : seuls les contrats payés sont proposés (pas de CDD sans module)', 'CDD' not in offered, (offered, json.dumps(resp, ensure_ascii=False)[:300]))
+    forged = interaction({'type': 3, 'data': {'custom_id': 'wz:pick:0', 'component_type': 3, 'values': ['CDD']}, 'member': member(JADE, []), 'message': {'flags': 64}})
+    check('… même en forçant le choix : refusé', 'pas compris' in json.dumps(forged, ensure_ascii=False), forged)
     # Suppression des contrats
     st, kdel = api(c, '/contracts', 'POST', {**base, 'employee': {**base['employee'], 'discord_id': ''}})
     check('L’auteur supprime un contrat pas encore validé', api(c, f"/contracts/{kdel['contract']['id']}", 'DELETE')[0] == 200 and api(c, f"/contracts/{kdel['contract']['id']}/pdf")[0] == 404)
@@ -1299,6 +1317,59 @@ with sync_playwright() as p:
     check('… un autre client ne voit pas les archives du Vanilla Unicorn', 'Vanilla Unicorn' not in json.dumps(o, ensure_ascii=False) and o['data']['flags'] == 64, json.dumps(o, ensure_ascii=False)[:300])
     o = interaction({'type': 3, 'data': {'custom_id': f"arch:doc:{vu['id']}", 'component_type': 3, 'values': [str(dri['contract']['id'])]}, 'member': member(cd_, [])})
     check('… même en forgeant la demande', dri['contract']['ref'] not in json.dumps(o, ensure_ascii=False))
+
+    print('\n[Assistant Discord : rédiger, rendez-vous, demande]')
+    comp = lambda o: [c for row in o['data'].get('components', []) for c in row['components']]
+    o = interaction({'type': 2, 'data': {'name': 'rediger'}, 'member': member(j3d, [])})
+    fam = next((c for c in comp(o) if c.get('custom_id') == 'wz:fam'), None)
+    check('/rediger : menu privé des catégories souscrites', o['data']['flags'] == 64 and fam and any(x['value'] == 'rh' for x in fam['options']), json.dumps(o, ensure_ascii=False)[:300])
+    o = interaction({'type': 3, 'data': {'custom_id': 'wz:fam', 'component_type': 3, 'values': ['rh']}, 'member': member(j3d, []), 'message': {'flags': 64}})
+    check('… documents de la catégorie', any(x['value'] == 'reglement_interieur' for c in comp(o) if c.get('options') for x in c['options']), json.dumps(o, ensure_ascii=False)[:300])
+    o = interaction({'type': 3, 'data': {'custom_id': 'wz:pick:0', 'component_type': 3, 'values': ['reglement_interieur']}, 'member': member(j3d, []), 'message': {'flags': 64}})
+    if any(c.get('custom_id') == 'wz:co' for c in comp(o)):
+        o = interaction({'type': 3, 'data': {'custom_id': 'wz:co', 'component_type': 3, 'values': [str(vu['id'])]}, 'member': member(j3d, []), 'message': {'flags': 64}})
+    send = next((c for c in comp(o) if c.get('custom_id') == 'wz:send'), {})
+    check('… tableau de bord : étapes à remplir, envoi bloqué tant que c’est incomplet', o['type'] == 7 and 'Vanilla Unicorn' in json.dumps(o, ensure_ascii=False) and send.get('disabled') is True and any(c.get('custom_id') == 'wz:page:0' for c in comp(o)), json.dumps(o, ensure_ascii=False)[:500])
+    o = interaction({'type': 3, 'data': {'custom_id': 'wz:page:0', 'component_type': 2}, 'member': member(j3d, []), 'message': {'flags': 64}})
+    inputs = [c for row in o['data']['components'] for c in row['components']]
+    check('… les cases à remplir s’ouvrent (fenêtre Discord, 5 questions au plus, libellés courts)', o['type'] == 9 and 1 <= len(inputs) <= 5 and all(len(x['label']) <= 45 for x in inputs), o)
+    vals = {x['custom_id']: ('10/12/2026' if x['custom_id'] == 'effet' else '') for x in inputs}
+    o = interaction({'type': 5, 'data': {'custom_id': 'wz:modal:0', 'components': [{'type': 1, 'components': [{'type': 4, 'custom_id': k, 'value': v}]} for k, v in vals.items()]}, 'member': member(j3d, []), 'message': {'flags': 64}})
+    send = next((c for c in comp(o) if c.get('custom_id') == 'wz:send'), {})
+    check('… réponses enregistrées : étape cochée, envoi possible', o['type'] == 7 and send.get('disabled') is False and '✅' in json.dumps(o, ensure_ascii=False), json.dumps(o, ensure_ascii=False)[:400])
+    mock('/mock/messages', 'DELETE')
+    o = interaction({'type': 3, 'data': {'custom_id': 'wz:send', 'component_type': 2}, 'member': member(j3d, []), 'message': {'flags': 64}})
+    fb = followup()
+    check('… « Signer et envoyer » : document créé avec les mêmes règles que le site', o['type'] == 6 and 'AC-DOC-' in json.dumps(fb, ensure_ascii=False), fb)
+    # Rendez-vous : domaine → prestation → avocat → jour → heure → téléphone et motif
+    for x in api(c2, '/appointments')[1]['appointments']:
+        if x['status'] == 'confirme': api(c2, f"/appointments/{x['id']}/cancel", 'POST')
+    api(r, f'/admin/clients/{c2_id}/referent', 'PUT', {'lawyer_id': a1_id})  # avocat avec des disponibilités
+    c2d = api(c2, '/me')[1]['user']['discord_id']
+    M2 = lambda: member(c2d, [])
+    interaction({'type': 2, 'data': {'name': 'rdv'}, 'member': M2()})
+    o = interaction({'type': 3, 'data': {'custom_id': 'wz:rdom', 'component_type': 3, 'values': ['penal']}, 'member': M2(), 'message': {'flags': 64}})
+    srv = next(c for c in comp(o) if c.get('custom_id') == 'wz:rsrv')
+    o = interaction({'type': 3, 'data': {'custom_id': 'wz:rsrv', 'component_type': 3, 'values': [srv['options'][0]['value']]}, 'member': M2(), 'message': {'flags': 64}})
+    if o['type'] == 7 and any(c.get('custom_id') == 'wz:rlaw' for c in comp(o)):
+        o = interaction({'type': 3, 'data': {'custom_id': 'wz:rlaw', 'component_type': 3, 'values': [next(c for c in comp(o) if c.get('custom_id') == 'wz:rlaw')['options'][0]['value']]}, 'member': M2(), 'message': {'flags': 64}})
+    fb = followup()
+    days = next((c for row in fb.get('components', []) for c in row['components'] if c.get('custom_id') == 'wz:rday'), None)
+    check('Rendez-vous : agenda des disponibilités (jours avec créneaux libres)', o['type'] == 6 and days and days['options'], fb)
+    o = interaction({'type': 3, 'data': {'custom_id': 'wz:rday', 'component_type': 3, 'values': [days['options'][0]['value']]}, 'member': M2(), 'message': {'flags': 64}})
+    tm = next((c for c in comp(o) if c.get('custom_id') == 'wz:rtime'), None)
+    check('… créneaux du jour', tm and tm['options'], json.dumps(o, ensure_ascii=False)[:300])
+    o = interaction({'type': 3, 'data': {'custom_id': 'wz:rtime', 'component_type': 3, 'values': [tm['options'][0]['value']]}, 'member': M2(), 'message': {'flags': 64}})
+    check('… téléphone et motif dans une fenêtre', o['type'] == 9, o)
+    o = interaction({'type': 5, 'data': {'custom_id': 'wz:rmodal', 'components': [{'type': 1, 'components': [{'type': 4, 'custom_id': 'phone', 'value': '555-0142'}]}, {'type': 1, 'components': [{'type': 4, 'custom_id': 'reason', 'value': 'Rendez-vous pris depuis Discord'}]}]}, 'member': M2(), 'message': {'flags': 64}})
+    check('… rendez-vous confirmé et enregistré', 'Rendez-vous confirmé' in json.dumps(o, ensure_ascii=False) and any(x['reason'] == 'Rendez-vous pris depuis Discord' and x['status'] == 'confirme' for x in api(c2, '/appointments')[1]['appointments']), json.dumps(o, ensure_ascii=False)[:300])
+    # Demande
+    interaction({'type': 2, 'data': {'name': 'demande'}, 'member': M2()})
+    o = interaction({'type': 3, 'data': {'custom_id': 'wz:cdom', 'component_type': 3, 'values': ['penal']}, 'member': M2(), 'message': {'flags': 64}})
+    o = interaction({'type': 3, 'data': {'custom_id': 'wz:csrv', 'component_type': 3, 'values': ['other']}, 'member': M2(), 'message': {'flags': 64}})
+    if o['type'] == 7: o = interaction({'type': 3, 'data': {'custom_id': 'wz:cwho', 'component_type': 3, 'values': ['-']}, 'member': M2(), 'message': {'flags': 64}})
+    o = interaction({'type': 5, 'data': {'custom_id': 'wz:cmodal', 'components': [{'type': 1, 'components': [{'type': 4, 'custom_id': 'title', 'value': 'Demande depuis Discord'}]}, {'type': 1, 'components': [{'type': 4, 'custom_id': 'description', 'value': 'Je souhaite contester une amende reçue hier soir sur Vinewood Boulevard.'}]}]}, 'member': M2(), 'message': {'flags': 64}})
+    check('Demande déposée depuis l’assistant : numéro de dossier', 'Demande enregistrée — AC-' in json.dumps(o, ensure_ascii=False) and any(x['title'] == 'Demande depuis Discord' for x in api(c2, '/cases')[1]['cases']), json.dumps(o, ensure_ascii=False)[:300])
 
     print('\n[Profil d’entreprise et archives documentaires]')
     PROF = {'activite': 'Club de nuit et cabaret', 'effectif': '12', 'niveaux': 'Gérant\nResponsable de salle\nDanseuses et serveurs', 'materiel': 'Caisse enregistreuse\nTalkies-walkies',

@@ -61,10 +61,13 @@ export function welcomeMessage() {
         '',
         'Connexion en un clic avec votre compte Discord. Les demandes envoyées ici en message ne sont pas traitées.'
       ].join('\n'),
-      footer: { text: 'Tapez /rdv, /demande ou /site à tout moment pour retrouver ces liens.' }
+      footer: { text: 'Assistant sur Discord : /cabinet, /rdv, /demande, /rediger' }
     }],
     components: linkButtons(['Prendre rendez-vous', '/rendez-vous.html', '📅'], ['Déposer une demande', '/espace-client.html?nouvelle=1', '📝'],
-      ['Mon espace', '/espace-client.html', '📂'], ['Nos honoraires', '/honoraires.html', '⚖️']),
+      ['Mon espace', '/espace-client.html', '📂'], ['Nos honoraires', '/honoraires.html', '⚖️']).concat([{ type: 1, components: [
+      // Assistant sur Discord : la réponse n'est visible que de la personne qui clique
+      { type: 2, style: 1, label: 'Rendez-vous ici', emoji: { name: '📅' }, custom_id: 'wz:start:rdv' }, { type: 2, style: 1, label: 'Demande ici', emoji: { name: '📨' }, custom_id: 'wz:start:case' },
+      { type: 2, style: 2, label: 'Rédiger un document', emoji: { name: '📝' }, custom_id: 'wz:start:doc' }, { type: 2, style: 2, label: 'Mes archives', emoji: { name: '📂' }, custom_id: 'arch:open' }] }]),
     allowed_mentions: { parse: [] }
   };
 }

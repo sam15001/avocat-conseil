@@ -13,14 +13,16 @@ import { CONTRACT_COMMAND, contractCommand, contractModal, contractButton, contr
 
 // Commandes ouvertes à tous : elles renvoient vers le site
 export const PUBLIC_COMMANDS = [
-  { name: 'rdv', description: 'Prendre rendez-vous avec un avocat du cabinet' },
+  { name: 'rdv', description: 'Prendre rendez-vous : domaine, avocat, créneau libre' },
   { name: 'demande', description: 'Déposer une demande juridique au cabinet' },
   { name: 'site', description: 'Le site du cabinet : rendez-vous, demandes, suivi de vos dossiers' }
 ];
 
 export const COMMANDS = [
   ...PUBLIC_COMMANDS,
-  CONTRACT_COMMAND,
+  { ...CONTRACT_COMMAND, description: 'Établir un contrat de travail (CDI, CDD, CTT) avec l’assistant', options: CONTRACT_COMMAND.options.map(o => ({ ...o, required: false })) },
+  { name: 'rediger', description: 'Rédiger un document ou un contrat avec l’assistant (questions à remplir)' },
+  { name: 'cabinet', description: 'Assistant du cabinet : document, rendez-vous, demande, archives' },
   { name: 'dossiers', description: 'Lister les nouvelles demandes ou vos dossiers en cours',
     options: [{ type: 3, name: 'filtre', description: 'Quels dossiers afficher', required: false,
       choices: [{ name: 'Nouvelles demandes', value: 'nouvelles' }, { name: 'Mes dossiers', value: 'mes' }, { name: 'Tous les dossiers actifs', value: 'actifs' }] }] },
@@ -190,13 +192,20 @@ async function handleInner(interaction) {
     if (interaction.type === 5 && interaction.data?.custom_id?.startsWith('contrat:')) return await contractModal(interaction);
     if (interaction.type === 3 && interaction.data?.custom_id?.startsWith('cedit:')) return await contractEdit(interaction);
     if (interaction.type === 3 && /^(csign|crefuse|cvalid):/.test(interaction.data?.custom_id || '')) return await contractButton(interaction);
-    if (interaction.type === 2 && interaction.data?.name === 'contrat') return await contractCommand(interaction);
+    // Assistant : menus et cases à remplir (rédaction, contrat de travail, rendez-vous, demande)
+    if (interaction.type === 2 && ['contrat', 'rediger', 'cabinet', 'rdv', 'demande'].includes(interaction.data?.name)) {
+      const w = await (await import('./bot-wizard.mjs')).wizardCommand(interaction);
+      if (w) return w;
+      if (interaction.data.name === 'contrat') return await contractCommand(interaction);
+      return publicReply(interaction.data.name);
+    }
   } catch (e) { console.error('[contrat]', e); return reply('Erreur lors du traitement du contrat, réessayez.'); }
   try {
     const cid = interaction.data?.custom_id || '';
     if ((interaction.type === 3 || interaction.type === 5) && /^(dtake|dassign|drefuse|drefusem):/.test(cid)) return await caseComponent(interaction);
     if ((interaction.type === 3 || interaction.type === 5) && /^(review|reviewm):/.test(cid)) return await reviewComponent(interaction);
     if ((interaction.type === 3 || interaction.type === 5) && /^(payok|payno|paynom):/.test(cid)) return await paymentComponent(interaction);
+    if ((interaction.type === 3 || interaction.type === 5) && cid.startsWith('wz:')) return await (await import('./bot-wizard.mjs')).wizardComponent(interaction);
     if (interaction.type === 3 && cid.startsWith('arch:')) return await (await import('./doc-archive-panel.mjs')).archiveComponent(interaction, await actorFrom(interaction));
   } catch (e) {
     if (e instanceof HttpError) return reply(e.message);
