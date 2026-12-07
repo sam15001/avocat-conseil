@@ -179,6 +179,8 @@ route('GET', '/api/cron/assistant', async ({ req }) => {
   if (!cronAllowed(req)) fail(401, 'Non autorisé.');
   return json(await (await import('../bot-listener.mjs')).scanMessages());
 });
+route('GET', '/api/admin/assistant/diagnostic', async () => json(await (await import('../bot-listener.mjs')).assistantDiagnostic()), { auth: 2 });
+route('POST', '/api/admin/assistant/scan', async () => { const L = await import('../bot-listener.mjs'); await L.scanMessages(); return json(await L.assistantDiagnostic()); }, { auth: 2 });
 // Relance manuelle des échéances (mêmes règles que la tâche quotidienne, jamais deux fois le même message)
 route('POST', '/api/admin/renewals/remind', async () => json(await remindRenewals()), { auth: 2 });
 

@@ -656,6 +656,7 @@ const loaders = {
           <button class="btn btn-ghost btn-sm" id="test-channels">Tester les salons</button>
           <button class="btn btn-ghost btn-sm" id="post-welcome">Publier le message d'accueil</button>
           <button class="btn btn-ghost btn-sm" id="post-archives">Installer l’en-tête des archives</button>
+          <button class="btn btn-ghost btn-sm" id="assistant-diag">Diagnostic de l’assistant (le bot répond-il aux messages ?)</button>
           <button class="btn btn-ghost btn-sm" id="post-doc-archives">Installer le salon « Mes archives » (documents des entreprises)</button>
           <p class="hint" style="margin:0">Publie dans le salon d'accueil un message avec des boutons vers la prise de rendez-vous, les demandes et l'espace client. Pensez à l'épingler.</p>
           <div id="tools-out" class="muted" style="font-size:.88rem"></div></div></aside></div>`;
@@ -679,6 +680,12 @@ const loaders = {
     });
     $('#post-archives').onclick = e => withLoading(e.currentTarget, async () => {
       try { const r = await api('/admin/archives/header', { method: 'POST' }); $('#tools-out').innerHTML = `<p style="color:var(--ok)">En-tête des archives ${r.created ? 'publié et épinglé' : 'mis à jour'} dans le salon des archives.</p>`; } catch (err) { $('#tools-out').innerHTML = `<p style="color:var(--danger)">${esc(err.message)}</p>`; }
+    });
+    $('#assistant-diag').onclick = e => withLoading(e.currentTarget, async () => {
+      try { const r = await api('/admin/assistant/scan', { method: 'POST' });
+        $('#tools-out').innerHTML = `<p style="margin:0 0 6px">${r.last_run ? `Dernier passage de la tâche planifiée : ${esc(new Date(r.last_run).toLocaleString('fr-FR'))}.` : '<b>La tâche planifiée n’est jamais passée</b> : vérifiez cron-job.org.'}${r.configured ? '' : ' Aucun « Salon de l’assistant » renseigné ci-dessus (les salons d’entreprise et des clients sont surveillés d’office).'}</p>
+          <ul class="list-plain">${r.channels.map(c => `<li style="display:block"><b>${esc(c.name)}</b> <span class="muted">${esc(c.id)}</span><br><span style="color:${c.ok ? 'var(--ok)' : '#D9A55B'}">${esc(c.text)}</span></li>`).join('') || '<li>Aucun salon surveillé.</li>'}</ul>`;
+      } catch (err) { $('#tools-out').innerHTML = `<p class="form-error">${esc(err.message)}</p>`; }
     });
     $('#post-doc-archives').onclick = e => withLoading(e.currentTarget, async () => {
       try { const r = await api('/admin/doc-archives/panel', { method: 'POST' }); $('#tools-out').innerHTML = `<p style="color:var(--ok)">Salon « Mes archives » ${r.created ? 'installé : message publié et épinglé' : 'mis à jour'}. Chaque patron y clique sur « Voir mes archives » et voit, lui seul, les documents de ses entreprises.</p>`; }

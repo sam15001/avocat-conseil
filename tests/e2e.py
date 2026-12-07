@@ -1388,6 +1388,11 @@ with sync_playwright() as p:
     rep = messages(AS)
     check('« Je veux un contrat cdi » : le bot répond avec le bouton du formulaire CDI ; la conversation et les bots sont ignorés', sc['replies'] == 2 and any('wz:go:CDI' in json.dumps(x) and x.get('message_reference', {}).get('message_id') == '900000000000000002' for x in rep) and any('wz:start:rdv' in json.dumps(x) for x in rep), (sc, rep))
     check('… rien n’est traité deux fois', cron_()['replies'] == 0)
+    dg = api(d, '/admin/assistant/diagnostic')[1]
+    check('Diagnostic de l’assistant : salon accessible, dernier passage connu', dg['last_run'] and any(x['id'] == AS and x['ok'] for x in dg['channels']), dg)
+    mock_post(AS, {'id': '900000000000000006', 'content': '', 'author': {'id': j3d}})
+    st, dg = api(d, '/admin/assistant/scan', 'POST')
+    check('… texte des messages invisible : « Message Content Intent » à activer', any(x['id'] == AS and not x['ok'] and 'Message Content Intent' in x['text'] for x in dg['channels']), dg)
     o = interaction({'type': 3, 'data': {'custom_id': 'wz:go:CDI', 'component_type': 2}, 'member': member(j3d, [])})
     check('… le bouton ouvre le formulaire en privé', o['type'] == 4 and o['data']['flags'] == 64 and ('wz:co' in json.dumps(o) or 'wz:page:0' in json.dumps(o)), json.dumps(o, ensure_ascii=False)[:300])
     o = interaction({'type': 3, 'data': {'custom_id': 'wz:go:CDD', 'component_type': 2}, 'member': member(JADE, [])})

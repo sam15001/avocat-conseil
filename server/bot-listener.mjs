@@ -78,30 +78,57 @@ async function watched() {
   return [...new Set(ids)].slice(0, 60);
 }
 
-// Tâche planifiée : nouveaux messages depuis le dernier passage → réponse avec le bon bouton
+// Tâche planifiée : nouveaux messages depuis le dernier passage → réponse avec le bon bouton.
+// Diagnostic par salon (accès, texte lisible ou non, réponses) gardé pour Administration › Paramètres.
 export async function scanMessages() {
   if (!process.env.DISCORD_BOT_TOKEN) return { ok: false, skipped: 'no-token' };
   const me = process.env.DISCORD_APPLICATION_ID;
   const last = (await rtdb.get('meta/assistant_last').catch(() => null)) || {};
-  const out = { channels: 0, replies: 0, errors: 0 };
+  const out = { channels: 0, replies: 0, errors: 0, details: [] };
+  const recent = Date.now() - 3 * 60_000;
   for (const ch of await watched()) {
     out.channels++;
-    const prev = last[ch];
+    const prev = last[ch], d = { channel: ch, read: 0, empty: 0, replies: 0, status: 200 };
     const r = await discordFetch(`/channels/${ch}/messages?limit=20${prev ? `&after=${prev}` : ''}`);
-    if (!r.ok || !Array.isArray(r.data)) { out.errors++; continue; }
+    if (!r.ok || !Array.isArray(r.data)) { out.errors++; d.status = r.status || 0; d.code = r.data?.code ?? null; out.details.push(d); continue; }
     const msgs = r.data.sort((a, b) => (BigInt(a.id) < BigInt(b.id) ? -1 : 1));
     if (msgs.length) last[ch] = msgs.at(-1).id;
-    if (!prev) continue; // premier passage : point de départ, aucun ancien message traité
     for (const m of msgs) {
+      // Premier passage sur un salon : seuls les messages des 3 dernières minutes sont traités (pas l'historique)
+      if (!prev && Date.parse(m.timestamp || 0) < recent) continue;
       if (m.author?.bot || m.author?.id === me || m.webhook_id) continue;
+      d.read++;
       const mentioned = (m.mentions || []).some(x => x.id === me);
+      if (!String(m.content || '').trim() && !m.attachments?.length && !m.embeds?.length) d.empty++;
       const intent = detectIntent(String(m.content || '').replace(/<@!?\d+>/g, ' '), mentioned) || (mentioned ? { kind: 'menu' } : null);
       if (!intent) continue;
       const sent = await postMessage(ch, { ...intentReply(intent, m.author.id), message_reference: { message_id: m.id, fail_if_not_exists: false } });
-      if (sent?.ok) out.replies++; else out.errors++;
+      if (sent?.ok) { out.replies++; d.replies++; } else { out.errors++; d.status = sent?.status || 0; d.code = sent?.data?.code ?? null; d.send_failed = true; }
     }
+    out.details.push(d);
   }
   await rtdb.put('meta/assistant_last', last).catch(() => null);
-  return { ok: true, ...out };
+  const diag = (await rtdb.get('meta/assistant_diag').catch(() => null)) || {};
+  for (const d of out.details) diag[d.channel] = { ...(diag[d.channel] || {}), ...d, at: new Date().toISOString(), ...(d.read ? { last_read_at: new Date().toISOString(), last_empty: d.empty === d.read } : {}) };
+  await rtdb.put('meta/assistant_diag', diag).catch(() => null);
+  await rtdb.put('meta/assistant_run', { at: new Date().toISOString(), channels: out.channels, replies: out.replies, errors: out.errors }).catch(() => null);
+  return { ok: true, channels: out.channels, replies: out.replies, errors: out.errors };
 }
 
+// Diagnostic lisible : pourquoi le bot ne répond pas dans tel salon
+export async function assistantDiagnostic() {
+  const s = await getSettings();
+  const assistant = String(s.channel_assistant || '').split(/[\s,;]+/).filter(Boolean);
+  const [ids, diag, run, cos, users] = await Promise.all([watched(), rtdb.get('meta/assistant_diag').catch(() => null), rtdb.get('meta/assistant_run').catch(() => null), all('companies'), all('users')]);
+  const name = id => assistant.includes(id) ? 'Salon de l’assistant' : cos.find(c => c.channel_id === id)?.name ? `Salon de ${cos.find(c => c.channel_id === id).name}` : users.find(u => u.channel_id === id) ? 'Salon privé d’un client' : 'Salon';
+  const why = d => {
+    if (!d) return { ok: false, text: 'Pas encore lu : la tâche planifiée (cron-job.org, chaque minute) n’est pas passée depuis l’ajout de ce salon.' };
+    if (d.status === 0) return { ok: false, text: 'Le bot n’a pas pu joindre Discord.' };
+    if (d.code === 50001 || d.status === 403) return { ok: false, text: d.send_failed ? 'Le bot lit le salon mais n’a pas le droit d’y répondre : donnez-lui « Envoyer des messages » et « Intégrer des liens ».' : 'Le bot ne voit pas ce salon : ajoutez-le aux permissions avec « Voir le salon » et « Voir les anciens messages ».' };
+    if (d.code === 10003 || d.status === 404) return { ok: false, text: 'Salon introuvable : identifiant faux ou salon supprimé.' };
+    if (d.last_empty) return { ok: false, text: 'Le bot reçoit les messages mais sans leur texte : activez « Message Content Intent » (discord.com/developers › Bot), ou mentionnez le bot (@bot) dans le message.' };
+    return { ok: true, text: d.last_read_at ? `Fonctionne : dernier message lu le ${new Date(d.last_read_at).toLocaleString('fr-FR', { timeZone: 'Europe/Paris' })}.` : 'Accès correct ; aucun nouveau message depuis l’activation.' };
+  };
+  return { last_run: run?.at || null, channels: ids.map(id => ({ id, name: name(id), ...why(diag?.[id]) })),
+    configured: assistant.length > 0, token: !!process.env.DISCORD_BOT_TOKEN };
+}
