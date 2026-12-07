@@ -129,6 +129,15 @@ export async function assistantDiagnostic() {
     if (d.last_empty) return { ok: false, text: 'Le bot reçoit les messages mais sans leur texte : activez « Message Content Intent » (discord.com/developers › Bot), ou mentionnez le bot (@bot) dans le message.' };
     return { ok: true, text: d.last_read_at ? `Fonctionne : dernier message lu le ${new Date(d.last_read_at).toLocaleString('fr-FR', { timeZone: 'Europe/Paris' })}.` : 'Accès correct ; aucun nouveau message depuis l’activation.' };
   };
-  return { last_run: run?.at || null, channels: ids.map(id => ({ id, name: name(id), ...why(diag?.[id]) })),
+  // Vérification en direct : Discord renvoie une liste vide (sans erreur) quand le bot n'a pas « Voir les anciens messages »
+  const live = async id => {
+    const [c, m] = await Promise.all([discordFetch(`/channels/${id}`), discordFetch(`/channels/${id}/messages?limit=1`)]);
+    if (!c.ok) return null;
+    if (c.data?.last_message_id && m.ok && Array.isArray(m.data) && !m.data.length) return { ok: false, text: 'Le bot voit le salon mais pas ses messages : donnez-lui « Voir les anciens messages » (Read Message History) dans les permissions du salon.' };
+    if (m.ok && m.data?.[0] && !m.data[0].author?.bot && !String(m.data[0].content || '').trim() && !m.data[0].attachments?.length && !m.data[0].embeds?.length) return { ok: false, text: 'Le bot lit les messages mais sans leur texte : activez « Message Content Intent » (discord.com/developers › Bot) puis enregistrez.' };
+    return null;
+  };
+  const checks = await Promise.all(ids.map(id => live(id).catch(() => null)));
+  return { last_run: run?.at || null, channels: ids.map((id, n) => ({ id, name: name(id), ...(checks[n] || why(diag?.[id])) })),
     configured: assistant.length > 0, token: !!process.env.DISCORD_BOT_TOKEN };
 }
