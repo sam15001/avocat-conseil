@@ -1812,6 +1812,7 @@ with sync_playwright() as p:
     cn_ = oc_['case']['number'] if st == 201 else ''
     dv_ = api(a1, f'/cases/{cn_}')[1]
     check('Dossier : la note de préparation y est versée (équipe), invisible pour le client', any(x['title'] == 'Restitution du PPA — DOJ' for x in dv_['case'].get('prep_notes') or []) and 'prep_notes' not in api(c, f'/cases/{cn_}')[1]['case'])
+    check('… la stratégie de la note ne passe pas dans la description visible par le client', 'Délivré avant le DEFCON' not in api(c, f'/cases/{cn_}')[1]['case']['description'])
     check('… journal interne : « Note de préparation versée au dossier »', any('versée au dossier' in (e.get('message') or '') and e['internal'] for e in dv_['events']))
     check('… note versée au dossier : suppression réservée à la direction', api(a1, f"/lawyer/notes/{nt['note']['id']}", 'DELETE')[0] == 403)
     check('… verser une note à un dossier qui n’est pas le sien : refusé', api(a2, '/lawyer/notes', 'POST', {'title': 'Test', 'case_number': cn_})[0] == 403)

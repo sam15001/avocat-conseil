@@ -110,9 +110,8 @@ export async function caseFromNote(n, user, b) {
   const service = [b.service, ...(n.services || [])].find(x => x && active.some(s => s.name === x)) || null;
   const t = now(), seq = await nextId('case_number');
   const title = String(n.title || 'Dossier').slice(0, 140);
-  const body = String(n.body || '').replace(/^## /gm, '').trim();
   const c = await insert('cases', { number: `AC-${t.slice(0, 4)}-${String(seq).padStart(4, '0')}`, client_id: client.id, client_kind: 'particulier', company: null, company_id: null,
-    domain, service, title, description: (body.length >= 30 ? body : `${title}. Dossier ouvert par ${user.rp_name || user.username} depuis ses notes de préparation.`).slice(0, 6000), status: 'recue', lawyer_id: null, lawyer_accepted: null, updated_at: t });
+    domain, service, title, description: `${title}. Dossier ouvert par ${user.rp_name || user.username}, avocat du cabinet. Les éléments de préparation sont conservés dans les notes internes du dossier.`.slice(0, 6000), status: 'recue', lawyer_id: null, lawyer_accepted: null, updated_at: t });
   await addEvent(c.id, { actor_id: user.id, type: 'created', to_status: 'recue', message: `Dossier ouvert par ${user.rp_name || user.username} pour ${nameOf(client)}` });
   await assignCase(c, user.id, user, { selfTake: true });
   await update('lawyer_notes', n.id, { case_number: c.number, client_id: client.id, client: n.client || nameOf(client), updated_at: now() });
