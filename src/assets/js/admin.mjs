@@ -656,6 +656,7 @@ const loaders = {
           <button class="btn btn-ghost btn-sm" id="test-channels">Tester les salons</button>
           <button class="btn btn-ghost btn-sm" id="post-welcome">Publier le message d'accueil</button>
           <button class="btn btn-ghost btn-sm" id="post-archives">Installer l’en-tête des archives</button>
+          <button class="btn btn-ghost btn-sm" id="post-doc-archives">Installer le salon « Mes archives » (documents des entreprises)</button>
           <p class="hint" style="margin:0">Publie dans le salon d'accueil un message avec des boutons vers la prise de rendez-vous, les demandes et l'espace client. Pensez à l'épingler.</p>
           <div id="tools-out" class="muted" style="font-size:.88rem"></div></div></aside></div>`;
     // Permissions du bot : liste cochée et bouton pour les lui donner en un clic (nouvelle autorisation Discord)
@@ -678,6 +679,10 @@ const loaders = {
     });
     $('#post-archives').onclick = e => withLoading(e.currentTarget, async () => {
       try { const r = await api('/admin/archives/header', { method: 'POST' }); $('#tools-out').innerHTML = `<p style="color:var(--ok)">En-tête des archives ${r.created ? 'publié et épinglé' : 'mis à jour'} dans le salon des archives.</p>`; } catch (err) { $('#tools-out').innerHTML = `<p style="color:var(--danger)">${esc(err.message)}</p>`; }
+    });
+    $('#post-doc-archives').onclick = e => withLoading(e.currentTarget, async () => {
+      try { const r = await api('/admin/doc-archives/panel', { method: 'POST' }); $('#tools-out').innerHTML = `<p style="color:var(--ok)">Salon « Mes archives » ${r.created ? 'installé : message publié et épinglé' : 'mis à jour'}. Chaque patron y clique sur « Voir mes archives » et voit, lui seul, les documents de ses entreprises.</p>`; }
+      catch (err) { $('#tools-out').innerHTML = `<p class="form-error">${esc(err.message)}</p>`; }
     });
     $('#post-welcome').onclick = e => withLoading(e.currentTarget, async () => {
       try { await api('/admin/discord/welcome', { method: 'POST' }); $('#tools-out').innerHTML = '<p style="color:var(--ok)">Message d’accueil publié. Épinglez-le dans le salon (clic droit → Épingler).</p>'; toast('Message d’accueil publié.'); }

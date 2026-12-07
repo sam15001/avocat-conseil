@@ -314,7 +314,7 @@ with sync_playwright() as p:
     st, _ = api(c2, f'/appointments/{ap2["appointment"]["id"]}/cancel', 'POST')
     check('Annulation d’un rendez-vous par le citoyen', st == 200 and '20:00' in [s['time'] for s in api(c2, f'/public/slots?lawyer={a1_id}&date={day.isoformat()}')[1]['slots']])
     check('Citoyen ne peut pas annuler le RDV d’autrui', api(c2, f'/appointments/1/cancel', 'POST')[0] == 404)
-    a1.goto(f'{BASE}/espace-avocat.html#calendrier'); a1.wait_for_selector('.agenda-day')
+    a1.goto(f'{BASE}/espace-avocat.html#calendrier'); a1.wait_for_selector('.grid-main .agenda-day')
     check('Portefeuille : 1er RDV rattache le client à l’avocat', api(c2, '/me')[1]['user']['referent']['id'] == a1_id)
     st, auto = api(c, '/cases', 'POST', {'domain': 'penal', 'service': 'Demande de réduction de peine', 'title': 'Réduction de peine suite audience', 'description': 'Je souhaite demander une réduction de peine après ma condamnation du mois dernier.'})
     ad = api(a1, f"/cases/{auto['case']['number']}")
@@ -326,7 +326,7 @@ with sync_playwright() as p:
     check('Portefeuille d’un autre avocat : seulement ses clients', [x['name'] for x in api(a2, '/lawyer/portfolio')[1]['clients']] == ['Jade Morel'])
     a1.goto(f'{BASE}/espace-avocat.html#portefeuille'); a1.wait_for_selector('.portfolio-client'); a1.screenshot(path=f'{SHOTS}/07c-avocat-portefeuille.png', full_page=True)
     check('Rendez-vous visible dans le calendrier de l’avocat', True)
-    a1.goto(f'{BASE}/espace-avocat.html#calendrier'); a1.wait_for_selector('.agenda-day')
+    a1.goto(f'{BASE}/espace-avocat.html#calendrier'); a1.wait_for_selector('.grid-main .agenda-day')
     check('Calendrier : client et prestation affichés', 'Tony Moretti' in a1.content() and "Contestation d'une mise en accusation" in a1.content())
     a1.screenshot(path=f'{SHOTS}/07b-avocat-calendrier.png', full_page=True)
     c.goto(f'{BASE}/espace-client.html#tableau'); c.wait_for_selector('.kpi-cards')
@@ -1278,6 +1278,27 @@ with sync_playwright() as p:
     tri = flat(pdf_text(d, f"/contracts/{dri['contract']['id']}/pdf"))
     check('PDF : règlement complet (sécurité, droit de retrait, sanctions, droits de la défense, harcèlement) + règles « vie nocturne » d’office (CP 430-3, 320-4), 2 signatures seulement', all(x in tri for x in ['DROIT DE RETRAIT', 'PROCÉDURE DISCIPLINAIRE', 'HARCÈLEMENT', '230-2', '320-4', 'Utiliser son téléphone en salle', 'Rappel à l’ordre']) and '430-3' in tri and '410-4' in tri and 'LE SALARIÉ' not in tri and 'POUR LE CABINET' in tri, tri[-1200:])
     check('Un avocat valide le document depuis le site', api(a1, f"/admin/contracts/{dri['contract']['id']}/validate", 'POST')[1].get('status') == 'valide')
+
+    print('\n[Salon Discord « Mes archives »]')
+    api(d, '/admin/settings', 'PUT', {'settings': {'channel_doc_archives': '300000000000000077'}})
+    st, pn = api(d, '/admin/doc-archives/panel', 'POST')
+    check('Salon « Mes archives » : message avec bouton publié', st == 200 and pn['created'] and any('Voir mes archives' in json.dumps(x, ensure_ascii=False) for x in messages('300000000000000077')), (st, pn))
+    j3d = api(j3, '/me')[1]['user']['discord_id']
+    o = interaction({'type': 3, 'data': {'custom_id': 'arch:open', 'component_type': 2}, 'member': member(j3d, [])})
+    oj = json.dumps(o, ensure_ascii=False)
+    check('… un patron voit en privé (éphémère) seulement SES entreprises', o['data']['flags'] == 64 and 'Vanilla Unicorn' in oj and 'Premium Deluxe' not in oj and 'Dominion' not in oj, oj[:400])
+    if o['data'].get('components') and o['data']['components'][0]['components'][0].get('custom_id') == 'arch:co':
+        o = interaction({'type': 3, 'data': {'custom_id': 'arch:co', 'component_type': 3, 'values': [str(vu['id'])]}, 'member': member(j3d, [])})
+    lj = json.dumps(o, ensure_ascii=False)
+    check('… liste des documents de l’entreprise avec leur état', dri['contract']['ref'] in lj and 'Vanilla Unicorn' in lj, lj[:400])
+    o = interaction({'type': 3, 'data': {'custom_id': f"arch:doc:{vu['id']}", 'component_type': 3, 'values': [str(dri['contract']['id'])]}, 'member': member(j3d, [])})
+    dj = json.dumps(o, ensure_ascii=False)
+    check('… fiche du document : état, signatures et lien vers le PDF', o['type'] == 7 and f"/api/contracts/{dri['contract']['id']}/pdf" in dj and 'Signatures' in dj, dj[:400])
+    cd_ = api(c, '/me')[1]['user']['discord_id']
+    o = interaction({'type': 3, 'data': {'custom_id': 'arch:open', 'component_type': 2}, 'member': member(cd_, [])})
+    check('… un autre client ne voit pas les archives du Vanilla Unicorn', 'Vanilla Unicorn' not in json.dumps(o, ensure_ascii=False) and o['data']['flags'] == 64, json.dumps(o, ensure_ascii=False)[:300])
+    o = interaction({'type': 3, 'data': {'custom_id': f"arch:doc:{vu['id']}", 'component_type': 3, 'values': [str(dri['contract']['id'])]}, 'member': member(cd_, [])})
+    check('… même en forgeant la demande', dri['contract']['ref'] not in json.dumps(o, ensure_ascii=False))
 
     print('\n[Profil d’entreprise et archives documentaires]')
     PROF = {'activite': 'Club de nuit et cabaret', 'effectif': '12', 'niveaux': 'Gérant\nResponsable de salle\nDanseuses et serveurs', 'materiel': 'Caisse enregistreuse\nTalkies-walkies',

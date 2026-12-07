@@ -72,6 +72,14 @@ route('POST', '/api/admin/archives/header', async () => {
   return json(r);
 }, { auth: 2 });
 
+// Salon « Mes archives » : message épinglé avec le bouton de consultation privée
+route('POST', '/api/admin/doc-archives/panel', async () => {
+  const { ensureArchivePanel } = await import('../doc-archive-panel.mjs');
+  const r = await ensureArchivePanel();
+  if (!r.ok) fail(400, r.skipped === 'no-channel' ? 'Indiquez d’abord le salon « Mes archives » dans Paramètres.' : r.code === 50001 ? 'Le bot ne voit pas ce salon : ajoutez-le aux permissions du salon (Voir le salon, Envoyer des messages).' : `Discord a refusé le message (erreur ${r.status}${r.code ? ` · code ${r.code}` : ''}).`);
+  return json(r);
+}, { auth: 2 });
+
 // Vérifier un acte : code d'un compte-rendu (DLF-XXXXXX) ou référence d'un contrat (AC-CT-… / AC-DOC-…). Aucune donnée sensible.
 route('GET', '/api/verify', async ({ query }) => {
   const code = String(query.get('code') || '').trim().toUpperCase();
