@@ -170,13 +170,12 @@ export const ASSIST = {
   attestation: { suggest: { motif: ['Demande de logement', 'Démarche administrative', 'Ouverture de compte bancaire'] } },
   solde: { scenarios: [{ label: 'Fin de contrat classique', set: { detail: 'Salaire de la dernière semaine : [montant] $\nPrimes et commissions dues : [montant] $\nIndemnité de fin de contrat : [montant] $' } }] },
   reglement_interieur: {
-    help: { interdits: 'Si l’entreprise vend de l’alcool, du tabac ou exploite des jeux, rappelez l’interdiction aux moins de 21 ans (Code pénal, art. 430-3 à 430-5).' },
-    scenarios: [{ label: 'Règlement complet', set: {
-      horaires: 'Les horaires sont fixés par le planning publié chaque semaine. Tout retard ou absence est signalé à la direction avant la prise de service.',
+    help: { interdits: 'Les règles et interdictions propres à l’activité de l’entreprise (et à ses activités secondaires) sont ajoutées automatiquement au PDF : n’ajoutez ici que ce qui est propre à cette entreprise.', sanctions: 'Laissé vide : échelle complète de 6 sanctions. L’Employeur ne pourra prononcer que les sanctions de cette liste.' },
+    scenarios: [{ label: 'Règles maison usuelles', set: {
+      horaires: 'Les horaires sont fixés par le planning publié chaque semaine. Le salarié prend son service à l’heure et ne le quitte pas avant la relève.',
       tenue: 'Tenue de service fournie par l’entreprise, propre et complète. Badge ou signe distinctif porté en permanence pendant le service.',
-      interdits: 'Consommation d’alcool ou de stupéfiants pendant le service\nPort d’arme non autorisé dans les locaux\nUsage du matériel de l’entreprise à des fins personnelles\nDivulgation d’informations sur les clients ou l’entreprise',
-      sanctions: 'Selon la gravité : avertissement écrit, mise à pied disciplinaire, licenciement. Toute sanction est précédée d’un entretien avec le salarié.' } }],
-    suggest: { interdits: [{ t: 'Vente d’alcool ou de tabac à une personne de moins de 21 ans, ou par un salarié de moins de 21 ans (Code pénal, art. 430-3 et 430-4)', sector: ['restauration', 'nuit', 'casino', 'commerce'] }, { t: 'Accès aux jeux d’argent des moins de 21 ans (Code pénal, art. 430-5)', sector: 'casino' }, 'Encaissement en dehors de la caisse de l’entreprise'] }
+      specifiques: 'Le téléphone personnel n’est pas utilisé devant la clientèle\nLe salarié prévient la direction de toute absence au moins 2 heures avant son service' } }],
+    suggest: { interdits: ['Encaisser en dehors de la caisse de l’entreprise', 'Utiliser le matériel de l’entreprise à des fins personnelles', 'Divulguer des informations sur les clients ou l’entreprise'], specifiques: ['Pause de 15 minutes par tranche de 4 heures de service', 'Repas du personnel pris en dehors des heures d’affluence'] }
   },
   promotion: { suggest: { missions: ['Encadrer l’équipe de [service]', 'Établir les plannings', 'Contrôler la caisse en fin de service'] } },
   iipp: {

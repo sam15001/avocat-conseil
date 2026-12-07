@@ -1276,7 +1276,7 @@ with sync_playwright() as p:
     check('Règlement intérieur (sans autre signataire) : directement en validation, sans lien', st == 201 and dri['contract']['status'] == 'validation' and dri['sign_link'] is None, (st, dri))
     check('… le cabinet reçoit le bouton « Valider »', any('cvalid:' in json.dumps(x) and dri['contract']['ref'] in json.dumps(x) for x in messages(CH['requests'])))
     tri = flat(pdf_text(d, f"/contracts/{dri['contract']['id']}/pdf"))
-    check('PDF : obligations du secteur « vie nocturne » d’office (CP 430-3), 2 signatures seulement', '430-3' in tri and '410-4' in tri and 'LE SALARIÉ' not in tri and 'POUR LE CABINET' in tri, tri[-1200:])
+    check('PDF : règlement complet (sécurité, droit de retrait, sanctions, droits de la défense, harcèlement) + règles « vie nocturne » d’office (CP 430-3, 320-4), 2 signatures seulement', all(x in tri for x in ['DROIT DE RETRAIT', 'PROCÉDURE DISCIPLINAIRE', 'HARCÈLEMENT', '230-2', '320-4', 'Utiliser son téléphone en salle', 'Rappel à l’ordre']) and '430-3' in tri and '410-4' in tri and 'LE SALARIÉ' not in tri and 'POUR LE CABINET' in tri, tri[-1200:])
     check('Un avocat valide le document depuis le site', api(a1, f"/admin/contracts/{dri['contract']['id']}/validate", 'POST')[1].get('status') == 'valide')
 
     print('\n[Profil d’entreprise et archives documentaires]')
@@ -1287,7 +1287,7 @@ with sync_playwright() as p:
     check('… enregistré par son représentant', st == 200 and pr['profile']['effectif'] == '12', pr)
     st, dri2 = api(j3, '/documents', 'POST', {**RI, 'fields': {**RI['fields'], 'horaires': '', 'tenue': ''}})
     t2 = flat(pdf_text(j3, f"/contracts/{dri2['contract']['id']}/pdf"))
-    check('Règlement intérieur adapté au profil : présentation, hiérarchie, matériel, sécurité, signalement', st == 201 and all(x in t2 for x in ['Club de nuit et cabaret', 'Responsable de salle', 'UTILISATION DU MATÉRIEL', 'SÉCURITÉ ET PRÉVENTION', 'SIGNALEMENT', 'CONFIDENTIALITÉ']), t2[1200:3500])
+    check('Règlement intérieur adapté au profil : présentation, hiérarchie, matériel, sécurité, signalement', st == 201 and all(x in t2 for x in ['Club de nuit et cabaret', 'Responsable de salle', 'Talkies-walkies', 'Transport des recettes', 'PROTECTION ET SIGNALEMENT', 'CONFIDENTIALITÉ']), t2[1200:3500])
     ar = api(j3, '/doc-archives')[1]
     gv = next((x for x in ar['groups'] if x['id'] == vu['id']), {'docs': []})
     check('Archives : le règlement validé y figure, classé et « Signé et validé »', any(x['id'] == dri['contract']['id'] and x['state'] == 'signe' and x['category'] for x in gv['docs']), gv['docs'][:3])
@@ -1386,6 +1386,8 @@ with sync_playwright() as p:
     mine_d = [x for x in api(d, '/contracts/mine')[1]['contracts'] if x['status'] == 'entreprise' and x.get('doc') == 'convocation_ag']
     check('Signature vue en jeu : proposée à l’équipe pour un document en attente du client', len(mine_d) >= 1 and mine_d[0].get('can_offline') is True, mine_d[:1])
     check('… jamais proposée à un client', not any(x.get('can_offline') for x in api(j3, '/contracts/mine')[1]['contracts']))
+    d.goto(BASE + '/administration.html#contrats'); d.wait_for_selector(f'[data-off="{mine_d[0]["id"]}"]')
+    check('… aussi dans Administration › Contrats', 'place du client' in d.inner_text(f'[data-off="{mine_d[0]["id"]}"]'))
     d.goto(BASE + '/espace-client.html#contrats'); d.reload(); d.wait_for_selector(f'[data-off="{mine_d[0]["id"]}"]')
     check('… bouton « Signer à la place du client (vu en jeu) » dans la liste des documents', 'place du client' in d.inner_text(f'[data-off="{mine_d[0]["id"]}"]'))
     d.click(f'[data-off="{mine_d[0]["id"]}"]'); d.wait_for_selector('.modal #of-m'); d.fill('.modal #of-n', 'Tony Moretti'); d.fill('.modal #of-p', 'Signé au casino le 6/12')

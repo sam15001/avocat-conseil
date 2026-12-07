@@ -1,4 +1,6 @@
 import { reglementSections } from './company-profile.mjs';
+import { reglementBody } from './reglement.mjs';
+import { sectorsOf } from './sectors.mjs';
 // Modules documentaires du cabinet (hors CDI/CDD/CTT) : champs à remplir et texte de chaque document.
 // Partagé entre le serveur (PDF) et le navigateur (formulaire). Le nom « service » est celui du catalogue des prestations :
 // il fixe le prix du module. Seuls des textes publiés sur LégiFrat sont cités (CGI 220-3, 220-4 ; Code pénal 340-3, 410-4 ;
@@ -380,20 +382,15 @@ export const DOCS = [
     fields: [D('sortie', 'Date de fin du contrat'), TA('detail', 'Détail des sommes (une ligne par somme)', { placeholder: 'Salaire de la dernière semaine : 2 500 $' }), M('total', 'Total versé ($)'), S('mode', 'Mode de paiement', ['virement', 'espèces', 'chèque'])],
     body: (f, c) => [['Reçu', [`Je soussigné(e) ${sal(c)} reconnais avoir reçu de l’Entreprise ${c.company}, à l’occasion de la fin de mon contrat le ${dFr(f.sortie)}, la somme totale de ${$$(f.total)} par ${f.mode}, pour solde de tout compte.`, 'Détail des sommes :', ...bullets(f.detail),
       'Le présent reçu est établi en deux exemplaires. Il peut être contesté dans les 7 jours suivant sa signature. Chaque partie le conserve avec ses justificatifs (CGI, art. 220-3).']]] },
-  { key: 'reglement_interieur', sectorRules: true, family: 'rh', service: 'Règlement intérieur d\'entreprise', title: 'Règlement intérieur', party: NONE,
-    fields: [TA('horaires', 'Horaires et présence', { required: false, placeholder: 'Laissé vide : repris du profil de l’entreprise' }), TA('tenue', 'Tenue et comportement', { required: false, placeholder: 'Laissé vide : repris du profil de l’entreprise' }), TA('interdits', 'Interdictions (une par ligne)'), TA('sanctions', 'Échelle des sanctions (une par ligne)', { placeholder: 'Rappel à l’ordre\nAvertissement\nMise à pied\nLicenciement' }), D('effet', 'Entrée en vigueur')],
-    body: (f, c) => { const P = c.company_profile || {}, R = reglementSections(P, c.company); return [
-      ['Objet', [`Le présent règlement fixe les règles de vie et de travail applicables à tous les membres de l’Entreprise ${c.company}. Il est porté à la connaissance de chacun dès son arrivée.`]],
-      ...(R.intro.length ? [['Présentation de l’Entreprise', R.intro]] : []),
-      ...R.blocks.filter(b => b[0] === 'Organisation interne et hiérarchie'),
-      ['Horaires et présence', [f.horaires || P.horaires || 'Les horaires de service sont fixés par la direction et communiqués à chaque salarié. Toute absence ou retard est signalé au plus tôt.']],
-      ['Tenue et comportement', [f.tenue || P.tenue || 'Le salarié adopte une tenue correcte et un comportement courtois envers la clientèle, ses collègues et sa hiérarchie.', 'L’Entreprise fournit gratuitement une tenue portant son nom ou son logo, portée au contact du public (décret n° 2026-011).']],
-      ...R.blocks.filter(b => b[0] !== 'Organisation interne et hiérarchie'),
-      ['Confidentialité', ['Les informations sur la clientèle, les prix, les stocks, les fonds et l’organisation de l’Entreprise sont confidentielles. Elles ne sont communiquées à aucun tiers, pendant le contrat comme après son terme.']],
-      ['Signalement', ['Tout salarié témoin d’un manquement grave (vol, violence, harcèlement, fraude) le signale à la direction, qui l’examine sans délai. Aucun salarié ne peut être sanctionné pour un signalement fait de bonne foi.']],
-      ['Interdictions', bullets(f.interdits).concat(['Tout vol, détournement de fonds ou faux document est également sanctionné pénalement (Code pénal, art. 410-4 et 340-3).'])],
-      ['Sanctions', ['Selon la gravité des faits, l’Employeur peut prononcer :', ...bullets(f.sanctions), 'Toute sanction est notifiée par écrit au salarié, qui peut présenter ses explications avant qu’elle soit prononcée.']],
-      ['Entrée en vigueur', [`Le présent règlement entre en vigueur le ${dFr(f.effet)}. Il peut être modifié par la direction ; chaque modification est communiquée à l’équipe.`]]]; } },
+  { key: 'reglement_interieur', family: 'rh', service: 'Règlement intérieur d\'entreprise', title: 'Règlement intérieur', party: NONE,
+    // Contenu complet : hygiène et sécurité, discipline, sanctions, droits de la défense, harcèlement — adapté aux activités de l'entreprise
+    fields: [D('effet', 'Date d’entrée en vigueur'), TA('horaires', 'Horaires de service', { required: false, placeholder: 'Laissé vide : repris du profil de l’entreprise, ou règle générale' }),
+      TA('tenue', 'Tenue de travail', { required: false, placeholder: 'Laissé vide : repris du profil de l’entreprise, ou règle générale' }),
+      TA('interdits', 'Interdictions propres à l’entreprise (une par ligne)', { required: false, placeholder: 'Celles de son activité sont ajoutées automatiquement' }),
+      opt(N('map_max', 'Durée maximale d’une mise à pied disciplinaire (jours, 3 si vide)', { min: 1, max: 14, value: 3 })),
+      TA('sanctions', 'Échelle des sanctions (une par ligne, de la moins grave à la plus grave)', { required: false, placeholder: 'Laissé vide : observation, avertissement, mise à pied, rétrogradation, licenciement pour faute, pour faute grave' }),
+      opt(TA('specifiques', 'Règles complémentaires (une par ligne)'))],
+    body: (f, c) => { const P = c.company_profile || {}; return reglementBody(f, c, sectorsOf(c), reglementSections(P, c.company), P, dFr); } },
   { key: 'promotion', family: 'rh', service: 'Lettre de promotion / changement de poste', title: 'Lettre de promotion', party: SAL,
     fields: [T('ancien', 'Poste actuel'), T('nouveau', 'Nouveau poste'), M('salaire', 'Nouveau salaire par semaine ($)'), D('effet', 'Date d’effet'), TA('missions', 'Nouvelles missions (une par ligne)', { required: false })],
     body: (f, c) => [
