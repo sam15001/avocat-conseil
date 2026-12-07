@@ -1,4 +1,5 @@
 // Administration du cabinet (responsable juridique et direction)
+import { ficheClient, ficheCompany } from './fiche.mjs';
 import { api, $, $$, esc, toast, resizeImage, tabs, requireRole, roleName, statusPill, domainName, fmtDate, fmtDateTime, fmtDay, fmtShort, withLoading, modal, confirmModal, dashShell, discordBadge, kpiCard, initials, ICONS, sendToEmployee, dollars, bindMoney, fmtDots } from './app.mjs';
 import { offlineSign, offlineLabel, offlineParty } from './offline-sign.mjs';
 import { conventionModal } from './convention.mjs';
@@ -241,7 +242,7 @@ const loaders = {
         <td data-label="Secteur"><span class="pill">${esc(c.sector_label)}</span>${c.activity ? `<br><span class="muted" style="font-size:.82rem">${esc(c.activity)}</span>` : ''}</td>
         <td data-label="Représentants">${c.internal ? '<span class="muted">Direction et responsables (gratuit)</span>' : c.reps.length ? c.reps.map(r => `${esc(r.name)}${r.waiting ? ' <span class="muted" style="font-size:.78rem">(jamais connecté)</span>' : ''}<br><span class="muted" style="font-size:.78rem">${r.documents_access ? 'Accès offert (tout)' : r.access_until ? `Abonné jusqu’au ${fmtDate(r.access_until)} · ${r.modules.length <= 4 ? r.modules.map(m => `${esc(m.key)}${m.premium ? ' ★' : ''}`).join(', ') : `${r.modules.length} modules`}` : 'Aucun abonnement'}</span>`).join('<br>') : '<span class="muted">Aucun</span>'}</td>
         <td data-label="Contrats">${c.contracts}</td>
-        <td><div style="display:flex;gap:6px;flex-wrap:wrap">${c.internal ? '' : `<button class="btn btn-sm" data-co-sub="${c.id}">Abonnement</button><button class="btn btn-ghost btn-sm" data-co-conv="${c.id}">Convention</button>${c.channel_id ? `${c.channel_problem ? `<span class="pill s-refuse" title="${esc(c.channel_problem)}">Salon : envoi refusé</span>` : '<span class="pill s-cloture" title="Salon Discord lié">Salon Discord</span>'}<button class="btn btn-ghost btn-sm" data-co-test="${c.id}">Tester le salon</button><button class="btn btn-ghost btn-sm" data-co-head="${c.id}" title="Publie ou met à jour le message épinglé « Espace » avec les dossiers">En-tête du salon</button>` : `<button class="btn btn-ghost btn-sm" data-co-chan="${c.id}">Créer le salon Discord</button>`}`}<button class="btn btn-ghost btn-sm" data-co-edit="${c.id}">Modifier</button><button class="btn btn-quiet btn-sm" data-co-del="${c.id}">Supprimer</button></div></td></tr>`).join('')}
+        <td><div style="display:flex;gap:6px;flex-wrap:wrap">${c.internal ? '' : `<button class="btn btn-sm" data-co-sub="${c.id}">Abonnement</button><button class="btn btn-ghost btn-sm" data-co-conv="${c.id}">Convention</button>${c.channel_id ? `${c.channel_problem ? `<span class="pill s-refuse" title="${esc(c.channel_problem)}">Salon : envoi refusé</span>` : '<span class="pill s-cloture" title="Salon Discord lié">Salon Discord</span>'}<button class="btn btn-ghost btn-sm" data-co-test="${c.id}">Tester le salon</button><button class="btn btn-ghost btn-sm" data-co-head="${c.id}" title="Publie ou met à jour le message épinglé « Espace » avec les dossiers">En-tête du salon</button>` : `<button class="btn btn-ghost btn-sm" data-co-chan="${c.id}">Créer le salon Discord</button>`}`}${c.internal ? '' : `<button class="btn btn-ghost btn-sm" data-co-fiche="${c.id}">Fiche</button>`}<button class="btn btn-ghost btn-sm" data-co-edit="${c.id}">Modifier</button><button class="btn btn-quiet btn-sm" data-co-del="${c.id}">Supprimer</button></div></td></tr>`).join('')}
       </tbody></table></div>` : '<div class="empty"><h3>Aucune entreprise</h3><p>Ajoutez les entreprises clientes avec leur secteur d’activité (par exemple : PDM, Automobile, vente de véhicules).</p></div>'}`;
     const form = (c = {}) => `<div class="form" style="gap:16px">
       <div class="field"><label for="co-n">Nom de l’entreprise</label><input class="input" id="co-n" name="name" required maxlength="80" value="${esc(c.name || '')}" placeholder="Ex. : Premium Deluxe Motorsport"></div>
@@ -289,6 +290,7 @@ const loaders = {
     };
     $('#co-new', p).onclick = () => open();
     $$('[data-co-edit]', p).forEach(b => b.onclick = () => open(companies.find(c => c.id === +b.dataset.coEdit)));
+    $$('[data-co-fiche]', p).forEach(b => b.onclick = () => ficheCompany(+b.dataset.coFiche));
     $$('[data-co-chan]', p).forEach(b => b.onclick = async () => {
       const c = companies.find(x => x.id === +b.dataset.coChan);
       if (!await confirmModal(`Créer le salon Discord de ${c.name} ?`, `Le bot crée un salon privé dans la catégorie « Entreprises », visible seulement par ${c.reps.length ? c.reps.map(r => r.name).join(', ') : 'l’équipe du cabinet (ajoutez ensuite les représentants)'} et l’équipe du cabinet. Contrats, documents et abonnements y arriveront automatiquement.`, { confirm: 'Créer le salon' })) return;
@@ -857,6 +859,7 @@ async function clientModal(id) {
       const link = async (company_id, action) => { try { const r = await api(`/admin/clients/${c.id}/companies`, { method: 'POST', body: { company_id, action } }); toast(action === 'remove' ? `Détaché de ${r.company.name}.` : `Rattaché à ${r.company.name} : il la représente maintenant.`); d.close(); d.remove(); clientModal(c.id); loadClients(); } catch (e) { toast(e.message, 'error'); } };
       $$('[data-unlink]', d).forEach(x => x.onclick = () => link(+x.dataset.unlink, 'remove'));
       const cb = $('#cl-channel', d); if (cb) cb.onclick = async () => { try { await api(`/admin/clients/${c.id}/channel`, { method: 'POST' }); toast('Salon Discord du client créé.'); d.close(); d.remove(); clientModal(c.id); } catch (e) { toast(e.message, 'error'); } };
+      $('#cl-fiche', d).onclick = () => ficheClient(c.id);
       const lb = $('#cl-link', d); if (lb) lb.onclick = () => { const v = +$('#cl-co', d).value; if (v) link(v, 'add'); else toast('Choisissez l’entreprise.', 'error'); };
       const b = $('#cl-sub', d); if (b) b.onclick = async () => {
       const name = c.rp_name || c.global_name || c.username;
@@ -864,6 +867,7 @@ async function clientModal(id) {
       if (await subscriptionModal({ title: `Abonnement — ${name}`, who: name, url: `/admin/users/${c.id}/subscription`, companies: companies.filter(x => x.reps.some(r => r.id === c.id)).map(x => x.name) })) {
         toast(`Abonnement enregistré pour ${name}.`); d.close(); d.remove(); clientModal(c.id); } }; },
     body: `<p class="muted" style="margin-top:0">@${esc(c.username)} · Discord ${esc(c.discord_id)}${c.phone ? ` · Tél. ${esc(c.phone)}` : ''}<br>Inscrit le ${fmtDate(c.created_at)}</p>
+      <p style="margin:-4px 0 18px"><button type="button" class="btn btn-sm" id="cl-fiche">Fiche de renseignement</button></p>
       <div class="form" style="gap:12px;padding:16px;border:1px solid var(--bronze-lo);margin-bottom:22px">
         <div class="field"><label for="cl-ref">Avocat référent (portefeuille)</label>
           <select class="input" id="cl-ref" name="referent"><option value="">Aucun</option>${lawyers.filter(l => l.active || l.user_id === c.referent_lawyer_id).map(l => `<option value="${l.user_id}" ${l.user_id === c.referent_lawyer_id ? 'selected' : ''}>${esc(l.display_name)}${l.active ? '' : ' (inactif)'}</option>`).join('')}</select>

@@ -95,6 +95,7 @@ route('GET', '/api/cases/:number', async ({ params, user }) => {
     client_name: c.client_name, client_display: c.client_display, client_account_name: c.client_account_name, client_kind: c.client_kind || 'particulier', company: c.company || null, company_id: c.company_id || c.docs_company_id || null, is_owner: c.client_id === user.id, can_manage: staff
   };
   if (staff) Object.assign(out, { archived: c.archived, client_id: c.client_id, client_discord_id: c.client_discord_id, notes, prep_notes,
+    client_phone: U.get(c.client_id)?.phone || null, company_phone: c.company_id ? (await get('companies', c.company_id))?.fiche?.phone || null : null,
     client_referent_id: c.client_referent_id, client_referent_name: c.client_referent_name });
   return json({ viewer: staff ? 'staff' : rep ? 'company' : 'client', case: out, events, documents, appointments, contracts, fees: staff ? await feesOfCase(c.id) : undefined,
     archive: staff ? await (async () => { const a = (await all('archives')).find(x => x.case_id === c.id); return a ? archiveView(a, true) : null; })() : undefined,

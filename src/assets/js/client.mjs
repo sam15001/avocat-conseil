@@ -1,4 +1,5 @@
 // Espace client (citoyen)
+import './fiche.mjs';
 import { api, $, $$, esc, toast, tabs, requireRole, avatar, roleName, statusPill, domainName, fmtDate, fmtDay, withLoading, confirmModal, dropzone, uploadFiles, dashShell, discordBadge, kpiCard, firstName, fmtShort, ICONS , loadServices, groupServices } from './app.mjs';
 import { DOMAINS, DOMAIN_BY_SLUG, OTHER_SERVICE, fmtPrice, categoryPill } from './domains.mjs';
 import { contractsPanel } from './contrats.mjs';
@@ -223,7 +224,10 @@ const loaders = {
         <p class="muted" style="margin:0">Ce nom remplace votre pseudo Discord partout sur le site (dossiers, rendez-vous, notifications). Il est transmis à votre avocat.</p>
         <div class="field"><label for="p-rp">Nom et prénom RP</label><input class="input" id="p-rp" name="rp_name" maxlength="80" placeholder="ex. Michael Castellano" value="${esc(me.rp_name || '')}"></div>
         <div class="field"><label for="p-phone">Téléphone en jeu</label><input class="input" id="p-phone" name="phone" maxlength="30" value="${esc(me.phone || '')}"></div>
-        <div><button class="btn" type="submit">Enregistrer</button></div></form></div>`;
+        <div><button class="btn" type="submit">Enregistrer</button></div></form></div>
+      <div class="card" style="margin-top:22px"><h2 style="margin:0 0 6px">Fiche de renseignement</h2>
+        <p class="muted" style="margin:0 0 14px">Vos informations et vos numéros, pour que votre avocat puisse vous joindre rapidement. Elles ne sont visibles que par vous et le cabinet.</p>
+        <div style="display:flex;gap:8px;flex-wrap:wrap"><button type="button" class="btn btn-sm" data-fiche-client="me">Ma fiche de renseignement</button>${(companyData.companies || []).map(x => `<button type="button" class="btn btn-ghost btn-sm" data-fiche-co="${x.id}">Fiche de ${esc(x.name)}</button>`).join('')}</div></div>`;
     $('#profile-form').onsubmit = async e => {
       e.preventDefault();
       await withLoading($('button', e.target), async () => {

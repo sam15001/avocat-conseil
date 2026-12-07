@@ -1,6 +1,7 @@
 // Espace avocat
 import { loadServices } from './app.mjs';
 import { offlineSign, offlineLabel } from './offline-sign.mjs';
+import { ficheClient } from './fiche.mjs';
 import { api, $, $$, esc, toast, tabs, requireRole, statusPill, domainName, fmtDate, fmtDateTime, fmtDay, withLoading, confirmModal, modal, dashShell, discordBadge, kpiCard, sendToEmployee, dollars } from './app.mjs';
 import { conventionModal } from './convention.mjs';
 import { subscriptionModal } from './subscription.mjs';
@@ -405,7 +406,8 @@ const loaders = {
       <div class="kpi-cards">${kpiCard('users', clients.length, clients.length > 1 ? 'Clients suivis' : 'Client suivi', true)}${kpiCard('folder', open, 'Dossiers ouverts')}</div>
       <p class="muted" style="max-width:70ch">Vos clients restent avec vous : leurs nouveaux dossiers vous sont confiés automatiquement et ils ne peuvent prendre rendez-vous qu’avec vous. Seule l’administration peut transférer un client à un autre avocat.</p>
       ${clients.length ? clients.map(c => `<div class="portfolio-client">
-        <div class="head"><div><h3>${esc(c.name)}</h3><span class="muted" style="font-size:.85rem">@${esc(c.username)}${c.phone ? ` · Tél. ${esc(c.phone)}` : ''}</span></div>
+        <div class="head"><div><h3>${esc(c.name)}</h3><span class="muted" style="font-size:.85rem">@${esc(c.username)}${c.phone ? ` · 📞 <a href="tel:${esc(c.phone.replace(/[^\d+]/g, ''))}">${esc(c.phone)}</a>` : ' · numéro non renseigné'}</span>
+          <div style="margin-top:6px"><button type="button" class="btn btn-ghost btn-sm" data-fiche-client="${c.id}">Fiche de renseignement</button></div></div>
           <div class="muted" style="font-size:.88rem;text-align:right">${c.cases_open} dossier${c.cases_open > 1 ? 's' : ''} ouvert${c.cases_open > 1 ? 's' : ''} · ${c.cases_total} au total<br>${c.next_appointment ? `Prochain RDV : ${esc(fmtDay(c.next_appointment.slice(0, 10)))} à ${esc(c.next_appointment.slice(11))}` : 'Aucun rendez-vous prévu'}</div></div>
         ${c.cases.length ? `<ul>${c.cases.map(k => `<li><a class="num" href="/dossier.html?n=${encodeURIComponent(k.number)}">${esc(k.number)}</a><span style="flex:1;min-width:140px">${esc(k.title)}</span>${statusPill(k.status)}</li>`).join('')}</ul>` : ''}
       </div>`).join('') : '<div class="empty"><h3>Aucun client pour le moment</h3><p>Un citoyen rejoint votre portefeuille à son premier rendez-vous avec vous ou à la première attribution d’un de ses dossiers.</p></div>'}`;

@@ -1574,3 +1574,14 @@ table.compta td:not(:first-child), table.compta th:not(:first-child) { text-alig
 .prep-note { border-top: 1px solid var(--line); padding: 14px 0 4px; }
 .prep-note:first-of-type { border-top: 0; padding-top: 0; }
 .prep-note h4 { margin: 0 0 4px; font-size: 1.02rem; }
+
+/* Fiches de renseignement */
+.fiche-sec { border: 1px solid var(--line); padding: 14px 16px 16px; margin: 0; }
+.fiche-sec legend { font-family: var(--sans); font-size: .78rem; letter-spacing: .14em; text-transform: uppercase; color: var(--bronze); padding: 0 6px; display: flex; gap: 8px; align-items: center; }
+.fiche-actions { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; font-size: .85rem; }
+.fiche-done { display: flex; gap: 12px; align-items: center; font-size: .85rem; color: var(--paper-dim); }
+.fiche-bar { flex: 0 0 140px; height: 6px; background: var(--line); border-radius: 3px; overflow: hidden; }
+.fiche-bar span { display: block; height: 100%; background: var(--bronze); }
+.fiche-contact { border-top: 1px dashed var(--line); padding: 12px 0 4px; }
+.fiche-contact:first-child { border-top: 0; padding-top: 0; }
+.fiche-contact-foot { display: flex; justify-content: space-between; align-items: center; margin-top: 6px; }
