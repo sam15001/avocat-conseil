@@ -44,6 +44,7 @@ export async function ensureSeeded() {
   await cleanStaffReps();
   await casinoRestauration();
   await travisNote();
+  await travisCase();
   done = true;
   import('./legal-news.mjs').then(m => m.announceLegalNews()).catch(() => null);
 }
@@ -285,4 +286,19 @@ async function upgradeCatalog() {
     if (as && as.description === 'Travail d’un avocat associé, taux horaire.') patch[`tables/services/${as.id}/description`] = 'Travail d’un associé fondateur, taux horaire.';
   }
   if (Object.keys(patch).length) await rtdb.patch('', patch);
+}
+
+// Une fois : Travis Miller = compte « ZAZA » ; sa note devient un dossier confié à Michael Castellano (affaires en cours)
+async function travisCase() {
+  const users = await all('users');
+  const zaza = users.filter(x => [x.username, x.global_name, x.rp_name].some(v => /^\s*zaza\s*$/i.test(String(v || ''))));
+  const note = (await all('lawyer_notes')).find(n => /travis/i.test(n.client || '') && !n.case_number);
+  if (zaza.length !== 1 || !note) return; // compte introuvable ou ambigu : bouton « Ouvrir un dossier » sur la note
+  const r = await rtdb.txn('meta/case_travis_v', v => (Number(v) >= 1 ? undefined : 1));
+  if (!r.committed) return;
+  const author = users.find(u => u.id === note.author_id);
+  if (!author) return;
+  const { caseFromNote } = await import('./routes/notes.mjs');
+  const { enrichUser } = await import('./session.mjs');
+  await caseFromNote(note, await enrichUser(author), { client_id: zaza[0].id, domain: 'penal' }).catch(e => console.error('travisCase', e.message));
 }

@@ -184,13 +184,32 @@ async function readFormBody(b, user) {
   const start_date = parseBirth(b.start_date) || fail(400, 'Date de prise de fonction invalide.');
   const duration = str(b.duration, 'Durée', { optional: type === 'CDI', max: 60 });
   // Rémunération : fixe, fixe + commissions, ou commissions seules (avec un minimum garanti facultatif)
-  const salary_mode = ['fixe', 'mixte', 'commission'].includes(b.salary_mode) ? b.salary_mode : 'fixe';
+  // ou variable selon le chiffre d'affaires de l'Entreprise (pourcentage ou paliers, minimum et plafond facultatifs)
+  const salary_mode = ['fixe', 'mixte', 'commission', 'ca'].includes(b.salary_mode) ? b.salary_mode : 'fixe';
   const amount = v => Number(String(v ?? '').replace(/[\s.$]/g, '').replace(',', '.'));
-  const salary = salary_mode === 'commission' ? amount(b.salary || 0) : amount(b.salary);
-  if (!Number.isFinite(salary) || salary < 0 || salary > 10_000_000 || (salary_mode !== 'commission' && salary <= 0))
-    fail(400, salary_mode === 'commission' ? 'Minimum garanti : un montant en $ (0 si aucun).' : 'Salaire fixe : un montant en $ supérieur à 0.');
-  let commission_rate = null, commission_base = null;
-  if (salary_mode !== 'fixe') {
+  const optional = salary_mode === 'commission' || salary_mode === 'ca';
+  const salary = optional ? amount(b.salary || 0) : amount(b.salary);
+  if (!Number.isFinite(salary) || salary < 0 || salary > 10_000_000 || (!optional && salary <= 0))
+    fail(400, optional ? 'Minimum garanti : un montant en $ (0 si aucun).' : 'Salaire fixe : un montant en $ supérieur à 0.');
+  let commission_rate = null, commission_base = null, ca_type = null, ca_rate = null, ca_tiers = null, salary_cap = null;
+  if (salary_mode === 'ca') {
+    ca_type = b.ca_type === 'paliers' ? 'paliers' : 'pourcentage';
+    if (ca_type === 'pourcentage') {
+      ca_rate = Math.round(Number(String(b.ca_rate ?? '').replace(',', '.')) * 100) / 100;
+      if (!(ca_rate > 0 && ca_rate <= 100)) fail(400, 'Part du chiffre d’affaires : un pourcentage entre 0,01 et 100 %.');
+    } else {
+      // Paliers : une ligne par palier, « chiffre d'affaires à partir de … : rémunération … »
+      ca_tiers = String(b.ca_tiers || '').split(/\n+/).map(l => (l.match(/\d[\d\s.]*/g) || []).map(x => amount(x))).filter(x => x.length >= 2 && x.every(Number.isFinite)).map(([from, pay]) => ({ from, pay }))
+        .sort((x, y) => x.from - y.from).slice(0, 10);
+      if (!ca_tiers.length) fail(400, 'Paliers : au moins une ligne « chiffre d’affaires à partir de … : rémunération … », par exemple « 1.000.000 : 150.000 ».');
+      if (ca_tiers.some(t => t.pay <= 0 || t.pay > 10_000_000)) fail(400, 'Paliers : chaque rémunération doit être un montant entre 1 et 10.000.000 $.');
+    }
+    if (b.salary_cap !== undefined && String(b.salary_cap).trim() !== '') {
+      salary_cap = amount(b.salary_cap);
+      if (!(salary_cap > 0 && salary_cap <= 100_000_000)) fail(400, 'Plafond : un montant en $ supérieur à 0.');
+      if (salary_cap < salary) fail(400, 'Le plafond ne peut pas être inférieur au minimum garanti.');
+    }
+  } else if (salary_mode !== 'fixe') {
     commission_rate = Math.round(Number(String(b.commission_rate ?? '').replace(',', '.')) * 100) / 100;
     if (!(commission_rate > 0 && commission_rate <= 100)) fail(400, 'Commission : un pourcentage entre 0,01 et 100 %.');
     commission_base = str(b.commission_base, 'Base de la commission', { min: 3, max: 160 });
@@ -218,7 +237,7 @@ async function readFormBody(b, user) {
     employer_name: str(b.employer_name, 'Signataire pour l’entreprise', { optional: true, max: 80 }) || user.rp_name || displayName(user), drafted_by: user.rp_name || displayName(user),
     employer_user_id: user.id, employer_discord_id: user.discord_id || null,
     ...readPositions(b),
-    salary: Math.round(salary), salary_mode, commission_rate, commission_base, salary_period: b.salary_period === 'semaine' ? 'semaine' : 'mois', workplace: str(b.workplace, 'Lieu de travail', { optional: true, max: 120 }),
+    salary: Math.round(salary), salary_mode, commission_rate, commission_base, ca_type, ca_rate, ca_tiers, salary_cap: salary_cap && Math.round(salary_cap), salary_period: b.salary_period === 'semaine' ? 'semaine' : 'mois', workplace: str(b.workplace, 'Lieu de travail', { optional: true, max: 120 }),
     start_date, duration, trial_days: num(b.trial_days, 30, 0, 365), hours_mode: b.hours_mode === 'variable' ? 'variable' : 'fixe', hours: b.hours_mode === 'variable' ? null : num(b.hours, 40, 1, 80), employee, employee_discord_id: discord || null,
     required_clauses: requiredClauses(sectorsOf(co), employee, start_date), clause_list, clauses: extra, tier: mod.premium ? 'premium' : 'standard',
     source: b.source === 'discord' ? 'discord' : 'site'
@@ -349,7 +368,7 @@ const normName = s => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/
 route('GET', '/api/contracts/sign/:token', async ({ params, user }) => {
   const c = await byToken(params.token);
   signerCheck(c, user);
-  return json({ contract: { ...contractSummary(c), party: c.party || null, start_date: c.start_date, salary: c.salary, salary_mode: c.salary_mode || 'fixe', commission_rate: c.commission_rate ?? null, commission_base: c.commission_base ?? null, salary_period: c.salary_period, hours_mode: c.hours_mode || 'fixe', hours: c.hours,
+  return json({ contract: { ...contractSummary(c), party: c.party || null, start_date: c.start_date, salary: c.salary, salary_mode: c.salary_mode || 'fixe', ca_type: c.ca_type || null, ca_rate: c.ca_rate ?? null, ca_tiers: c.ca_tiers || null, salary_cap: c.salary_cap ?? null, commission_rate: c.commission_rate ?? null, commission_base: c.commission_base ?? null, salary_period: c.salary_period, hours_mode: c.hours_mode || 'fixe', hours: c.hours,
     employer_name: c.employer_name, employee: c.employee, refused_by: c.refused_by || null, signed: !!c.signatures?.employee, signer_name: partyName(c) } });
 });
 route('GET', '/api/contracts/sign/:token/pdf', async ({ params, user }) => {
@@ -545,7 +564,7 @@ route('GET', '/api/contracts/:id/edit', async ({ params, user }) => {
   const k = c.case_id ? await get('cases', c.case_id) : null;
   return json({ contract: { id: c.id, ref: c.ref, status: c.status, type: c.type, company_id: c.company_id, duration: c.duration, employer_title: c.employer_title, employer_name: c.employer_name,
     employee: { ...c.employee, discord_id: c.employee_discord_id || '' }, position: c.position, missions: c.missions, positions: c.positions || null, salary: c.salary, salary_mode: c.salary_mode || 'fixe',
-    commission_rate: c.commission_rate, commission_base: c.commission_base, salary_period: c.salary_period, hours_mode: c.hours_mode || 'fixe', hours: c.hours, trial_days: c.trial_days, start_date: c.start_date,
+    commission_rate: c.commission_rate, commission_base: c.commission_base, ca_type: c.ca_type || null, ca_rate: c.ca_rate ?? null, ca_tiers: c.ca_tiers || null, salary_cap: c.salary_cap ?? null, salary_period: c.salary_period, hours_mode: c.hours_mode || 'fixe', hours: c.hours, trial_days: c.trial_days, start_date: c.start_date,
     workplace: c.workplace, clause_list: c.clause_list, clauses: c.clauses, case_number: k?.number || '' } });
 }, { auth: 'user' });
 

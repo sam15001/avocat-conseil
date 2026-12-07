@@ -2,7 +2,7 @@
 // Le contenu ne cite que des textes publiés de FratWorld (décret 2026-011 sur la tenue de travail, CGI 220-4 sur les salaires).
 import site from '../site.config.mjs';
 import { all, get, insert, update, now, nextId, addEvent } from './store.mjs';
-import { sectorLabel, SECTOR_BY_KEY, companySectorLabel, sectorsOf } from '../shared/sectors.mjs';
+import { sectorLabel, SECTOR_BY_KEY, companySectorLabel, sectorsOf, payLabel } from '../shared/sectors.mjs';
 import { DOC_BY_KEY, FAMILIES } from '../shared/documents.mjs';
 import { contractToCompany } from './company-channel.mjs';
 import { contractSection } from '../shared/company-profile.mjs';
@@ -51,6 +51,20 @@ const rate = r => `${String(r).replace('.', ',')} %`;
 export function payText(c) {
   const mode = c.salary_mode || 'fixe', per = PER(c.salary_period);
   if (mode === 'fixe') return [`En contrepartie de son travail, le Salarié perçoit une rémunération de ${money(c.salary)} ${per}, versée à terme échu.`];
+  if (mode === 'ca') {
+    const period = per === 'par semaine' ? 'de la semaine' : 'du mois';
+    const tiers = c.ca_tiers || [];
+    return [
+      c.ca_type === 'paliers'
+        ? `En contrepartie de son travail, le Salarié perçoit une rémunération variable, fixée selon le chiffre d’affaires ${period} de l’Entreprise, d’après le barème suivant :`
+        : `En contrepartie de son travail, le Salarié perçoit une rémunération variable égale à ${rate(c.ca_rate)} du chiffre d’affaires ${period} de l’Entreprise.`,
+      ...(c.ca_type === 'paliers' ? tiers.map((t, i) => `• Chiffre d’affaires ${tiers[i + 1] ? `de ${money(t.from)} à moins de ${money(tiers[i + 1].from)}` : `à partir de ${money(t.from)}`} : ${money(t.pay)} ${per}.`) : []),
+      `Le chiffre d’affaires s’entend des recettes encaissées par l’Entreprise au cours de la période et inscrites à son registre des recettes (CGI, art. 220-3). Le Salarié peut demander à consulter le relevé qui sert au calcul.`,
+      ...(c.salary > 0 ? [`Quel que soit le chiffre d’affaires, l’Employeur garantit au Salarié une rémunération minimale de ${money(c.salary)} ${per}.`] : [c.ca_type === 'paliers' && tiers[0]?.from > 0 ? `En dessous de ${money(tiers[0].from)} de chiffre d’affaires, aucune rémunération variable n’est due pour la période.` : 'Une période sans chiffre d’affaires ne donne lieu à aucune rémunération variable.']),
+      ...(c.salary_cap ? [`La rémunération du Salarié est plafonnée à ${money(c.salary_cap)} ${per}.`] : []),
+      `La rémunération est calculée et versée ${per === 'par semaine' ? 'chaque semaine' : 'chaque mois'}, à terme échu, avec le détail du calcul. Elle entre dans l’enveloppe des salaires de l’Entreprise, qui ne peut dépasser le bénéfice brut diminué de l’impôt (CGI, art. 220-4).`
+    ];
+  }
   const com = `une commission de ${rate(c.commission_rate)} calculée sur ${c.commission_base}`;
   return [
     mode === 'mixte'
@@ -133,7 +147,7 @@ function articles(c) {
   ]]);
   if (c.tier === 'premium') out.push(['Annexe — Fiche de poste', [
     `Poste${postsOf(c).length > 1 ? 's' : ''} : ${c.position}. Rattachement : ${c.employer_name}${c.employer_title ? `, ${c.employer_title}` : ''}.`,
-    `Rémunération : ${(c.salary_mode || 'fixe') === 'fixe' ? `${money(c.salary)} ${PER(c.salary_period)}` : `${c.salary_mode === 'mixte' ? `${money(c.salary)} ${PER(c.salary_period)} + ` : ''}${rate(c.commission_rate)} de commission`}.`,
+    `Rémunération : ${c.salary_mode === 'ca' ? payLabel(c).replace(/^./, x => x.toLowerCase()) : (c.salary_mode || 'fixe') === 'fixe' ? `${money(c.salary)} ${PER(c.salary_period)}` : `${c.salary_mode === 'mixte' ? `${money(c.salary)} ${PER(c.salary_period)} + ` : ''}${rate(c.commission_rate)} de commission`}.`,
     `Lieu de travail : ${c.workplace || c.company_address || 'le siège de l’Entreprise'}. ${c.hours_mode === 'variable' ? 'Horaires : variables (cadre).' : `Durée hebdomadaire : ${c.hours} heures.`} Prise de fonction : ${dateFr(c.start_date)}.`,
     ...(c.missions.length ? ['Missions et résultats attendus :', ...(postsOf(c).length > 1
       ? postsOf(c).filter(p => p.missions.length).map(p => `• ${p.title} : ${p.missions.join(' ; ')}.`)

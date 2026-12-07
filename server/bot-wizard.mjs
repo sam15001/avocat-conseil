@@ -102,16 +102,22 @@ function docList(docs, fam) {
 const P = (k, label, o = {}) => ({ k, label, type: 'text', required: true, ...o });
 function questions(st, co) {
   if (st.work) {
-    const fix = st.fields.salary_mode !== 'commission';
+    const mode = st.fields.salary_mode || 'fixe', fix = mode === 'fixe' || mode === 'mixte';
+    const pay = mode.startsWith('ca')
+      ? [mode === 'ca_paliers'
+          ? P('ca_tiers', 'Paliers « CA à partir de : rémunération »', { type: 'textarea', placeholder: '0 : 50.000 / 1.000.000 : 150.000 (une ligne par palier)' })
+          : P('ca_rate', 'Part du chiffre d’affaires (%)', { type: 'number', placeholder: 'Ex. : 5' }),
+        P('salary_cap', 'Plafond ($, facultatif)', { type: 'money', required: false, placeholder: 'Ex. : 6000000' })]
+      : mode !== 'fixe' ? [P('commission_rate', 'Commission (%)', { type: 'number' }), P('commission_base', 'Base de la commission', { placeholder: 'Ex. : prix de vente des véhicules vendus' })] : [];
     return {
       selects: [
-        { k: 'salary_mode', label: 'Rémunération', options: [['fixe', 'Salaire fixe'], ['mixte', 'Fixe + commissions'], ['commission', 'Commissions seules']], value: 'fixe' },
+        { k: 'salary_mode', label: 'Rémunération', options: [['fixe', 'Salaire fixe'], ['mixte', 'Fixe + commissions'], ['commission', 'Commissions seules'], ['ca', 'Selon le CA (pourcentage)'], ['ca_paliers', 'Selon le CA (paliers)']], value: 'fixe' },
         { k: 'salary_period', label: 'Salaire versé par', options: [['semaine', 'Semaine'], ['mois', 'Mois']], value: 'semaine' },
         { k: 'hours_mode', label: 'Horaires', options: [['fixe', 'Horaires fixes'], ['variable', 'Horaires variables']], value: 'fixe' }],
       pages: [
         { title: 'Le salarié', q: [P('last_name', 'Nom du salarié'), P('first_name', 'Prénom du salarié'), P('birth_date', 'Date de naissance', { type: 'date' }), P('birth_place', 'Lieu de naissance'), P('discord_id', 'ID Discord du salarié (facultatif)', { required: false, placeholder: 'Clic droit sur son profil › Copier l’identifiant' })] },
         { title: 'Le poste', q: [P('position', 'Intitulé du poste'), P('missions', 'Missions (une par ligne)', { type: 'textarea', required: false }), P('start_date', 'Date de prise de fonction', { type: 'date' }), P('duration', st.doc === 'CDI' ? 'Durée (vide pour un CDI)' : 'Durée du contrat', { required: st.doc !== 'CDI', placeholder: 'Ex. : 4 semaines' }), P('workplace', 'Lieu de travail', { required: false })] },
-        { title: 'Salaire et horaires', q: [P('salary', fix ? 'Salaire fixe ($)' : 'Minimum garanti ($, 0 si aucun)', { type: 'money' }), ...(st.fields.salary_mode && st.fields.salary_mode !== 'fixe' ? [P('commission_rate', 'Commission (%)', { type: 'number' }), P('commission_base', 'Base de la commission', { placeholder: 'Ex. : prix de vente des véhicules vendus' })] : []),
+        { title: 'Salaire et horaires', q: [P('salary', fix ? 'Salaire fixe ($)' : 'Minimum garanti ($, 0 si aucun)', { type: 'money', required: fix }), ...pay,
           ...(st.fields.hours_mode === 'variable' ? [] : [P('hours', 'Heures par semaine', { type: 'number', required: false, placeholder: '40 si vide' })]), P('trial_days', 'Période d’essai (jours)', { type: 'number', required: false, placeholder: '30 si vide' })] }],
       positions: co ? positionsOf(co) : []
     };
@@ -197,7 +203,8 @@ function bodyOf(u, st) {
   if (st.work) {
     const f = st.fields;
     return { company_id: st.company_id, type: st.doc, employee: { last_name: f.last_name, first_name: f.first_name, birth_date: f.birth_date, birth_place: f.birth_place, discord_id: f.discord_id || '' },
-      start_date: f.start_date, duration: f.duration || '', salary_mode: f.salary_mode || 'fixe', salary: f.salary, commission_rate: f.commission_rate, commission_base: f.commission_base,
+      start_date: f.start_date, duration: f.duration || '', salary_mode: String(f.salary_mode || 'fixe').startsWith('ca') ? 'ca' : f.salary_mode || 'fixe', salary: f.salary, commission_rate: f.commission_rate, commission_base: f.commission_base,
+      ca_type: f.salary_mode === 'ca_paliers' ? 'paliers' : 'pourcentage', ca_rate: f.ca_rate, ca_tiers: String(f.ca_tiers || '').replace(/\s*\/\s*/g, '\n'), salary_cap: f.salary_cap,
       salary_period: f.salary_period || 'semaine', workplace: f.workplace || '', trial_days: f.trial_days || 30, hours_mode: f.hours_mode || 'fixe', hours: f.hours || 40,
       position: f.position, missions: String(f.missions || '').split(/\n+/).map(x => x.trim()).filter(Boolean), clauses: [], employer_name: u.rp_name || undefined, source: 'discord' };
   }

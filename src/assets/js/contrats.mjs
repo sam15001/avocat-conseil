@@ -226,10 +226,14 @@ function openForm(box, ctx, done, edit = null) {
 
     <fieldset class="cf-step"><legend><span class="n">4</span>Conditions de travail</legend>
       <div class="cf-grid">
-        <div class="field"><label for="cf-sm">Rémunération</label><select class="input" id="cf-sm" name="salary_mode"><option value="fixe">Salaire fixe</option><option value="mixte">Fixe + commissions</option><option value="commission">Commissions uniquement</option></select></div>
+        <div class="field"><label for="cf-sm">Rémunération</label><select class="input" id="cf-sm" name="salary_mode"><option value="fixe">Salaire fixe</option><option value="mixte">Fixe + commissions</option><option value="commission">Commissions uniquement</option><option value="ca">Variable selon le chiffre d’affaires</option></select></div>
         <div class="field"><label for="cf-sa" id="cf-sa-l">Salaire ($)</label><input class="input" type="text" inputmode="numeric" data-money id="cf-sa" name="salary" required placeholder="Ex. : 2.500"></div>
         <div class="field" data-com hidden><label for="cf-cr">Commission (%)</label><input class="input" type="number" min="0.01" max="100" step="0.01" id="cf-cr" name="commission_rate" placeholder="Ex. : 10"></div>
         <div class="field wide" data-com hidden><label for="cf-cb">Calculée sur</label><input class="input" id="cf-cb" name="commission_base" maxlength="160"></div>
+        <div class="field" data-ca hidden><label for="cf-ct">Calcul</label><select class="input" id="cf-ct" name="ca_type"><option value="pourcentage">Pourcentage du chiffre d’affaires</option><option value="paliers">Paliers de chiffre d’affaires</option></select></div>
+        <div class="field" data-ca="pourcentage" hidden><label for="cf-cp">Part du chiffre d’affaires (%)</label><input class="input" type="number" min="0.01" max="100" step="0.01" id="cf-cp" name="ca_rate" placeholder="Ex. : 5"></div>
+        <div class="field wide" data-ca="paliers" hidden><label for="cf-tiers">Paliers : une ligne « chiffre d’affaires à partir de : rémunération »</label><textarea class="input" id="cf-tiers" name="ca_tiers" rows="4" placeholder="0 : 50.000&#10;1.000.000 : 150.000&#10;5.000.000 : 600.000"></textarea></div>
+        <div class="field" data-ca hidden><label for="cf-cap">Plafond ($, facultatif)</label><input class="input" type="text" inputmode="numeric" data-money id="cf-cap" name="salary_cap" placeholder="Ex. : 6.000.000"></div>
         <div class="field"><label for="cf-sp">Versé par</label><select class="input" id="cf-sp" name="salary_period"><option value="semaine">semaine</option><option value="mois">mois</option></select></div>
         <div class="field"><label for="cf-hm">Temps de travail</label><select class="input" id="cf-hm" name="hours_mode"><option value="fixe">Heures fixes</option><option value="variable">Horaires variables (cadre)</option></select></div>
         <div class="field" id="cf-h-f"><label for="cf-h">Heures par semaine</label><input class="input" type="number" min="1" max="80" id="cf-h" name="hours" value="40"></div>
@@ -326,12 +330,14 @@ function openForm(box, ctx, done, edit = null) {
   const COM_BASE = { automobile: 'le prix de vente de chaque véhicule vendu par le Salarié', garage: 'le montant de chaque intervention facturée par le Salarié', immobilier: 'les honoraires de chaque transaction conclue par le Salarié', nautique: 'le prix de vente de chaque bateau ou aéronef vendu par le Salarié' };
   const salaryMode = () => {
     const m = $('#cf-sm', f).value, sa = $('#cf-sa', f);
-    $$('[data-com]', f).forEach(x => { x.hidden = m === 'fixe'; });
-    $('#cf-sa-l', f).textContent = m === 'commission' ? 'Minimum garanti ($, facultatif)' : m === 'mixte' ? 'Salaire fixe ($)' : 'Salaire ($)';
-    sa.required = m !== 'commission';
-    if (m !== 'fixe' && !$('#cf-cb', f).value) $('#cf-cb', f).value = COM_BASE[st.company?.sector] || 'le chiffre d’affaires réalisé par le Salarié';
+    $$('[data-com]', f).forEach(x => { x.hidden = m === 'fixe' || m === 'ca'; });
+    const ct = $('#cf-ct', f).value;
+    $$('[data-ca]', f).forEach(x => { x.hidden = m !== 'ca' || (x.dataset.ca && x.dataset.ca !== ct); });
+    $('#cf-sa-l', f).textContent = m === 'commission' || m === 'ca' ? 'Minimum garanti ($, facultatif)' : m === 'mixte' ? 'Salaire fixe ($)' : 'Salaire ($)';
+    sa.required = m !== 'commission' && m !== 'ca';
+    if (m !== 'fixe' && m !== 'ca' && !$('#cf-cb', f).value) $('#cf-cb', f).value = COM_BASE[st.company?.sector] || 'le chiffre d’affaires réalisé par le Salarié';
   };
-  $('#cf-sm', f).onchange = salaryMode;
+  $('#cf-sm', f).onchange = salaryMode; $('#cf-ct', f).onchange = salaryMode;
   // Cadres : horaires variables (proposé d'office pour un poste de direction)
   const hoursMode = () => { $('#cf-h-f', f).hidden = $('#cf-hm', f).value === 'variable'; };
   $('#cf-hm', f).onchange = hoursMode;
@@ -362,7 +368,7 @@ function openForm(box, ctx, done, edit = null) {
     const posts = edit.positions?.length ? edit.positions : [{ title: edit.position, missions: edit.missions || [] }];
     st.posts = posts.map(p => { const idx = (sector()?.positions || []).findIndex(o => o.title === p.title); return { idx: idx >= 0 ? idx : 'autre', title: p.title, missions: (p.missions || []).map(text => ({ text, on: true })) }; });
     renderPosts();
-    set('#cf-sm', edit.salary_mode || 'fixe'); set('#cf-sa', edit.salary); set('#cf-cr', edit.commission_rate); set('#cf-cb', edit.commission_base); salaryMode();
+    set('#cf-sm', edit.salary_mode || 'fixe'); set('#cf-sa', edit.salary); set('#cf-cr', edit.commission_rate); set('#cf-cb', edit.commission_base); set('#cf-ct', edit.ca_type || 'pourcentage'); set('#cf-cp', edit.ca_rate); set('#cf-tiers', (edit.ca_tiers || []).map(t => `${fmtDots(t.from)} : ${fmtDots(t.pay)}`).join('\n')); set('#cf-cap', edit.salary_cap ? fmtDots(edit.salary_cap) : ''); salaryMode();
     set('#cf-sp', edit.salary_period); set('#cf-h', edit.hours ?? 40); set('#cf-hm', edit.hours_mode || 'fixe'); hoursMode(); set('#cf-sa', fmtDots(edit.salary)); set('#cf-tr', edit.trial_days); set('#cf-sd', edit.start_date);
     set('#cf-wp', edit.workplace); delete $('#cf-wp', f).dataset.auto;
     for (const k of edit.clause_list || []) {
@@ -379,7 +385,7 @@ function openForm(box, ctx, done, edit = null) {
       company_id: +v('company_id'), type: $('input[name=type]:checked', f).value, duration: v('duration'), employer_title: v('employer_title'), employer_name: v('employer_name'),
       employee: { last_name: v('last_name'), first_name: v('first_name'), birth_date: v('birth_date'), birth_place: v('birth_place'), discord_id: v('discord_id').trim() },
       positions: st.posts.map(p => ({ title: p.title.trim(), missions: p.missions.filter(m => m.on).map(m => m.text) })),
-      salary: Number(String(v('salary') || 0).replace(/\./g, '')), hours_mode: v('hours_mode'), salary_mode: v('salary_mode'), commission_rate: v('commission_rate'), commission_base: v('commission_base'), salary_period: v('salary_period'), hours: Number(v('hours')), trial_days: Number(v('trial_days')), start_date: v('start_date'), workplace: v('workplace'),
+      salary: Number(String(v('salary') || 0).replace(/\./g, '')), hours_mode: v('hours_mode'), salary_mode: v('salary_mode'), commission_rate: v('commission_rate'), commission_base: v('commission_base'), ca_type: v('ca_type'), ca_rate: v('ca_rate'), ca_tiers: v('ca_tiers'), salary_cap: v('salary_cap'), salary_period: v('salary_period'), hours: Number(v('hours')), trial_days: Number(v('trial_days')), start_date: v('start_date'), workplace: v('workplace'),
       clauses: $$('[data-cl]:checked', f).map(c => { const t = $(`[data-clt="${c.dataset.cl}"]`, f); return { id: c.dataset.cl, title: t.dataset.title, text: t.value }; }),
       extra_clauses: premium() ? v('extra_clauses') : '', case_number: v('case_number')
     };
@@ -387,7 +393,10 @@ function openForm(box, ctx, done, edit = null) {
   const check = () => {
     for (const el of $$('[required]', f).filter(x => x.id !== 'cf-ok' && !x.closest('[hidden]')))
       if (!el.value.trim()) { el.focus(); toast(`Complétez : ${el.labels?.[0]?.textContent || 'ce champ'}.`, 'error'); return false; }
-    if ($('#cf-sm', f).value !== 'fixe' && !(Number($('#cf-cr', f).value) > 0)) { $('#cf-cr', f).focus(); toast('Indiquez le pourcentage de commission.', 'error'); return false; }
+    if ($('#cf-sm', f).value === 'ca') {
+      if ($('#cf-ct', f).value === 'pourcentage' && !(Number($('#cf-cp', f).value) > 0)) { $('#cf-cp', f).focus(); toast('Indiquez la part du chiffre d’affaires (%).', 'error'); return false; }
+      if ($('#cf-ct', f).value === 'paliers' && !/\d.*:.*\d/.test($('#cf-tiers', f).value)) { $('#cf-tiers', f).focus(); toast('Indiquez au moins un palier, par exemple « 1.000.000 : 150.000 ».', 'error'); return false; }
+    } else if ($('#cf-sm', f).value !== 'fixe' && !(Number($('#cf-cr', f).value) > 0)) { $('#cf-cr', f).focus(); toast('Indiquez le pourcentage de commission.', 'error'); return false; }
     if ($('input[name=type]:checked', f).value !== 'CDI' && !$('#cf-d', f).value.trim()) { $('#cf-d', f).focus(); toast('Indiquez la durée du contrat.', 'error'); return false; }
     return true;
   };

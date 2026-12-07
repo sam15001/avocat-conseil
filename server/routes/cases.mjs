@@ -87,13 +87,14 @@ route('GET', '/api/cases/:number', async ({ params, user }) => {
     .map(a => ({ id: a.id, date: a.date, time: a.time, reason: a.reason, service: a.service, status: a.status, lawyer_name: L.get(a.lawyer_id)?.display_name ?? null }));
   const contracts = (await contractsOfCase(c.id)).map(contractSummary);
   const notes = staff ? (await children('notes', c.id)).reverse().map(n => ({ id: n.id, body: n.body, created_at: n.created_at, author: who(n.author_id) })) : undefined;
+  const prep_notes = staff ? await (await import('./notes.mjs')).notesOfCase(c) : undefined;
   const out = {
     number: c.number, category: categoryOf(c), domain: c.domain, service: c.service, title: c.title, description: c.description, status: c.status,
     lawyer_id: c.lawyer_id, lawyer_name: c.lawyer_name, lawyer_accepted: c.lawyer_accepted,
     created_at: c.created_at, updated_at: c.updated_at, closed_at: c.closed_at,
     client_name: c.client_name, client_display: c.client_display, client_account_name: c.client_account_name, client_kind: c.client_kind || 'particulier', company: c.company || null, company_id: c.company_id || c.docs_company_id || null, is_owner: c.client_id === user.id, can_manage: staff
   };
-  if (staff) Object.assign(out, { archived: c.archived, client_id: c.client_id, client_discord_id: c.client_discord_id, notes,
+  if (staff) Object.assign(out, { archived: c.archived, client_id: c.client_id, client_discord_id: c.client_discord_id, notes, prep_notes,
     client_referent_id: c.client_referent_id, client_referent_name: c.client_referent_name });
   return json({ viewer: staff ? 'staff' : rep ? 'company' : 'client', case: out, events, documents, appointments, contracts, fees: staff ? await feesOfCase(c.id) : undefined,
     archive: staff ? await (async () => { const a = (await all('archives')).find(x => x.case_id === c.id); return a ? archiveView(a, true) : null; })() : undefined,

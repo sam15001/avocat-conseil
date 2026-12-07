@@ -83,11 +83,14 @@ const loaders = {
     const byName = new Map(services.map(s => [s.name, s]));
     const price = n => { const s = byName.get(n); return s ? fmtPrice(s.price, s.price_unit) : ''; };
     const total = list => list.reduce((t, n) => t + (Number(byName.get(n)?.price) || 0), 0);
-    const card = n => `<article class="card note-card" data-note="${n.id}">
-      <div class="card-head"><div><h2 style="margin:0">${esc(n.title)}</h2><span class="muted" style="font-size:.85rem">${n.client ? `Client : <b>${esc(n.client)}</b> · ` : ''}${n.case_number ? `Dossier ${esc(n.case_number)} · ` : ''}modifiée le ${fmtDateTime(n.updated_at)}${n.author ? ` · ${esc(n.author)}` : ''}</span></div>
-        <div style="display:flex;gap:6px"><button class="btn btn-ghost btn-sm" data-edit-note="${n.id}">Modifier</button><button class="btn btn-quiet btn-sm" data-del-note="${n.id}">Supprimer</button></div></div>
+    const fmtBody = t => esc(t).replace(/^## (.*)$/gm, '<h3>$1</h3>').replace(/^- (.*)$/gm, '<span class="note-li">• $1</span>').replace(/\n/g, '<br>').replace(/(<\/h3>|<\/span>)<br>/g, '$1');
+    const card = n => `<article class="card note-card${n.locked ? ' is-locked' : ''}" data-note="${n.id}">
+      <div class="card-head"><div><h2 style="margin:0">${esc(n.title)}</h2>
+        <div class="note-tags">${n.case_number ? `<span class="pill">📁 Versée au dossier ${esc(n.case_number)}</span>` : '<span class="pill pill-muted">Note libre</span>'}${n.locked ? '<span class="pill pill-muted">🔒 Archivée · dossier clôturé</span>' : ''}${!n.mine ? `<span class="pill pill-muted">Rédigée par ${esc(n.author)}</span>` : ''}</div>
+        <span class="muted" style="font-size:.85rem">${n.client ? `Client : <b>${esc(n.client)}</b> · ` : ''}créée le ${fmtDateTime(n.created_at)}${n.updated_at !== n.created_at ? ` · modifiée le ${fmtDateTime(n.updated_at)}${n.updated_by ? ` par ${esc(n.updated_by)}` : ''}` : ''}</span></div>
+        <div style="display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end">${n.case_number ? `<a class="btn btn-ghost btn-sm" href="/dossier.html?n=${encodeURIComponent(n.case_number)}">Voir le dossier</a>` : n.mine ? `<button class="btn btn-sm" data-case-note="${n.id}">Ouvrir un dossier</button>` : ''}${n.can_edit ? `<button class="btn btn-ghost btn-sm" data-edit-note="${n.id}">Modifier</button>` : ''}${n.versions ? `<button class="btn btn-quiet btn-sm" data-hist-note="${n.id}">Historique (${n.versions})</button>` : ''}${n.can_delete ? `<button class="btn btn-quiet btn-sm" data-del-note="${n.id}">Supprimer</button>` : ''}</div></div>
       ${n.services.length ? `<div class="note-sv"><p class="note-k">Prestations à proposer</p><ul class="list-plain">${n.services.map(x => `<li style="display:flex;justify-content:space-between;gap:12px"><span>${esc(x)}</span><b>${esc(price(x))}</b></li>`).join('')}</ul>${n.services.length > 1 ? `<p class="muted" style="margin:6px 0 0;text-align:right">Total si tout est retenu : <b>${dollars(total(n.services))}</b></p>` : ''}</div>` : ''}
-      ${n.body ? `<div class="note-body">${esc(n.body).replace(/^## (.*)$/gm, '<h3>$1</h3>').replace(/^- (.*)$/gm, '<span class="note-li">• $1</span>').replace(/\n/g, '<br>').replace(/(<\/h3>|<\/span>)<br>/g, '$1')}</div>` : ''}</article>`;
+      ${n.body ? `<div class="note-body">${fmtBody(n.body)}</div>` : ''}</article>`;
     const svOptions = sel => {
       const groups = new Map();
       for (const s of services.filter(x => x.price != null)) { const k = `${domainName(s.domain)} — ${s.group_name}`; if (!groups.has(k)) groups.set(k, []); groups.get(k).push(s); }
@@ -97,7 +100,7 @@ const loaders = {
       const ok = await modal({ title: n.id ? 'Modifier la note' : 'Nouvelle note', confirm: 'Enregistrer', wide: true, body: `<div class="form" style="gap:14px">
         <div class="field"><label for="nt-t">Objet</label><input class="input" id="nt-t" name="title" maxlength="140" required value="${esc(n.title || '')}" placeholder="Ex. : Restitution du PPA — rendez-vous au DOJ"></div>
         <div class="cf-grid"><div class="field"><label for="nt-c">Client</label><input class="input" id="nt-c" name="client" maxlength="100" value="${esc(n.client || '')}"></div>
-          <div class="field"><label for="nt-d">Dossier (facultatif)</label><input class="input" id="nt-d" name="case_number" maxlength="30" value="${esc(n.case_number || '')}" placeholder="AC-2026-…"></div></div>
+          <div class="field"><label for="nt-d">Verser au dossier (facultatif)</label><input class="input" id="nt-d" name="case_number" maxlength="30" value="${esc(n.case_number || '')}" placeholder="AC-2026-…" ${n.case_number && n.id && me.role < 3 ? 'readonly' : ''}></div></div>
         <div class="field"><label for="nt-s">Prestations à proposer au client</label><select class="input" id="nt-s" name="services" multiple size="8">${svOptions(n.services || [])}</select>
           <p class="hint">Maintenez Ctrl (ou Cmd) pour en choisir plusieurs. Prix du catalogue en vigueur.</p></div>
         <div class="field"><label for="nt-b">Notes</label><textarea class="input" id="nt-b" name="body" rows="14" maxlength="12000" placeholder="## Faits&#10;- …&#10;## Arguments&#10;- …">${esc(n.body || '')}</textarea>
@@ -105,10 +108,39 @@ const loaders = {
         onSubmit: (x, f) => api(n.id ? `/lawyer/notes/${n.id}` : '/lawyer/notes', { method: n.id ? 'PUT' : 'POST', body: { title: x.title, client: x.client, case_number: x.case_number, services: [...f.elements.services.selectedOptions].map(o => o.value), body: x.body } }) });
       if (ok) { toast('Note enregistrée.'); loaders.notes(); }
     };
-    p.innerHTML = `<div class="card-head" style="margin-bottom:14px"><div><h2 style="margin:0">Mes notes</h2><p class="muted" style="margin:4px 0 0">Vos notes de préparation (DOJ, commissariat, audience), visibles par vous seul${'' }.</p></div><button class="btn btn-sm" id="nt-new">Nouvelle note</button></div>
-      ${notes.length ? notes.map(card).join('') : '<p class="muted">Aucune note pour le moment.</p>'}`;
+    const mineL = notes.filter(n => n.mine), shared = notes.filter(n => !n.mine);
+    p.innerHTML = `<div class="card-head" style="margin-bottom:14px"><div><h2 style="margin:0">Mes notes</h2><p class="muted" style="margin:4px 0 0">Notes de préparation (DOJ, commissariat, audience). Une note versée à un dossier fait partie du dossier : l’avocat qui le reprend et la direction y ont accès ; chaque modification est conservée. Invisibles pour le client.</p></div><button class="btn btn-sm" id="nt-new">Nouvelle note</button></div>
+      ${mineL.length ? mineL.map(card).join('') : '<p class="muted">Aucune note pour le moment.</p>'}
+      ${shared.length ? `<h2 style="font-size:1.25rem;margin:26px 0 12px">Notes des dossiers qui me sont confiés</h2><p class="muted" style="margin:-6px 0 14px">Rédigées par un autre avocat sur un dossier ou un client qui vous a été transféré${me.role >= 3 ? ', ou visibles au titre de la direction' : ''}.</p>${shared.map(card).join('')}` : ''}`;
     $('#nt-new', p).onclick = () => edit();
     $$('[data-edit-note]', p).forEach(b => b.onclick = () => edit(notes.find(x => x.id === +b.dataset.editNote)));
+    // Ouvrir un dossier depuis la note : on cherche le compte du client (pseudo Discord ou nom RP), le dossier vous est confié
+    $$('[data-case-note]', p).forEach(b => b.onclick = async () => {
+      const n = notes.find(x => x.id === +b.dataset.caseNote);
+      const ok = await modal({ title: 'Ouvrir un dossier', confirm: 'Ouvrir le dossier', body: `<div class="form" style="gap:12px">
+        <p class="muted" style="margin:0">Le dossier « ${esc(n.title)} » sera ouvert au nom du client et vous sera confié : il apparaîtra dans vos affaires en cours et dans l’espace du client.</p>
+        <div class="field"><label for="nc-q">Compte du client (pseudo Discord ou nom RP)</label><input class="input" id="nc-q" value="${esc(n.client || '')}" placeholder="Ex. : ZAZA" autocomplete="off"></div>
+        <div id="nc-r" class="nc-list"></div></div>`,
+        onOpen: d => {
+          const q = $('#nc-q', d), r = $('#nc-r', d); let t;
+          const run = async () => {
+            const v = q.value.trim(); if (v.length < 2) { r.innerHTML = ''; return; }
+            const { clients } = await api(`/lawyer/notes/clients?q=${encodeURIComponent(v)}`).catch(() => ({ clients: [] }));
+            r.innerHTML = clients.length ? clients.map((c, i) => `<label class="check" style="display:flex;gap:8px;align-items:center;padding:6px 0"><input type="radio" name="client_id" value="${c.id}" ${i === 0 && clients.length === 1 ? 'checked' : ''}> <span><b>${esc(c.name)}</b>${c.username && c.username !== c.name ? ` <span class="muted">@${esc(c.username)}</span>` : ''} <span class="muted">· ${c.open_cases} dossier${c.open_cases > 1 ? 's' : ''} en cours</span></span></label>`).join('')
+              : '<p class="muted" style="margin:0">Aucun compte trouvé. Essayez son pseudo Discord.</p>';
+          };
+          q.oninput = () => { clearTimeout(t); t = setTimeout(run, 250); }; run();
+        },
+        onSubmit: x => { if (!x.client_id) throw new Error('Choisissez le compte du client.'); return api(`/lawyer/notes/${n.id}/case`, { method: 'POST', body: { client_id: +x.client_id } }); } });
+      if (ok?.case) { toast(`Dossier ${ok.case.number} ouvert et pris en charge.`); loaders.notes(); }
+    });
+    $$('[data-hist-note]', p).forEach(b => b.onclick = async () => {
+      const { versions } = await api(`/lawyer/notes/${b.dataset.histNote}/versions`);
+      await modal({ title: 'Historique de la note', confirm: 'Fermer', wide: true, body: `<p class="muted" style="margin:0 0 12px">Versions antérieures, de la plus récente à la plus ancienne.</p>${versions.map(v => `<details class="card" style="padding:12px 16px;margin-bottom:8px"><summary><b>${esc(v.title)}</b> <span class="muted">· version du ${fmtDateTime(v.at)}${v.by ? ` · ${esc(v.by)}` : ''}${v.case_number ? ` · ${esc(v.case_number)}` : ''}</span></summary>${v.services?.length ? `<p class="note-k" style="margin-top:10px">Prestations</p><p>${v.services.map(esc).join(' · ')}</p>` : ''}<div class="note-body">${fmtBody(v.body || '')}</div></details>`).join('') || '<p class="muted">Aucune version antérieure.</p>'}` });
+    });
+    // Arrivée depuis un dossier (« Rédiger une note de préparation ») : formulaire prérempli
+    const fromCase = new URLSearchParams(location.search).get('note_case');
+    if (fromCase && !sessionStorage.getItem(`note_case_${fromCase}`)) { sessionStorage.setItem(`note_case_${fromCase}`, '1'); edit({ case_number: fromCase, client: new URLSearchParams(location.search).get('note_client') || '' }); }
     $$('[data-del-note]', p).forEach(b => b.onclick = async () => {
       if (!await confirmModal('Supprimer cette note ?', 'Elle sera définitivement effacée.', { confirm: 'Supprimer', cancel: 'Annuler' })) return;
       try { await api(`/lawyer/notes/${b.dataset.delNote}`, { method: 'DELETE' }); toast('Note supprimée.'); loaders.notes(); } catch (e) { toast(e.message, 'error'); }

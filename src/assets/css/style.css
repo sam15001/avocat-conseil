@@ -1564,3 +1564,13 @@ table.compta td:not(:first-child), table.compta th:not(:first-child) { text-alig
 .note-body { line-height: 1.6; }
 .note-body h3 { margin: 16px 0 4px; font-size: 1rem; color: var(--bronze-hi); }
 .note-li { display: block; padding-left: 4px; }
+
+/* Notes de préparation : étiquettes (versée au dossier, archivée, autre auteur) */
+.note-tags { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0 6px; }
+.note-tags .pill { color: var(--bronze-hi); font-size: .74rem; padding: 3px 10px; }
+.note-tags .pill::before, .prep-note .pill::before { display: none; }
+.note-tags .pill-muted, .prep-note .pill-muted { color: var(--paper-dim); }
+.note-card.is-locked { opacity: .92; border-style: dashed; }
+.prep-note { border-top: 1px solid var(--line); padding: 14px 0 4px; }
+.prep-note:first-of-type { border-top: 0; padding-top: 0; }
+.prep-note h4 { margin: 0 0 4px; font-size: 1.02rem; }

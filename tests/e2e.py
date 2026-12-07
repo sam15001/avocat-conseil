@@ -831,7 +831,19 @@ with sync_playwright() as p:
     st, kc2 = api(c, '/contracts', 'POST', {**base, 'salary': 1000, 'salary_mode': 'commission', 'commission_rate': 12, 'commission_base': 'le chiffre d’affaires réalisé par le Salarié', 'employee': {**base['employee'], 'discord_id': ''}})
     tc2 = flat(pdf_text(c, f"/contracts/{kc2['contract']['id']}/pdf")) if st == 201 else ''
     check('PDF : 100 % commission avec minimum garanti de 1 000 $', 'exclusivement à la commission' in tc2 and 'minimum garanti' in tc2 and '1.000 $' in tc2, (st, tc2[tc2.find('RÉMUNÉRATION'):][:600]))
-    for k in (kc, kc2): api(c, f"/contracts/{k['contract']['id']}", 'DELETE')
+    # Rémunération variable selon le chiffre d'affaires de l'entreprise (pourcentage ou paliers)
+    nod = {**base['employee'], 'discord_id': ''}
+    check('CA : pourcentage manquant refusé', api(c, '/contracts/preview', 'POST', {**base, 'salary': '', 'salary_mode': 'ca', 'ca_type': 'pourcentage'})[0] == 400)
+    check('CA : paliers illisibles refusés', api(c, '/contracts/preview', 'POST', {**base, 'salary': '', 'salary_mode': 'ca', 'ca_type': 'paliers', 'ca_tiers': 'beaucoup'})[0] == 400)
+    check('CA : plafond inférieur au minimum refusé', api(c, '/contracts/preview', 'POST', {**base, 'salary': 500000, 'salary_mode': 'ca', 'ca_rate': 5, 'salary_cap': 100000})[0] == 400)
+    st, kc3 = api(c, '/contracts', 'POST', {**base, 'salary': '', 'salary_mode': 'ca', 'ca_type': 'pourcentage', 'ca_rate': '5', 'salary_cap': '6.000.000', 'employee': nod})
+    tc3 = flat(pdf_text(c, f"/contracts/{kc3['contract']['id']}/pdf")) if st == 201 else ''
+    check('PDF : 5 % du chiffre d’affaires de l’entreprise, plafond 6.000.000 $, registre des recettes (CGI 220-3)', st == 201 and '5 % du chiffre d’affaires de la semaine de l’Entreprise' in tc3 and 'plafonnée à 6.000.000 $' in tc3 and '220-3' in tc3 and 'Une période sans chiffre d’affaires' in tc3, (st, kc3 if st != 201 else tc3[tc3.find('RÉMUNÉRATION'):][:900]))
+    st, kc4 = api(c, '/contracts', 'POST', {**base, 'salary': '20.000', 'salary_mode': 'ca', 'ca_type': 'paliers', 'ca_tiers': '1.000.000 : 150.000\n0 : 50.000\n5 000 000 : 600.000', 'employee': nod})
+    tc4 = flat(pdf_text(c, f"/contracts/{kc4['contract']['id']}/pdf")) if st == 201 else ''
+    check('PDF : barème par paliers trié, minimum garanti 20.000 $', st == 201 and [t['from'] for t in kc4['contract'].get('ca_tiers') or api(c, f"/contracts/{kc4['contract']['id']}/edit")[1]['contract']['ca_tiers']] == [0, 1000000, 5000000]
+          and 'de 1.000.000 $ à moins de 5.000.000 $ : 150.000 $' in tc4 and 'à partir de 5.000.000 $ : 600.000 $' in tc4 and 'rémunération minimale de 20.000 $' in tc4, (st, kc4 if st != 201 else tc4[tc4.find('RÉMUNÉRATION'):][:900]))
+    for k in (kc, kc2, kc3, kc4): api(c, f"/contracts/{k['contract']['id']}", 'DELETE')
     tok1 = k1['sign_link'].split('t=')[1]
     check('Employeur connecté : il doit recopier le nom du salarié pour signer', api(c, f'/contracts/sign/{tok1}', 'POST', {'action': 'sign', 'name': 'Tony Moretti'})[0] == 400)
     anon = browser.new_context().new_page()
@@ -1530,6 +1542,13 @@ with sync_playwright() as p:
     d.goto(BASE + '/espace-client.html#contrats'); d.reload(); d.wait_for_selector('[data-pick=CDI]'); d.click('[data-pick=CDI]'); d.wait_for_selector('#cf')
     d.select_option('#cf-co', str(pdm_id)); d.select_option('#cf-sm', 'mixte'); d.wait_for_timeout(100)
     check('Formulaire : « Fixe + commissions » affiche le % et propose la base du secteur', d.is_visible('#cf-cr') and 'véhicule vendu' in d.input_value('#cf-cb') and d.inner_text('#cf-sa-l') == 'Salaire fixe ($)')
+    d.select_option('#cf-sm', 'ca'); d.wait_for_timeout(100)
+    check('Formulaire : « Variable selon le CA » affiche le %, le plafond, masque la commission ; minimum facultatif', d.is_visible('#cf-cp') and d.is_visible('#cf-cap') and not d.is_visible('#cf-cr') and not d.is_visible('#cf-tiers') and 'facultatif' in d.inner_text('#cf-sa-l'))
+    d.select_option('#cf-ct', 'paliers'); d.wait_for_timeout(100)
+    check('Formulaire : « Paliers » affiche la grille des paliers', d.is_visible('#cf-tiers') and not d.is_visible('#cf-cp'))
+    d.fill('#cf-tiers', '0 : 50.000\n1.000.000 : 150.000'); d.fill('#cf-cap', '6000000')
+    d.locator('fieldset.cf-step').nth(3).screenshot(path=f'{SHOTS}/34b-remuneration-ca.png')
+    d.select_option('#cf-sm', 'mixte'); d.wait_for_timeout(100)
     d.fill('#cf-sa', '2000'); d.fill('#cf-cr', '8')
     d.locator('fieldset.cf-step').nth(3).screenshot(path=f'{SHOTS}/34-commissions.png')
     st, ks = api(c, '/contracts', 'POST', {**base, 'employee': {**base['employee'], 'last_name': 'Duchesne', 'first_name': 'Mila', 'discord_id': ''}})
@@ -1779,8 +1798,34 @@ with sync_playwright() as p:
     st, _ = api(a1, f"/lawyer/notes/{nt['note']['id']}", 'PUT', {'title': 'Restitution du PPA — DOJ', 'client': 'Travis Miller', 'services': [], 'body': 'Mise à jour'})
     check('… modifiable (prestations retirées)', st == 200 and next(x for x in api(a1, '/lawyer/notes')[1]['notes'] if x['id'] == nt['note']['id'])['services'] == [])
     api(a1, f"/lawyer/notes/{nt['note']['id']}", 'PUT', {'title': 'Restitution du PPA — DOJ', 'client': 'Travis Miller', 'services': ["Contestation d'une saisie judiciaire", 'Demande de classement sans suite'], 'body': '## Faits\n- PPA obtenu le 29/11/2026\n## Arguments\n- Délivré avant le DEFCON 2'})
+    # Note → dossier : le compte du client se trouve par son pseudo, le dossier est confié à l'avocat (affaires en cours)
+    cu_ = api(c, '/me')[1]['user']
+    st, cl_ = api(a1, f"/lawyer/notes/clients?q={cu_['username'][:5]}")
+    check('Note → dossier : recherche du compte client par pseudo', st == 200 and any(x['id'] == cu_['id'] for x in cl_['clients']), (st, cl_))
+    st, oc_ = api(a1, f"/lawyer/notes/{nt['note']['id']}/case", 'POST', {'client_id': cu_['id']})
+    lc_ = api(a1, '/lawyer/cases')[1]
+    lc_ = lc_.get('cases', lc_) if isinstance(lc_, dict) else lc_
+    check('… dossier ouvert, pris en charge par l’avocat, note rattachée', st == 201 and oc_['note']['case_number'] == oc_['case']['number'] and any(x.get('number') == oc_['case']['number'] and x.get('status') == 'en_cours' for x in lc_), (st, oc_, [x.get('number') for x in lc_][:5]))
+    check('… une seule fois par note', api(a1, f"/lawyer/notes/{nt['note']['id']}/case", 'POST', {'client_id': cu_['id']})[0] == 409)
+    check('… le client voit son dossier', api(c, f"/cases/{oc_['case']['number']}")[0] == 200 if st == 201 else False)
+    # La note suit le dossier : versée au dossier, visible dans le dossier (équipe), reprise par le nouveau référent
+    cn_ = oc_['case']['number'] if st == 201 else ''
+    dv_ = api(a1, f'/cases/{cn_}')[1]
+    check('Dossier : la note de préparation y est versée (équipe), invisible pour le client', any(x['title'] == 'Restitution du PPA — DOJ' for x in dv_['case'].get('prep_notes') or []) and 'prep_notes' not in api(c, f'/cases/{cn_}')[1]['case'])
+    check('… journal interne : « Note de préparation versée au dossier »', any('versée au dossier' in (e.get('message') or '') and e['internal'] for e in dv_['events']))
+    check('… note versée au dossier : suppression réservée à la direction', api(a1, f"/lawyer/notes/{nt['note']['id']}", 'DELETE')[0] == 403)
+    check('… verser une note à un dossier qui n’est pas le sien : refusé', api(a2, '/lawyer/notes', 'POST', {'title': 'Test', 'case_number': cn_})[0] == 403)
+    check('… un autre avocat ne la voit pas avant transfert', not any(x['id'] == nt['note']['id'] for x in api(a2, '/lawyer/notes')[1]['notes']))
+    st_t, _ = api(r, f"/admin/clients/{cu_['id']}/referent", 'PUT', {'lawyer_id': a2_id, 'transfer': True})
+    n2_ = next((x for x in api(a2, '/lawyer/notes')[1]['notes'] if x['id'] == nt['note']['id']), None)
+    check('Transfert du client : le nouveau référent reçoit la note (lecture et modification)', st_t == 200 and n2_ and not n2_['mine'] and n2_['can_edit'], (st_t, n2_))
+    st_u, _ = api(a2, f"/lawyer/notes/{nt['note']['id']}", 'PUT', {'title': 'Restitution du PPA — DOJ', 'client': 'Travis Miller', 'case_number': cn_, 'services': n2_['services'] if n2_ else [], 'body': (n2_ or {}).get('body', '') + '\n- Rendez-vous DOJ fixé'})
+    n1_ = next((x for x in api(a1, '/lawyer/notes')[1]['notes'] if x['id'] == nt['note']['id']), {})
+    vs_ = api(a1, f"/lawyer/notes/{nt['note']['id']}/versions")[1].get('versions', [])
+    check('… modification conservée (version précédente, auteur de la modification) ; l’ancien avocat garde la lecture seule', st_u == 200 and n1_.get('updated_by') and not n1_.get('can_edit') and len(vs_) >= 1 and 'Rendez-vous DOJ' not in vs_[0]['body'], (st_u, n1_, vs_[:1]))
+    api(r, f"/admin/clients/{cu_['id']}/referent", 'PUT', {'lawyer_id': a1_id, 'transfer': True})
     a1.goto(BASE + '/espace-avocat.html#notes'); a1.reload(); a1.wait_for_selector('.note-card')
-    check('… onglet « Mes notes » : objet, client, prestations avec prix et total', 'Travis Miller' in a1.inner_text('.note-card') and 'Total si tout est retenu' in a1.inner_text('.note-card'))
+    check('… onglet « Mes notes » : objet, client, prestations avec prix et total', 'Travis Miller' in a1.inner_text('.note-card') and 'Total si tout est retenu' in a1.inner_text('.note-card') and 'Voir le dossier' in a1.inner_text('.note-card'))
     a1.locator('.note-card').first.screenshot(path=f'{SHOTS}/83-mes-notes.png')
     check('Espace avocat : ma rémunération', api(d, '/lawyer/compta')[0] == 200)
     d.goto(BASE + '/administration.html#comptabilite'); d.reload(); d.wait_for_selector('.compta-nav'); d.wait_for_timeout(300)

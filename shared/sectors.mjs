@@ -229,7 +229,7 @@ export function suggestedClauses(sectorKey) {
 }
 
 // ── Rémunération variable : fixe, fixe + commission, ou commission seule
-export const PAY_MODES = { fixe: 'Salaire fixe', mixte: 'Fixe + commission', commission: 'Commission seule' };
+export const PAY_MODES = { fixe: 'Salaire fixe', mixte: 'Fixe + commission', commission: 'Commission seule', ca: 'Variable selon le chiffre d’affaires' };
 export const commissionBase = key => SECTOR_BY_KEY[key]?.commission || 'du chiffre d’affaires qu’il réalise pour l’Entreprise';
 const $fmt = n => `${Number(n || 0).toLocaleString('fr-FR').replace(/\u202f|\u00a0/g, ' ')} $`;
 const pct = n => `${String(n).replace('.', ',')} %`;
@@ -237,6 +237,10 @@ const pct = n => `${String(n).replace('.', ',')} %`;
 export function payLabel(c) {
   const per = c.salary_period === 'semaine' ? 'par semaine' : 'par mois';
   const com = c.commission_rate ? `${pct(c.commission_rate)} ${c.commission_base || ''}`.trim() : c.commission_text || '';
+  if (c.salary_mode === 'ca') {
+    const base = c.ca_type === 'paliers' ? `selon le chiffre d’affaires de l’entreprise (${(c.ca_tiers || []).length} palier${(c.ca_tiers || []).length > 1 ? 's' : ''})` : `${pct(c.ca_rate)} du chiffre d’affaires de l’entreprise`;
+    return `Variable : ${base}${c.salary > 0 ? `, minimum ${$fmt(c.salary)}` : ''}${c.salary_cap ? `, plafond ${$fmt(c.salary_cap)}` : ''} ${per}`;
+  }
   if (c.salary_mode === 'commission') return `Commission : ${com}`;
   return `${$fmt(c.salary)} ${per}${com ? ` + ${com}` : ''}`;
 }

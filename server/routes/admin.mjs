@@ -261,7 +261,7 @@ route('PUT', '/api/admin/clients/:id/referent', async ({ req, params, user }) =>
   if (lawyer && b.transfer) {
     for (const c of (await all('cases')).filter(c => c.client_id === id && !isClosed(c.status) && c.lawyer_id !== lawyerId)) {
       await update('cases', c.id, { lawyer_id: lawyerId, lawyer_accepted: true, status: ['recue', 'attente'].includes(c.status) ? 'attribue' : c.status, updated_at: now() });
-      await addEvent(c.id, { actor_id: user.id, type: 'assign', message: `Dossier transféré à ${lawyer.display_name}, nouvel avocat référent` });
+      await addEvent(c.id, { actor_id: user.id, type: 'assign', message: `Dossier transféré à ${lawyer.display_name}, nouvel avocat référent (notes de préparation et pièces comprises)` });
       moved.push(c);
     }
   }

@@ -178,6 +178,13 @@ function staffPanel(c) {
       <button class="btn btn-ghost btn-sm" id="edit">Modifier les informations</button>
       <button class="btn btn-quiet btn-sm" id="archive">${c.archived ? 'Désarchiver' : 'Archiver le dossier'}</button></div>` : ''}
   </div>
+  <div class="card" id="prep-notes"><div class="card-head" style="margin-bottom:12px"><h3>Notes de préparation</h3><span class="badge-internal">Invisible pour le client</span></div>
+    <p class="hint" style="margin:0 0 14px">Versées au dossier : l’avocat qui reprend le dossier et la direction y ont accès. Chaque modification est conservée.${CLOSED.includes(c.status) ? ' Dossier clôturé : notes archivées en lecture seule.' : ''}</p>
+    ${(c.prep_notes || []).map(n => `<div class="prep-note"><h4>${esc(n.title)}</h4><div class="meta muted" style="font-size:.82rem;margin-bottom:8px">${esc(n.author)} · ${fmtDateTime(n.created_at)}${n.updated_at !== n.created_at ? ` · modifiée le ${fmtDateTime(n.updated_at)}${n.updated_by ? ` par ${esc(n.updated_by)}` : ''}` : ''}${n.versions ? ` · ${n.versions} version${n.versions > 1 ? 's' : ''} antérieure${n.versions > 1 ? 's' : ''}` : ''}</div>
+      ${n.services.length ? `<p style="margin:0 0 8px"><b>Prestations à proposer :</b> ${n.services.map(esc).join(' · ')}</p>` : ''}
+      ${n.body ? `<div class="note-body">${esc(n.body).replace(/^## (.*)$/gm, '<b class="note-k" style="display:block;margin-top:8px">$1</b>').replace(/^- (.*)$/gm, '• $1').replace(/\n/g, '<br>')}</div>` : ''}</div>`).join('') || '<p class="muted" style="margin:0">Aucune note de préparation.</p>'}
+    <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:14px">${CLOSED.includes(c.status) ? '' : `<a class="btn btn-ghost btn-sm" href="/espace-avocat.html?note_case=${encodeURIComponent(c.number)}&note_client=${encodeURIComponent(c.client_display || c.client_name || '')}#notes">Rédiger une note de préparation</a>`}${(c.prep_notes || []).length ? '<a class="btn btn-quiet btn-sm" href="/espace-avocat.html#notes">Modifier / historique</a>' : ''}</div>
+  </div>
   <div class="card"><div class="card-head" style="margin-bottom:12px"><h3>Notes internes</h3><span class="badge-internal">Invisible pour le client</span></div>
     <form id="note-form" style="margin-bottom:18px"><textarea class="input" name="body" required maxlength="4000" style="min-height:90px" placeholder="Stratégie, échanges, points à vérifier…"></textarea><button class="btn btn-sm" style="margin-top:10px">Ajouter la note</button></form>
     <div id="notes">${(c.notes || []).map(n => `<div class="note"><div class="meta">${esc(n.author)} · ${fmtDateTime(n.created_at)}</div><p>${esc(n.body)}</p></div>`).join('') || '<p class="muted">Aucune note.</p>'}</div>
