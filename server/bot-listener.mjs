@@ -138,6 +138,16 @@ export async function assistantDiagnostic() {
     return null;
   };
   const checks = await Promise.all(ids.map(id => live(id).catch(() => null)));
-  return { last_run: run?.at || null, channels: ids.map((id, n) => ({ id, name: name(id), ...(checks[n] || why(diag?.[id])) })),
+  // Détail des salons de l'assistant : les 3 derniers messages tels que le bot les voit
+  const last = (await rtdb.get('meta/assistant_last').catch(() => null)) || {};
+  const detail = async id => {
+    const m = await discordFetch(`/channels/${id}/messages?limit=3`).catch(() => ({ ok: false }));
+    return { pointer: last[id] || null, status: m.status || 0, code: m.data?.code ?? null,
+      messages: Array.isArray(m.data) ? m.data.map(x => ({ id: x.id, at: x.timestamp, author: x.author?.global_name || x.author?.username || '?', bot: !!x.author?.bot,
+        text: String(x.content || '').slice(0, 60), empty: !String(x.content || '').trim(), seen: last[id] ? BigInt(x.id) <= BigInt(last[id]) : false,
+        intent: x.author?.bot ? null : detectIntent(String(x.content || '').replace(/<@!?\d+>/g, ' '), (x.mentions || []).some(y => y.id === process.env.DISCORD_APPLICATION_ID))?.kind || null })) : [] };
+  };
+  const details = Object.fromEntries(await Promise.all(assistant.filter(id => ids.includes(id)).map(async id => [id, await detail(id).catch(() => null)])));
+  return { last_run: run?.at || null, app_id: !!process.env.DISCORD_APPLICATION_ID, channels: ids.map((id, n) => ({ id, name: name(id), ...(checks[n] || why(diag?.[id])), ...(details[id] ? { detail: details[id] } : {}) })),
     configured: assistant.length > 0, token: !!process.env.DISCORD_BOT_TOKEN };
 }
