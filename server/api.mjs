@@ -16,6 +16,7 @@ import './routes/accounting.mjs';
 import './routes/conventions.mjs';
 import './routes/agenda.mjs';
 import './routes/archives.mjs';
+import './routes/letters.mjs';
 import { handle } from './router.mjs';
 import { verifySignature, handleInteraction } from './interactions.mjs';
 import { json } from './http.mjs';

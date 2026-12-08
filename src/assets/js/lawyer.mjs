@@ -11,6 +11,7 @@ import { archivesPanel } from './doc-archives.mjs';
 import { profileModal } from './profile.mjs';
 import { contractsPanel } from './contrats.mjs';
 import { renderAgenda } from './agenda.mjs';
+import { redactionPanel } from './redaction.mjs';
 import { lawyerFields, bindPhoto, readLawyerForm } from './lawyer-form.mjs';
 import { WEEKDAYS, categoryPill, DOMAINS, fmtPrice, STATUS_BY_KEY } from './domains.mjs';
 import { entryFor, codeName, codeUrl, GAPS, VERIFIED_ON } from './registre.mjs';
@@ -37,6 +38,7 @@ function render() {
       { group: 'Contrats et documents', icon: 'pen', items: [
         { key: 'contrats', icon: 'pen', label: 'À valider' },
         { key: 'rediger', icon: 'pen', label: 'Rédiger un acte' },
+        { key: 'libre', icon: 'news', label: 'Rédaction libre' },
         { key: 'archives', icon: 'folder', label: 'Archives documentaires' }] },
       { group: 'Entreprises', icon: 'building', items: [
         { key: 'entreprises', icon: 'building', label: 'Entreprises et abonnements' },
@@ -357,6 +359,7 @@ const loaders = {
     p.innerHTML = `<p class="muted" style="margin-top:0;max-width:72ch">Préparez n’importe quel modèle pour une entreprise cliente. L’acte n’est pas signé par vous : il part au représentant de l’entreprise, qui le relit et le signe dans son espace client ; l’autre partie signe ensuite, puis l’acte revient en validation.</p><div id="rd-panel"></div>`;
     await contractsPanel($('#rd-panel', p));
   },
+  async libre() { await redactionPanel(panel('libre'), me); },
   async contrats() {
     const p = panel('contrats');
     p.innerHTML = '<span class="loader">Chargement</span>';
