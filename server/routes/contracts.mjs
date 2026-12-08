@@ -371,11 +371,16 @@ route('GET', '/api/print/:key/:page', async ({ params }) => {
   const [token, v] = String(params.key).split('.');
   const n = parseInt(String(params.page), 10);
   if (!token || token.length < 16 || !/^\d+(\.png)?$/.test(params.page)) fail(404, 'Page introuvable.');
-  const c = (await listContracts()).find(k => k.print_token === token);
-  if (!c) fail(404, 'Adresse d’impression invalide ou révoquée.');
   const { pagePng, versionOf } = await import('../print-pages.mjs');
+  let c = (await listContracts()).find(k => k.print_token === token), key, pdf;
+  if (c) { key = String(c.id); pdf = () => contractPdf(c); }
+  else {
+    const L = await (await import('./letters.mjs')).letterForPrint(token);
+    if (!L) fail(404, 'Adresse d’impression invalide ou révoquée.');
+    c = { ...L.item, ref: L.item.ref }; key = L.key; pdf = L.pdf;
+  }
   const cur = versionOf(c);
-  const png = await pagePng(`${c.id}.${cur}`, () => contractPdf(c), n);
+  const png = await pagePng(`${key}.${cur}`, pdf, n);
   if (!png) fail(404, 'Cette page n’existe pas.');
   // Adresse d'une version dépassée : on sert la version actuelle, sans mise en cache longue
   return new Response(png, { headers: { 'content-type': 'image/png', 'cache-control': v === cur ? 'public, max-age=3600, s-maxage=604800' : 'public, max-age=60',
@@ -630,11 +635,14 @@ function archiveState(c) {
   return ARCH_STATUS[c.status] || ['attente', contractStatus[c.status] || c.status];
 }
 const asArr = v => (Array.isArray(v) ? v : Object.values(v || {}));
-function archiveRow(c, versions) {
+function archiveRow(c, versions, K = new Map(), U = new Map()) {
   const s = contractSummary(c), [state, state_label] = archiveState(c), v = versions.filter(x => x.contract_id === c.id).length;
+  const k = c.case_id ? K.get(c.case_id) : null;
   return { id: c.id, ref: c.ref, title: s.type_label, family: s.family, category: FAMILIES[s.family] || 'Contrats de travail', party: s.employee_name || null, tier: s.tier,
-    state, state_label, created_at: c.created_at, updated_at: c.edited_at || c.updated_at || c.created_at, version: v + 1, archived: !!c.archived_at, company_id: c.company_id ?? null };
+    state, state_label, created_at: c.created_at, updated_at: c.edited_at || c.updated_at || c.created_at, version: v + 1, archived: !!c.archived_at, company_id: c.company_id ?? null,
+    case_number: k?.number || null, case_title: k?.title || null, case_client: k ? (k.company || caseClient(U.get(k.client_id))) : null };
 }
+const caseClient = u => u ? u.rp_name || u.global_name || u.username : null;
 async function myArchiveScope(user, groupKey) {
   const all_ = await listContracts(), versions = await all('contract_versions');
   const { archiveGroups } = await import('../doc-owners.mjs');
@@ -643,8 +651,28 @@ async function myArchiveScope(user, groupKey) {
 }
 route('GET', '/api/doc-archives', async ({ user, url }) => {
   const q = url?.searchParams?.get('company') || '';
-  const { versions, groups } = await myArchiveScope(user, q ? (/^\d+$/.test(q) ? `c${q}` : q) : null);
-  return json({ categories: FAMILIES, groups: groups.map(g => ({ id: g.id, kind: g.kind, name: g.name, docs: g.docs.map(c => archiveRow(c, versions)).sort((a, b) => String(b.updated_at).localeCompare(String(a.updated_at))) })) });
+  const key = q ? (/^\d+$/.test(q) ? `c${q}` : q) : null;
+  const [{ versions, groups }, cases, users] = await Promise.all([myArchiveScope(user, key), all('cases'), all('users')]);
+  const K = new Map(cases.map(k => [k.id, k])), KN = new Map(cases.map(k => [k.number, k])), U = new Map(users.map(u => [u.id, u]));
+  const out = groups.map(g => ({ id: g.id, kind: g.kind, name: g.name, docs: g.docs.map(c => archiveRow(c, versions, K, U)) }));
+  // Rédaction libre (cabinet seulement) : rangée chez le client de son dossier ; sans dossier, « Documents du cabinet »
+  if (user.role >= 1) {
+    const { letterArchiveRows } = await import('./letters.mjs');
+    for (const r of await letterArchiveRows(user, KN, U)) {
+      const k = r._case;
+      const gk = k ? (k.company_id ? k.company_id : `p${k.client_id}`) : 'cabinet';
+      if (key && String(gk) !== String(key).replace(/^c/, '') && `${gk}` !== key) continue;
+      let g = out.find(x => String(x.id) === String(gk));
+      if (!g) {
+        const u = k ? U.get(k.client_id) : null;
+        g = { id: gk, kind: k ? (k.company_id ? 'entreprise' : 'particulier') : 'cabinet', name: k ? (k.company || caseClient(u) || 'Client') : 'Documents du cabinet (sans dossier)', docs: [] };
+        out.push(g);
+      }
+      delete r._case; g.docs.push(r);
+    }
+  }
+  for (const g of out) g.docs.sort((a, b) => String(b.updated_at).localeCompare(String(a.updated_at)));
+  return json({ categories: { ...FAMILIES, libre: 'Rédaction libre' }, groups: out });
 }, { auth: 'user' });
 
 // Historique d'un document : versions, archivage et (cabinet seulement) journal des consultations

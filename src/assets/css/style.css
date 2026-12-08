@@ -1696,3 +1696,4 @@ table.compta td:not(:first-child), table.compta th:not(:first-child) { text-alig
 .sp-chip button { background: none; border: 0; color: var(--paper-dim); cursor: pointer; font-size: 1rem; line-height: 1; padding: 0 4px; }
 .sp-total { margin-left: auto; }
 @media (max-width: 640px) { .sp-bar { grid-template-columns: 1fr; } }
+.arch-case { margin: 2px 0 4px; font-size: .86rem; } .arch-case a { color: var(--bronze-hi); }

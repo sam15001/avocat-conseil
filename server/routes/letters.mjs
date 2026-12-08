@@ -37,10 +37,12 @@ const view = (l, user, pieces = []) => ({ ...l, sections: asList(l.sections), mi
 // Pièces jointes au document (rangées sous letter_pieces/<id du document>), numérotées dans l'ordre d'ajout
 const piecesOf = async id => (await children('letter_pieces', id)).sort((a, b) => (a.num || 0) - (b.num || 0))
   .map(p => ({ id: p.id, num: p.num, nature: p.nature || 'Autre', label: p.label || null, fact_date: p.fact_date || null, filename: p.filename, mime: p.mime, size: p.size, created_at: p.created_at }));
-const canRead = (l, user) => !!l && (l.author_id === user.id || user.role >= 3);
+// Lecture : l'auteur, la direction, et l'avocat qui a le dossier auquel le document est rattaché (archives du client)
+const canRead = (l, user, k = null) => !!l && (l.author_id === user.id || user.role >= 3 || (!!k && (k.lawyer_id === user.id || user.role >= 2)));
+const caseOf = async l => l?.case_number ? (await all('cases')).find(k => k.number === l.case_number) || null : null;
 async function mine(id, user) {
   const l = await get('lawyer_letters', int(id, 'id'));
-  if (!canRead(l, user)) fail(404, 'Document introuvable.');
+  if (!canRead(l, user, l && l.author_id !== user.id && user.role < 3 ? await caseOf(l) : null)) fail(404, 'Document introuvable.');
   return l;
 }
 const pdfResponse = (buf, name, download) => new Response(buf, { headers: { 'content-type': 'application/pdf',
@@ -130,3 +132,40 @@ route('DELETE', '/api/lawyer/letters/:id/pieces/:pid', async ({ params, user }) 
   await delBlob(`letter_pieces/${p.id}`);
   return json({ ok: true });
 }, { auth: 1 });
+
+// ── Archives documentaires : une ligne par document de rédaction libre lisible par cet utilisateur
+export async function letterArchiveRows(user, KN, U) {
+  const rows = [];
+  for (const l of await all('lawyer_letters')) {
+    const k = l.case_number ? KN.get(l.case_number) || null : null;
+    if (!canRead(l, user, k)) continue;
+    const u = k ? U.get(k.client_id) : null;
+    rows.push({ id: `L${l.id}`, letter_id: l.id, ref: l.ref, title: `${l.kind || 'Document'} — ${l.title}`, family: 'libre', category: 'Rédaction libre',
+      party: String(l.recipient || '').split('\n')[0].slice(0, 80) || null, state: 'libre', state_label: 'Rédaction libre', author: l.author || null,
+      created_at: l.created_at, updated_at: l.updated_at || l.created_at, version: 1, archived: !!l.archived_at, pdf: `/api/lawyer/letters/${l.id}/pdf`,
+      case_number: k?.number || l.case_number || null, case_title: k?.title || null, case_client: k ? (k.company || (u ? u.rp_name || u.global_name || u.username : null)) : null, _case: k });
+  }
+  return rows;
+}
+route('POST', '/api/lawyer/letters/:id/archive', async ({ req, params, user }) => {
+  const l = await mine(params.id, user);
+  const b = await readJson(req).catch(() => ({}));
+  await update('lawyer_letters', l.id, { archived_at: b.archived === false ? null : now() });
+  return json({ ok: true });
+}, { auth: 1 });
+// Impression en jeu : une image par page, comme les contrats
+route('POST', '/api/lawyer/letters/:id/print', async ({ req, params, user }) => {
+  const l = await mine(params.id, user);
+  const b = await readJson(req).catch(() => ({}));
+  const { newPrintToken, versionOf, pageCount } = await import('../print-pages.mjs');
+  let token = l.print_token;
+  if (!token || b.reset) { token = newPrintToken(); await update('lawyer_letters', l.id, { print_token: token }); }
+  const cur = { ...l, print_token: token }, v = versionOf(cur);
+  const n = await pageCount(`L${l.id}.${v}`, () => letterPdf({ ...view(l, user), annexes: [] }));
+  const { SITE_URL } = await import('../config.mjs');
+  return json({ ref: l.ref, title: `${l.kind || 'Document'} — ${l.title}`, version: v, pages: Array.from({ length: n }, (_, i) => `${SITE_URL() || ''}/api/print/${token}.${v}/${i + 1}.png`) });
+}, { auth: 1 });
+export async function letterForPrint(token) {
+  const l = (await all('lawyer_letters')).find(x => x.print_token === token);
+  return l ? { key: `L${l.id}`, item: l, pdf: () => letterPdf({ ...l, sections: asList(l.sections), annexes: [] }) } : null;
+}

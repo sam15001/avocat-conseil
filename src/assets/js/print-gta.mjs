@@ -9,7 +9,8 @@ const copy = async (text, msg) => {
 };
 
 export async function printGta(id) {
-  let r = await api(`/contracts/${id}/print`, { method: 'POST', body: {} });
+  const ep = String(id).startsWith('L') ? `/lawyer/letters/${String(id).slice(1)}/print` : `/contracts/${id}/print`; // L… : rédaction libre
+  let r = await api(ep, { method: 'POST', body: {} });
   const list = () => r.pages.map((u, i) => `<div class="pg-row">
       <a href="${esc(abs(u))}" target="_blank" rel="noopener" class="pg-thumb"><img src="${esc(abs(u))}" alt="Page ${i + 1}" loading="lazy"></a>
       <div class="pg-main"><b>Page ${i + 1} / ${r.pages.length}</b>
@@ -26,7 +27,7 @@ export async function printGta(id) {
       $('#pg-all', d).onclick = () => copy(r.pages.map((u, i) => `Page ${i + 1} : ${abs(u)}`).join('\n'), 'Adresses de toutes les pages copiées.');
       $('#pg-reset', d).onclick = async () => {
         if (!confirm('Changer les adresses ? Les anciennes ne fonctionneront plus, y compris pour les documents déjà imprimés en jeu.')) return;
-        try { r = await api(`/contracts/${id}/print`, { method: 'POST', body: { reset: true } }); $('#pg-list', d).innerHTML = list(); bind(); toast('Nouvelles adresses générées.'); }
+        try { r = await api(ep, { method: 'POST', body: { reset: true } }); $('#pg-list', d).innerHTML = list(); bind(); toast('Nouvelles adresses générées.'); }
         catch (e) { toast(e.message, 'error'); }
       };
     } });

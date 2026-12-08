@@ -2013,6 +2013,22 @@ with sync_playwright() as p:
     a1.locator('#nt-sp .sp-item:visible:not(.on)').first.click(); a1.wait_for_timeout(100)
     check('… plusieurs prestations : liste des choix et total', a1.locator('#nt-sp .sp-chip').count() == 2 and 'Total' in a1.inner_text('#nt-sp .sp-sel'), a1.inner_text('#nt-sp .sp-sel'))
     a1.locator('dialog').screenshot(path=f'{SHOTS}/94-note-prestations.png'); a1.click('dialog [data-cancel]')
+    # Rédaction libre → archives documentaires, rangée chez le client du dossier, avec le nom du dossier
+    import datetime as _dt2
+    st, lt_ = api(a1, '/lawyer/letters', 'POST', {'kind': 'Mise en demeure', 'title': 'Mise en demeure de payer', 'date': _dt2.date.today().isoformat(), 'case_number': cn_, 'recipient': 'FRPD', 'sections': [{'title': 'Faits', 'text': 'Le client attend la restitution.'}]})
+    st2, lt2_ = api(a1, '/lawyer/letters', 'POST', {'kind': 'Note', 'title': 'Note interne sans dossier', 'date': _dt2.date.today().isoformat(), 'sections': [{'title': 'Point', 'text': 'Texte.'}]})
+    ga2_ = api(a1, '/doc-archives')[1]['groups']
+    gl_ = next((g for g in ga2_ if any(x.get('letter_id') == lt_['letter']['id'] for x in g['docs'])), None)
+    rl_ = next((x for x in (gl_ or {}).get('docs', []) if x.get('letter_id') == lt_['letter']['id']), {})
+    check('Archives : la rédaction libre est rangée chez le client de son dossier, avec le n° et le nom du dossier', st == 201 and gl_ and gl_['id'] == f"p{cu_['id']}" and rl_.get('case_number') == cn_ and rl_.get('case_client') and rl_.get('category') == 'Rédaction libre', (st, gl_ and gl_['id'], rl_))
+    check('… sans dossier : groupe « Documents du cabinet »', any(g['kind'] == 'cabinet' and any(x.get('letter_id') == lt2_['letter']['id'] for x in g['docs']) for g in ga2_))
+    check('… les contrats rattachés à un dossier affichent aussi le dossier', any(x.get('case_number') == cn_ and not x.get('letter_id') for g in ga2_ for x in g['docs']))
+    check('… le client ne voit pas les rédactions libres du cabinet', not any(x.get('letter_id') for g in api(c, '/doc-archives')[1]['groups'] for x in g['docs']))
+    st, pl_ = api(a1, f"/lawyer/letters/{lt_['letter']['id']}/print", 'POST', {})
+    check('… impression GTA aussi pour la rédaction libre', st == 200 and urllib.request.urlopen(pl_['pages'][0] if pl_['pages'][0].startswith('http') else BASE + pl_['pages'][0]).status == 200, (st, pl_))
+    check('… archiver / désarchiver', api(a1, f"/lawyer/letters/{lt_['letter']['id']}/archive", 'POST', {'archived': True})[0] == 200 and any(x.get('archived') for g in api(a1, '/doc-archives')[1]['groups'] for x in g['docs'] if x.get('letter_id') == lt_['letter']['id']))
+    a1.goto(BASE + '/espace-avocat.html#archives'); a1.reload(); a1.wait_for_selector('.arch-doc')
+    check('Page archives : ligne « Dossier AC-… · client »', a1.locator('.arch-case').count() >= 1)
     # Fiche client : renseignements intégrés à la fiche de l'administration, un seul bouton Enregistrer
     r.goto(BASE + '/administration.html#clients'); r.reload(); r.wait_for_selector('#client-q'); r.fill('#client-q', cu_['username']); r.press('#client-q', 'Enter'); r.wait_for_selector(f'[data-client="{cu_["id"]}"]'); r.click(f'[data-client="{cu_["id"]}"]')
     r.wait_for_selector('#cl-fiche-box .fiche-inline #fc-ph')

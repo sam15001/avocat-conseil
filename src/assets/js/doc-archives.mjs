@@ -38,7 +38,7 @@ export async function archivesPanel(p, { staff = false } = {}) {
         <label class="lib-search"><span class="sr-only">Rechercher un document</span><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
           <input type="search" id="ad-q" placeholder="Nom du document, référence, salarié…" autocomplete="off"></label>
         ${staff ? `<select class="input" id="ad-co" aria-label="Client"><option value="">Tous les clients</option><option value="entreprise">Toutes les entreprises</option><option value="particulier">Tous les particuliers</option>
-          ${['entreprise', 'particulier'].map(k => data.groups.some(g => g.kind === k) ? `<optgroup label="${k === 'entreprise' ? 'Entreprises' : 'Clients particuliers'}">${data.groups.filter(g => g.kind === k).map(g => `<option value="${g.id}">${esc(g.name)}</option>`).join('')}</optgroup>` : '').join('')}</select>` : ''}
+          ${['entreprise', 'particulier', 'cabinet'].map(k => data.groups.some(g => g.kind === k) ? `<optgroup label="${{ entreprise: 'Entreprises', particulier: 'Clients particuliers', cabinet: 'Cabinet' }[k]}">${data.groups.filter(g => g.kind === k).map(g => `<option value="${g.id}">${esc(g.name)}</option>`).join('')}</optgroup>` : '').join('')}</select>` : ''}
         <select class="input" id="ad-state" aria-label="Statut">${Object.entries(STATES).map(([k, l]) => `<option value="${k}">${l}</option>`).join('')}</select>
         <label class="check"><input type="checkbox" id="ad-arch"> Afficher les archivés</label>
       </div>
@@ -53,27 +53,28 @@ export async function archivesPanel(p, { staff = false } = {}) {
   const row = d => `<article class="arch-doc${d.archived ? ' is-archived' : ''}" data-doc="${d.id}">
       <div class="arch-doc-main"><span class="arch-cat">${esc(d.category)}</span>
         <h4>${esc(d.title)} <span class="muted">${esc(d.ref)}</span></h4>
-        <p class="muted">${d.party ? `${esc(d.party)} · ` : ''}créé le ${dt(d.created_at)} · modifié le ${dt(d.updated_at)} · version ${d.version}${d.tier === 'premium' ? ' · Premium' : ''}</p></div>
+        ${d.case_number ? `<p class="arch-case">📁 <a href="/dossier.html?n=${encodeURIComponent(d.case_number)}">Dossier ${esc(d.case_number)}</a>${d.case_client ? ` · ${esc(d.case_client)}` : ''}${d.case_title ? ` · <span class="muted">${esc(d.case_title)}</span>` : ''}</p>` : ''}
+        <p class="muted">${d.party ? `${esc(d.party)} · ` : ''}${d.author ? `rédigé par ${esc(d.author)} · ` : ''}créé le ${dt(d.created_at)} · modifié le ${dt(d.updated_at)}${d.letter_id ? '' : ` · version ${d.version}`}${d.tier === 'premium' ? ' · Premium' : ''}</p></div>
       <div class="arch-doc-side"><span class="pill ${PILL[d.state] || ''}">${esc(d.state_label)}</span>
-        <div class="arch-doc-actions"><a class="btn btn-ghost btn-sm" href="/api/contracts/${d.id}/pdf" target="_blank" rel="noopener">PDF</a><button type="button" class="btn btn-ghost btn-sm" data-print-gta="${d.id}" title="Une image par page, à coller dans l’imprimante du jeu">Impression GTA</button>
-          <button class="btn btn-quiet btn-sm" data-hist="${d.id}">Historique</button>
-          <button class="btn btn-quiet btn-sm" data-arch="${d.id}" data-on="${d.archived ? '0' : '1'}">${d.archived ? 'Désarchiver' : 'Archiver'}</button></div></div>
+        <div class="arch-doc-actions"><a class="btn btn-ghost btn-sm" href="${d.pdf || `/api/contracts/${d.id}/pdf`}" target="_blank" rel="noopener">PDF</a><button type="button" class="btn btn-ghost btn-sm" data-print-gta="${d.id}" title="Une image par page, à coller dans l’imprimante du jeu">Impression GTA</button>
+          ${d.letter_id ? '' : `<button class="btn btn-quiet btn-sm" data-hist="${d.id}">Historique</button>`}
+          <button class="btn btn-quiet btn-sm" data-arch="${d.id}" data-letter="${d.letter_id || ''}" data-on="${d.archived ? '0' : '1'}">${d.archived ? 'Désarchiver' : 'Archiver'}</button></div></div>
     </article>`;
   const draw = () => {
     const out = [];
     for (const g of data.groups) {
       if (f.company && String(g.id) !== f.company && g.kind !== f.company) continue;
       const docs = g.docs.filter(d => (f.archived || !d.archived) && (!f.cat || d.family === f.cat) && (!f.state || d.state === f.state)
-        && (!f.q || norm(`${d.title} ${d.ref} ${d.party} ${d.category}`).includes(norm(f.q))));
+        && (!f.q || norm(`${d.title} ${d.ref} ${d.party} ${d.category} ${d.case_number || ""} ${d.case_client || ""}`).includes(norm(f.q))));
       const total = g.docs.filter(d => !d.archived).length;
-      out.push(`<section class="arch-group"><div class="arch-group-head"><h3>${esc(g.name)}${staff ? ` <span class="pill ${g.kind === 'particulier' ? 's-attribue' : 's-cloture'}" style="font-size:.7rem;vertical-align:middle">${g.kind === 'particulier' ? 'Particulier' : 'Entreprise'}</span>` : ''}</h3><span class="muted">${total} document${total > 1 ? 's' : ''} actif${total > 1 ? 's' : ''}${g.docs.length - total ? ` · ${g.docs.length - total} archivé${g.docs.length - total > 1 ? 's' : ''}` : ''}</span></div>
+      out.push(`<section class="arch-group"><div class="arch-group-head"><h3>${esc(g.name)}${staff ? ` <span class="pill ${g.kind === 'particulier' ? 's-attribue' : 's-cloture'}" style="font-size:.7rem;vertical-align:middle">${{ particulier: 'Particulier', entreprise: 'Entreprise', cabinet: 'Cabinet' }[g.kind] || ''}</span>` : ''}</h3><span class="muted">${total} document${total > 1 ? 's' : ''} actif${total > 1 ? 's' : ''}${g.docs.length - total ? ` · ${g.docs.length - total} archivé${g.docs.length - total > 1 ? 's' : ''}` : ''}</span></div>
         ${docs.length ? docs.map(row).join('') : `<p class="muted">${g.docs.length ? 'Aucun document ne correspond.' : 'Aucun document pour le moment : les actes établis avec le cabinet apparaîtront ici automatiquement.'}</p>`}</section>`);
     }
     $('#ad-list', p).innerHTML = out.join('') || `<div class="empty"><h3>Aucune archive</h3><p>${staff ? 'Aucun client n’a encore de document.' : 'Vos archives apparaissent dès que vous représentez une entreprise ou établissez un acte en votre nom.'}</p></div>`;
     $$('[data-hist]', p).forEach(b => b.onclick = () => historyModal(data.groups.flatMap(g => g.docs).find(d => d.id === +b.dataset.hist)).catch(e => toast(e.message, 'error')));
     $$('[data-arch]', p).forEach(b => b.onclick = async () => {
       try {
-        await api(`/contracts/${b.dataset.arch}/archive`, { method: 'POST', body: { archived: b.dataset.on === '1' } });
+        await api(b.dataset.letter ? `/lawyer/letters/${b.dataset.letter}/archive` : `/contracts/${b.dataset.arch}/archive`, { method: 'POST', body: { archived: b.dataset.on === '1' } });
         toast(b.dataset.on === '1' ? 'Document archivé : il reste consultable avec « Afficher les archivés ».' : 'Document remis dans la liste active.');
         data = await api('/doc-archives'); draw();
       } catch (e) { toast(e.message, 'error'); }
