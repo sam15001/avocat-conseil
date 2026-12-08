@@ -154,12 +154,16 @@ async function shrinkToFile(f) {
   return f;
 }
 
-export async function uploadFiles(caseNumber, files, { internal = false, ...piece } = {}) {
+export async function uploadFiles(caseNumber, files, opts = {}) {
+  return uploadTo(`/cases/${encodeURIComponent(caseNumber)}/documents`, files, opts);
+}
+// Envoi de pièces vers une adresse de l'API (dossier, document de la rédaction libre…)
+export async function uploadTo(path, files, { internal = false, ...piece } = {}) {
   for (let f of files) {
     // Captures d'écran trop lourdes : réduites automatiquement dans le navigateur
     if (f.size > MAX_DOC && /^image\/(png|jpeg|webp)$/.test(f.type)) f = await shrinkToFile(f);
     if (f.size > MAX_DOC) throw new Error(`${f.name} dépasse 3 Mo.`);
-    await api(`/cases/${encodeURIComponent(caseNumber)}/documents`, { method: 'POST', body: { ...piece, filename: f.name, mime: f.type || 'application/octet-stream', data: await fileToBase64(f), internal } });
+    await api(path, { method: 'POST', body: { ...piece, filename: f.name, mime: f.type || 'application/octet-stream', data: await fileToBase64(f), internal } });
   }
 }
 

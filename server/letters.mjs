@@ -109,8 +109,46 @@ export async function letterPdf(l) {
   const st = clean(l.signer_title || 'Avocat');
   page.drawText(st, { x: sx + 110 - F.r.widthOfTextAtSize(st, 8.5) / 2, y, size: 8.5, font: F.r, color: MUTED });
 
+  y -= 18;
+
+  // Liste des pièces jointes (bordereau), puis les pièces elles-mêmes en annexe
+  const pieces = l.pieces || [];
+  const fr = iso => iso ? iso.split('-').reverse().join('/') : '';
+  if (pieces.length) {
+    ensure(60);
+    page.drawText('PIÈCES JOINTES', { x: M, y: y - 12, size: 11.5, font: F.s, color: INK }); y -= 18;
+    page.drawRectangle({ x: M, y, width: CW, height: 0.8, color: LINE }); y -= 10;
+    for (const pc of pieces) para(`Pièce n° ${pc.num} — ${pc.nature} : ${pc.label || pc.filename}${pc.fact_date ? ` (${fr(pc.fact_date)})` : ''}`, { gap: 2 });
+  }
+  const foreign = new Set(); // pages copiées d'un PDF joint : pas de pied de page par-dessus
+  for (const a of l.annexes || []) {
+    newPage();
+    page.drawText(clean(`PIÈCE N° ${a.num} — ${a.nature}`).toUpperCase(), { x: M, y: y - 12, size: 12, font: F.s, color: INK }); y -= 18;
+    page.drawRectangle({ x: M, y, width: CW, height: 1, color: GOLD }); y -= 12;
+    para(`${a.label || a.filename}${a.fact_date ? ` — fait du ${fr(a.fact_date)}` : ''}`, { font: F.b, gap: 2 });
+    para(`Fichier : ${a.filename}`, { size: 8.5, color: MUTED, gap: 12 });
+    try {
+      if (!a.data) throw new Error('absent');
+      if (a.mime === 'text/plain') body(a.data.toString('utf8'));
+      else if (a.mime === 'application/pdf') {
+        const src = await PDFDocument.load(a.data, { ignoreEncryption: true });
+        const copied = await pdf.copyPages(src, src.getPageIndices());
+        para(`Document de ${copied.length} page${copied.length > 1 ? 's' : ''}, reproduit à la suite.`, { size: 9, color: MUTED });
+        for (const cp of copied) { pdf.addPage(cp); foreign.add(cp); }
+      } else {
+        const img = a.mime === 'image/png' ? await pdf.embedPng(a.data) : await pdf.embedJpg(a.data);
+        const maxH = y - M - 30, sc = Math.min(CW / img.width, maxH / img.height, 1.5);
+        page.drawImage(img, { x: M + (CW - img.width * sc) / 2, y: y - img.height * sc, width: img.width * sc, height: img.height * sc });
+        page.drawRectangle({ x: M + (CW - img.width * sc) / 2, y: y - img.height * sc, width: img.width * sc, height: img.height * sc, borderColor: LINE, borderWidth: 0.6 });
+      }
+    } catch {
+      para('Cette pièce ne peut pas être reproduite ici (format ou taille) : elle est consultable sur le site du cabinet.', { font: F.i, color: MUTED });
+    }
+  }
+
   const pages = pdf.getPages();
   pages.forEach((p, i) => {
+    if (foreign.has(p)) return;
     const t = `${clean(site.name)}  ·  ${ref}  ·  Page ${i + 1} / ${pages.length}`;
     p.drawRectangle({ x: M, y: 42, width: CW, height: 0.6, color: GOLD });
     p.drawText(t, { x: W / 2 - F.r.widthOfTextAtSize(t, 7) / 2, y: 28, size: 7, font: F.r, color: MUTED });

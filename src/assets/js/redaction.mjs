@@ -1,7 +1,7 @@
 // Rédaction libre (espace avocat) : courrier, mise en demeure, note, conclusions… composés section par section
 // (un titre + un détail). Hors catalogue des modules : pas de prix ni de signature des parties, seulement un PDF
 // aux couleurs du cabinet, signé par l'avocat. Le brouillon en cours est gardé dans le navigateur à chaque frappe.
-import { api, $, $$, esc, toast, confirmModal, fmtDateTime, ymd } from './app.mjs';
+import { api, $, $$, esc, toast, confirmModal, modal, fmtDateTime, fmtSize, ymd, dropzone, uploadTo, ICON_DOC } from './app.mjs';
 
 const LOCAL = 'redaction_draft';
 // Plans de départ : seulement des titres de sections, l'avocat écrit tout le reste
@@ -29,7 +29,7 @@ const download = (blob, name) => { const a = document.createElement('a'); a.href
 
 export async function redactionPanel(p, me) {
   p.innerHTML = '<span class="loader">Chargement</span>';
-  let { letters, kinds } = await api('/lawyer/letters');
+  let { letters, kinds, natures } = await api('/lawyer/letters');
   let d = null, dirty = false;
 
   const list = () => {
@@ -41,7 +41,7 @@ export async function redactionPanel(p, me) {
       <div class="rl-new"><span class="label">Nouveau document</span><div class="rl-plans">${Object.entries(PLANS).map(([k, v]) => `<button class="btn btn-ghost btn-sm" data-plan="${k}">${esc(v.label)}</button>`).join('')}</div></div>
       <h2 style="font-size:1.4rem;margin:28px 0 12px">Mes documents</h2>
       ${letters.length ? `<div class="table-wrap"><table class="data stack"><thead><tr><th>Document</th><th>Destinataire</th><th>Modifié</th><th></th></tr></thead><tbody>${letters.map(l => `<tr>
-        <td data-label="Document"><b>${esc(l.title)}</b><br><span class="muted" style="font-size:.82rem">${esc(l.kind)} · ${esc(l.ref)}${l.case_number ? ` · ${esc(l.case_number)}` : ''}${!l.mine ? ` · par ${esc(l.author)}` : ''}</span></td>
+        <td data-label="Document"><b>${esc(l.title)}</b><br><span class="muted" style="font-size:.82rem">${esc(l.kind)} · ${esc(l.ref)}${l.case_number ? ` · ${esc(l.case_number)}` : ''}${l.pieces?.length ? ` · ${l.pieces.length} pièce${l.pieces.length > 1 ? 's' : ''}` : ''}${!l.mine ? ` · par ${esc(l.author)}` : ''}</span></td>
         <td data-label="Destinataire">${l.recipient ? esc(l.recipient.split('\n')[0]) : '<span class="muted">—</span>'}</td>
         <td data-label="Modifié">${fmtDateTime(l.updated_at || l.created_at)}</td>
         <td><div style="display:flex;gap:6px;flex-wrap:wrap"><button class="btn btn-sm" data-open="${l.id}">Ouvrir</button><button class="btn btn-ghost btn-sm" data-pdf="${l.id}">PDF</button><button class="btn btn-ghost btn-sm" data-copy="${l.id}">Dupliquer</button><button class="btn btn-quiet btn-sm" data-del="${l.id}">Supprimer</button></div></td></tr>`).join('')}</tbody></table></div>`
@@ -51,7 +51,7 @@ export async function redactionPanel(p, me) {
     $('[data-forget]', p)?.addEventListener('click', () => { localStorage.removeItem(LOCAL); list(); });
     const find = id => letters.find(l => String(l.id) === id);
     $$('[data-open]', p).forEach(b => b.onclick = () => edit(structuredClone(find(b.dataset.open))));
-    $$('[data-copy]', p).forEach(b => b.onclick = () => { const c = structuredClone(find(b.dataset.copy)); edit({ ...c, id: null, ref: null, title: `${c.title} (copie)`, date: ymd(new Date()) }, true); });
+    $$('[data-copy]', p).forEach(b => b.onclick = () => { const c = structuredClone(find(b.dataset.copy)); edit({ ...c, id: null, ref: null, pieces: [], title: `${c.title} (copie)`, date: ymd(new Date()) }, true); });
     $$('[data-pdf]', p).forEach(b => b.onclick = async () => { const w = window.open('', '_blank'); try { openBlob(await pdfBlob(`/lawyer/letters/${b.dataset.pdf}/pdf`), w); } catch (e) { w?.close(); toast(e.message, 'error'); } });
     $$('[data-del]', p).forEach(b => b.onclick = async () => {
       const l = find(b.dataset.del);
@@ -84,6 +84,55 @@ export async function redactionPanel(p, me) {
     });
   };
 
+  // Pièces jointes au document : listées à la fin du PDF puis reproduites en annexe
+  const refreshPieces = async () => { ({ letters } = await api('/lawyer/letters')); d.pieces = letters.find(l => l.id === d.id)?.pieces || []; drawPieces(); };
+  const pieceForm = (x = {}, text = false) => `<div class="form" style="gap:14px">
+      <div class="form-row" style="gap:12px"><div class="field"><label for="pm-n">Nature</label><select class="input" id="pm-n" name="nature">${natures.map(n => `<option ${n === x.nature ? 'selected' : ''}>${esc(n)}</option>`).join('')}</select></div>
+        <div class="field"><label for="pm-d">Date du fait</label><input class="input" type="date" id="pm-d" name="fact_date" value="${esc(x.fact_date || '')}"></div></div>
+      <div class="field"><label for="pm-l">Intitulé</label><input class="input" id="pm-l" name="label" maxlength="160" ${text ? 'required' : ''} value="${esc(x.label || '')}" placeholder="Ex. : Témoignage de William Cortez"></div>
+      ${text ? '<div class="field"><label for="pm-t">Contenu</label><textarea class="input" id="pm-t" name="text" rows="10" maxlength="20000" required placeholder="Texte du témoignage, lien vers une vidéo, déclaration…"></textarea></div>' : ''}</div>`;
+  const drawPieces = () => {
+    const box = $('#rl-pcs', p);
+    if (!box) return;
+    if (!d.id) { box.innerHTML = '<h2 style="font-size:1.3rem;margin:0 0 6px">Pièces jointes</h2><p class="muted" style="margin:0">Enregistrez le document pour pouvoir y joindre des pièces (preuves, captures, témoignages…).</p>'; return; }
+    const list = d.pieces || [], base = `/lawyer/letters/${d.id}/pieces`;
+    box.innerHTML = `<div class="card-head" style="margin-bottom:8px"><h2 style="font-size:1.3rem;margin:0">Pièces jointes</h2><span class="muted">${list.length} pièce${list.length > 1 ? 's' : ''}</span></div>
+      <p class="hint" style="margin:0 0 10px">Elles sont listées à la fin du PDF, puis reproduites en annexe (images PNG/JPG, PDF et textes).</p>
+      ${list.length ? `<ul class="list-plain pc-list">${list.map(x => `<li class="pc-item"><span class="pc-num">${x.num}</span>
+        <div class="pc-main"><a class="doc-link" href="/api${base}/${x.id}?inline=1" target="_blank" rel="noopener">${ICON_DOC}<span>${esc(x.label || x.filename)}</span></a>
+          <span class="muted pc-meta"><span class="pill pill-muted">${esc(x.nature)}</span>${x.fact_date ? ` · fait du ${esc(x.fact_date.split('-').reverse().join('/'))}` : ''} · ${fmtSize(x.size)}${x.label ? ` · ${esc(x.filename)}` : ''}</span></div>
+        <span class="pc-tools"><button type="button" class="btn btn-quiet btn-sm" data-pe="${x.id}">Modifier</button><button type="button" class="btn btn-quiet btn-sm" data-pd="${x.id}">Retirer</button></span></li>`).join('')}</ul>` : ''}
+      <div class="form-row" style="gap:12px;margin-top:14px"><div class="field"><label for="rp-n">Nature</label><select class="input" id="rp-n">${natures.map(n => `<option>${esc(n)}</option>`).join('')}</select></div>
+        <div class="field"><label for="rp-d">Date du fait (facultatif)</label><input class="input" type="date" id="rp-d"></div></div>
+      <div class="field" style="margin-top:12px"><label for="rp-l">Intitulé (facultatif)</label><input class="input" id="rp-l" maxlength="160" placeholder="Ex. : Contrat de travail CTR-0002"></div>
+      <div id="rp-up" style="margin-top:12px"></div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:14px"><button type="button" class="btn btn-sm" id="rp-send">Joindre les pièces</button><button type="button" class="btn btn-ghost btn-sm" id="rp-text">Pièce sans fichier (témoignage, lien…)</button></div>`;
+    const dz = dropzone($('#rp-up', box));
+    $('#rp-send', box).onclick = async e => {
+      if (!dz.files.length) return toast('Ajoutez au moins un fichier.', 'error');
+      const b = e.currentTarget, label = $('#rp-l', box).value.trim(), meta = { nature: $('#rp-n', box).value, fact_date: $('#rp-d', box).value || null };
+      b.disabled = true;
+      try { for (const [i, f] of dz.files.entries()) await uploadTo(base, [f], { ...meta, label: label ? (dz.files.length > 1 ? `${label} (${i + 1})` : label) : null }); toast('Pièces jointes.'); await refreshPieces(); }
+      catch (err) { toast(err.message, 'error'); b.disabled = false; }
+    };
+    $('#rp-text', box).onclick = async () => {
+      const ok = await modal({ title: 'Pièce sans fichier', confirm: 'Joindre la pièce', wide: true, body: pieceForm({ nature: 'Témoignage' }, true),
+        onSubmit: x => api(base, { method: 'POST', body: { nature: x.nature, fact_date: x.fact_date || null, label: x.label, text: x.text } }) });
+      if (ok) { toast('Pièce jointe.'); await refreshPieces(); }
+    };
+    $$('[data-pe]', box).forEach(b => b.onclick = async () => {
+      const x = list.find(y => String(y.id) === b.dataset.pe);
+      const ok = await modal({ title: `Pièce n° ${x.num}`, confirm: 'Enregistrer', body: pieceForm(x),
+        onSubmit: v => api(`${base}/${x.id}`, { method: 'PATCH', body: { nature: v.nature, fact_date: v.fact_date || null, label: v.label } }) });
+      if (ok) { toast('Pièce modifiée.'); await refreshPieces(); }
+    });
+    $$('[data-pd]', box).forEach(b => b.onclick = async () => {
+      const x = list.find(y => String(y.id) === b.dataset.pd);
+      if (!await confirmModal(`Retirer la pièce n° ${x.num} ?`, `« ${x.label || x.filename} » sera supprimée définitivement.`, { confirm: 'Retirer', danger: true })) return;
+      try { await api(`${base}/${x.id}`, { method: 'DELETE' }); toast('Pièce retirée.'); await refreshPieces(); } catch (err) { toast(err.message, 'error'); }
+    });
+  };
+
   const edit = (doc, restored = false) => {
     d = { ...blank(me), ...doc, sections: (doc.sections?.length ? doc.sections : [{ title: '', text: '' }]).map(s => ({ title: s.title || '', text: s.text || '' })) };
     dirty = restored;
@@ -106,6 +155,7 @@ export async function redactionPanel(p, me) {
       <p class="hint" style="margin:0 0 12px">Dans un détail : une ligne qui commence par « - » devient une puce ; une ligne entre ** ** est mise en gras. Un titre vide donne un simple paragraphe.</p>
       <div id="rl-secs"></div>
       <button class="btn btn-ghost" data-add style="margin-top:4px">+ Ajouter une section</button>
+      <div class="card" id="rl-pcs" style="margin-top:22px"></div>
       <div class="card" style="margin-top:22px"><div class="form" style="gap:16px">
         ${F('closing', 'Formule de fin (facultatif)', A('closing', 2, 'maxlength="2000" placeholder="Nous vous prions d’agréer, Monsieur, l’expression de nos salutations distinguées."'))}
         <div class="form-row">${F('signer', 'Signataire', I('signer', 'maxlength="80"'))}${F('signer_title', 'Qualité', I('signer_title', 'maxlength="80"'))}</div>
@@ -113,6 +163,7 @@ export async function redactionPanel(p, me) {
       <div class="rl-bar rl-bar-end"><button class="btn btn-ghost" data-preview>Aperçu PDF</button><button class="btn" data-save>Enregistrer</button></div></div>`;
     $$('[data-f]', p).forEach(inp => { inp.oninput = inp.onchange = () => { d[inp.dataset.f] = inp.value; keep(); }; });
     drawSections();
+    drawPieces();
     p.scrollIntoView({ block: 'start' });
     if (restored) keep();
     $('[data-add]', p).onclick = () => { d.sections.push({ title: '', text: '' }); keep(); drawSections(); $$('.rl-sec [data-k="title"]', p).at(-1)?.focus(); };
@@ -120,17 +171,38 @@ export async function redactionPanel(p, me) {
       if (dirty && !await confirmModal('Quitter sans enregistrer ?', 'Vos modifications restent gardées dans ce navigateur : vous pourrez les reprendre depuis la liste.', { confirm: 'Quitter' })) return;
       list();
     };
-    $$('[data-preview]', p).forEach(b => b.onclick = async () => { const w = window.open('', '_blank'); try { openBlob(await pdfBlob('/lawyer/letters/preview', payload(d)), w); } catch (e) { w?.close(); toast(e.message, 'error'); } });
-    $('[data-dl]', p).onclick = async () => { try { download(await pdfBlob('/lawyer/letters/preview', payload(d)), `${d.ref ? `${d.ref} ` : ''}${d.title || 'document'}`); } catch (e) { toast(e.message, 'error'); } };
-    $$('[data-save]', p).forEach(b => b.onclick = async () => {
-      b.disabled = true;
+    // Enregistre le document ; renvoie false en cas d'erreur
+    const save = async () => {
       try {
         const { letter } = await api(d.id ? `/lawyer/letters/${d.id}` : '/lawyer/letters', { method: d.id ? 'PUT' : 'POST', body: payload(d) });
         letters = [letter, ...letters.filter(l => l.id !== letter.id)];
-        d.id = letter.id; d.ref = letter.ref; dirty = false; localStorage.removeItem(LOCAL);
+        const first = !d.id;
+        d.id = letter.id; d.ref = letter.ref; d.pieces = letter.pieces || []; dirty = false; localStorage.removeItem(LOCAL);
         $('#rl-state', p).textContent = `${letter.ref} · enregistré`;
-        toast(`Document enregistré (${letter.ref}).`);
-      } catch (e) { toast(e.message, 'error'); } finally { b.disabled = false; }
+        if (first) drawPieces();
+        return true;
+      } catch (e) { toast(e.message, 'error'); return false; }
+    };
+    // Téléchargement : un document enregistré sort avec ses pièces en annexe (il est enregistré juste avant)
+    $('[data-dl]', p).onclick = async e => {
+      const b = e.currentTarget; b.disabled = true;
+      try {
+        if (d.id) { if (!await save()) return; download(await pdfBlob(`/lawyer/letters/${d.id}/pdf`), `${d.ref} ${d.title}`); }
+        else download(await pdfBlob('/lawyer/letters/preview', payload(d)), d.title || 'document');
+      } catch (err) { toast(err.message, 'error'); } finally { b.disabled = false; }
+    };
+    // Aperçu : un document enregistré est d'abord mis à jour, pour montrer ses pièces en annexe
+    $$('[data-preview]', p).forEach(b => b.onclick = async () => {
+      const w = window.open('', '_blank');
+      try {
+        if (d.id) { if (!await save()) return w?.close(); openBlob(await pdfBlob(`/lawyer/letters/${d.id}/pdf`), w); }
+        else openBlob(await pdfBlob('/lawyer/letters/preview', payload(d)), w);
+      } catch (e) { w?.close(); toast(e.message, 'error'); }
+    });
+    $$('[data-save]', p).forEach(b => b.onclick = async () => {
+      b.disabled = true;
+      if (await save()) toast(`Document enregistré (${d.ref}).`);
+      b.disabled = false;
     });
   };
 

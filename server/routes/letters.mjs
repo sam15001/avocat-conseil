@@ -3,7 +3,8 @@
 // Privés à leur auteur ; la direction (rôle 3) les lit et les modifie.
 import { route } from '../router.mjs';
 import { json, readJson, str, int, fail } from '../http.mjs';
-import { all, get, insert, update, remove, now, nextId } from '../store.mjs';
+import { all, get, insert, update, remove, now, nextId, children, addChild, updateChild, removeChild, putBlob, getBlob, delBlob } from '../store.mjs';
+import { PIECE_NATURES, pieceFields, pieceContent, fileResponse } from '../pieces.mjs';
 import { letterPdf, LETTER_KINDS } from '../letters.mjs';
 
 const MAX_SECTIONS = 40;
@@ -32,7 +33,10 @@ function clean(b) {
     signer_title: str(b.signer_title, 'Qualité du signataire', { max: 80, optional: true }) || 'Avocat'
   };
 }
-const view = (l, user) => ({ ...l, sections: asList(l.sections), mine: l.author_id === user.id });
+const view = (l, user, pieces = []) => ({ ...l, sections: asList(l.sections), mine: l.author_id === user.id, pieces });
+// Pièces jointes au document (rangées sous letter_pieces/<id du document>), numérotées dans l'ordre d'ajout
+const piecesOf = async id => (await children('letter_pieces', id)).sort((a, b) => (a.num || 0) - (b.num || 0))
+  .map(p => ({ id: p.id, num: p.num, nature: p.nature || 'Autre', label: p.label || null, fact_date: p.fact_date || null, filename: p.filename, mime: p.mime, size: p.size, created_at: p.created_at }));
 const canRead = (l, user) => !!l && (l.author_id === user.id || user.role >= 3);
 async function mine(id, user) {
   const l = await get('lawyer_letters', int(id, 'id'));
@@ -45,7 +49,7 @@ const pdfResponse = (buf, name, download) => new Response(buf, { headers: { 'con
 route('GET', '/api/lawyer/letters', async ({ user }) => {
   const list = (await all('lawyer_letters')).filter(l => canRead(l, user))
     .sort((a, b) => String(b.updated_at || b.created_at).localeCompare(String(a.updated_at || a.created_at)));
-  return json({ letters: list.map(l => view(l, user)), kinds: LETTER_KINDS });
+  return json({ letters: await Promise.all(list.map(async l => view(l, user, await piecesOf(l.id)))), kinds: LETTER_KINDS, natures: PIECE_NATURES });
 }, { auth: 1 });
 
 route('POST', '/api/lawyer/letters', async ({ req, user }) => {
@@ -59,11 +63,13 @@ route('PUT', '/api/lawyer/letters/:id', async ({ req, params, user }) => {
   const l = await mine(params.id, user);
   const f = clean(await readJson(req, 300000));
   await update('lawyer_letters', l.id, { ...f, updated_at: now(), updated_by: who(user) });
-  return json({ letter: view(await get('lawyer_letters', l.id), user) });
+  return json({ letter: view(await get('lawyer_letters', l.id), user, await piecesOf(l.id)) });
 }, { auth: 1 });
 
 route('DELETE', '/api/lawyer/letters/:id', async ({ params, user }) => {
   const l = await mine(params.id, user);
+  for (const p of await children('letter_pieces', l.id)) await delBlob(`letter_pieces/${p.id}`);
+  await removeChild('letter_pieces', l.id, '');
   await remove('lawyer_letters', l.id);
   return json({ ok: true });
 }, { auth: 1 });
@@ -77,5 +83,50 @@ route('POST', '/api/lawyer/letters/preview', async ({ req }) => {
 
 route('GET', '/api/lawyer/letters/:id/pdf', async ({ params, user, url }) => {
   const l = await mine(params.id, user);
-  return pdfResponse(await letterPdf(view(l, user)), `${l.ref} ${l.title}`, url?.searchParams?.get('download') === '1');
+  const pieces = await piecesOf(l.id);
+  // Les pièces (images, PDF, textes) sont ajoutées en annexe tant que l'ensemble reste sous la limite d'envoi de Vercel
+  let budget = 3.2 * 1024 * 1024;
+  const annexes = [];
+  for (const p of pieces) {
+    const ok = ['image/png', 'image/jpeg', 'application/pdf', 'text/plain'].includes(p.mime) && p.size <= budget;
+    if (ok) { budget -= p.size; const data = await getBlob(`letter_pieces/${p.id}`); if (data) { annexes.push({ ...p, data: Buffer.from(data, 'base64') }); continue; } }
+    annexes.push({ ...p, data: null });
+  }
+  return pdfResponse(await letterPdf({ ...view(l, user, pieces), annexes }), `${l.ref} ${l.title}`, url?.searchParams?.get('download') === '1');
+}, { auth: 1 });
+
+// ── Pièces jointes au document
+route('POST', '/api/lawyer/letters/:id/pieces', async ({ req, params, user }) => {
+  const l = await mine(params.id, user);
+  const b = await readJson(req, 6 * 1024 * 1024);
+  const piece = pieceFields(b), { filename, mime, data } = pieceContent(b, piece);
+  const list = await children('letter_pieces', l.id);
+  if (list.length >= 40) fail(400, '40 pièces au maximum par document.');
+  const num = list.reduce((m, p) => Math.max(m, p.num || 0), 0) + 1;
+  const meta = await addChild('letter_pieces', l.id, { ...piece, num, filename, mime, size: data.length, uploader_id: user.id });
+  await putBlob(`letter_pieces/${meta.id}`, data.toString('base64'));
+  await update('lawyer_letters', l.id, { updated_at: now() });
+  return json({ piece: { id: meta.id, num } }, 201);
+}, { auth: 1 });
+route('GET', '/api/lawyer/letters/:id/pieces/:pid', async ({ params, user, query }) => {
+  const l = await mine(params.id, user);
+  const p = (await children('letter_pieces', l.id)).find(x => x.id === int(params.pid, 'pièce'));
+  const data = p && await getBlob(`letter_pieces/${p.id}`);
+  if (!data) fail(404, 'Pièce introuvable.');
+  return fileResponse(Buffer.from(data, 'base64'), p.mime, p.filename, query.get('inline') === '1');
+}, { auth: 1 });
+route('PATCH', '/api/lawyer/letters/:id/pieces/:pid', async ({ req, params, user }) => {
+  const l = await mine(params.id, user);
+  const p = (await children('letter_pieces', l.id)).find(x => x.id === int(params.pid, 'pièce'));
+  if (!p) fail(404, 'Pièce introuvable.');
+  await updateChild('letter_pieces', l.id, p.id, pieceFields(await readJson(req, 10000), true));
+  return json({ ok: true });
+}, { auth: 1 });
+route('DELETE', '/api/lawyer/letters/:id/pieces/:pid', async ({ params, user }) => {
+  const l = await mine(params.id, user);
+  const p = (await children('letter_pieces', l.id)).find(x => x.id === int(params.pid, 'pièce'));
+  if (!p) fail(404, 'Pièce introuvable.');
+  await removeChild('letter_pieces', l.id, p.id);
+  await delBlob(`letter_pieces/${p.id}`);
+  return json({ ok: true });
 }, { auth: 1 });

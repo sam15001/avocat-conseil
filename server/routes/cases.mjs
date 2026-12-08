@@ -14,16 +14,7 @@ import { contractsOfCase, contractSummary, getContract, contractPdf, attachToCas
 
 const MAX_FILE = 3 * 1024 * 1024; // Vercel : 4,5 Mo par requête, base64 compris
 const ALLOWED = ['image/png', 'image/jpeg', 'image/webp', 'image/gif', 'application/pdf', 'text/plain'];
-// Pièces du dossier : nature, intitulé, date du fait, numéro d'ordre (pièce n° 1, 2…)
-export const PIECE_NATURES = ['Preuve', 'Capture d’écran', 'Contrat', 'Relevé / facture', 'Témoignage', 'Courrier', 'Décision', 'Photo / vidéo', 'Autre'];
-const pieceFields = (b, partial = false) => {
-  const out = {};
-  if (!partial || b.nature !== undefined) out.nature = PIECE_NATURES.includes(b.nature) ? b.nature : 'Autre';
-  if (!partial || b.label !== undefined) out.label = str(b.label, 'Intitulé de la pièce', { max: 160, optional: true }) || null;
-  if (!partial || b.fact_date !== undefined) { const d = String(b.fact_date || '').slice(0, 10); out.fact_date = /^\d{4}-\d{2}-\d{2}$/.test(d) ? d : null; }
-  return out;
-};
-// Numéro d'ordre : celui donné à l'ajout, sinon l'ordre d'arrivée (pièces ajoutées avant la numérotation)
+import { PIECE_NATURES, pieceFields, pieceContent } from '../pieces.mjs';
 const numbered = docs => docs.map((d, i) => ({ ...d, num: d.num || i + 1 }));
 
 // Client représenté : le citoyen lui-même, ou une entreprise qu'il représente
@@ -122,15 +113,7 @@ route('POST', '/api/cases/:number/documents', async ({ req, params, user }) => {
   if (isClosed(c.status) && !staff) fail(400, 'Ce dossier est clôturé.');
   const b = await readJson(req, 6 * 1024 * 1024);
   const piece = pieceFields(b);
-  // Pièce sans fichier (témoignage, lien, déclaration) : son texte est conservé comme un fichier .txt
-  const textOnly = !b.data && b.text != null;
-  if (textOnly && !piece.label) fail(400, 'Donnez un intitulé à la pièce.');
-  const filename = (textOnly ? `${piece.label}.txt` : str(b.filename, 'Nom du fichier', { max: 160 })).replace(/[^\w.\-() àâäéèêëîïôöùûüç]/gi, '_');
-  const mime = textOnly ? 'text/plain' : str(b.mime, 'Type', { max: 80 });
-  if (!ALLOWED.includes(mime)) fail(400, 'Format non accepté. Formats acceptés : PNG, JPG, WEBP, GIF, PDF, TXT.');
-  const data = textOnly ? Buffer.from(str(b.text, 'Contenu de la pièce', { max: 20000 }), 'utf8') : Buffer.from(str(b.data, 'Fichier', { max: 6 * 1024 * 1024 }), 'base64');
-  if (!data.length) fail(400, 'Fichier vide.');
-  if (data.length > MAX_FILE) fail(413, 'Fichier trop lourd (3 Mo maximum).');
+  const { filename, mime, data } = pieceContent(b, piece);
   const internal = staff && b.internal === true;
   const existing = numbered(await children('documents', c.id));
   if (existing.length >= 60) fail(400, 'Limite de 60 pièces par dossier atteinte.');
