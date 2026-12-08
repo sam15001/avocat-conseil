@@ -70,6 +70,7 @@ ${site.notice ? `<div class="notice-band"><div class="wrap"><span>${esc(site.not
       <div class="nav-mobile-cta"><a class="btn" href="/rendez-vous.html">${ICONS.calendar}Prendre rendez-vous</a><a class="btn btn-ghost" href="/recherche.html">${ICONS.search}Rechercher</a></div>
     </nav>
     <div class="header-actions">
+      <button class="search-btn tour-btn" type="button" data-tour-open aria-label="Visite du site" title="Visite du site : sommaire interactif"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="m15.5 8.5-2 5-5 2 2-5z"/></svg></button>
       <button class="search-btn theme-btn" type="button" aria-label="Passer en mode clair" title="Mode clair / sombre"><svg class="i-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg><svg class="i-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M20 14.5A8 8 0 1 1 9.5 4a6.5 6.5 0 0 0 10.5 10.5z"/></svg></button>
       <a class="search-btn" href="/recherche.html" aria-label="Rechercher sur le site" title="Rechercher">${ICONS.search}</a>
       <a class="btn btn-rdv" href="/rendez-vous.html">${ICONS.calendar}Prendre rendez-vous</a>
@@ -94,7 +95,7 @@ const footer = () => `
         <li><a href="/recrutement.html">Recrutement</a></li></ul></nav>
       <nav aria-label="Services"><h4>Services</h4><ul>
         <li><a href="/rendez-vous.html">Prendre rendez-vous</a></li><li><a href="/espace-client.html">Espace client</a></li><li><a href="/contact.html">Contact</a></li>
-        <li><a href="/faq.html">Questions fréquentes</a></li><li><a href="/archives.html">Archives des dossiers</a></li><li><a href="/verifier.html">Vérifier un acte</a></li>
+        <li><a href="/faq.html">Questions fréquentes</a></li><li><a href="/archives.html">Archives des dossiers</a></li><li><a href="/verifier.html">Vérifier un acte</a></li><li><a href="#visite" data-tour-open>Visite du site</a></li>
         <li class="staff-only" hidden><a href="/espace-avocat.html">Espace avocat</a></li></ul></nav>
       <div><h4>Nous rejoindre</h4><ul>
         <li><a class="footer-discord" href="${esc(site.discordInvite)}" rel="noopener" target="_blank">${DISCORD}<span>Discord du cabinet</span></a></li>

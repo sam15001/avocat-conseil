@@ -1619,3 +1619,35 @@ table.compta td:not(:first-child), table.compta th:not(:first-child) { text-alig
 /* Convocations */
 .ag-item.pending { background-image: repeating-linear-gradient(135deg, transparent 0 6px, rgba(255,255,255,.07) 6px 12px); border-style: dashed; }
 .appt.is-ask { border-left: 2px solid var(--bronze); padding-left: 12px; }
+
+/* Visite du site : bouton, sommaire interactif, mise en évidence */
+
+.tour-sum { position: fixed; inset: 0; z-index: 200; background: rgba(5,5,6,.62); display: grid; place-items: center; padding: 20px; }
+.tour-sum-card { width: min(860px, 100%); max-height: 88vh; display: flex; flex-direction: column; background: var(--ink-2); border: 1px solid var(--bronze-lo); box-shadow: 0 30px 80px rgba(0,0,0,.5); }
+
+.tour-sum-head { display: flex; justify-content: space-between; gap: 16px; padding: 22px 26px 14px; border-bottom: 1px solid var(--line); position: relative; }
+.tour-sum-head h3 { margin: 2px 0 6px; font-size: 1.6rem; }
+.tour-k { margin: 0; font: 600 .72rem var(--sans); letter-spacing: .16em; text-transform: uppercase; color: var(--bronze); }
+.tour-sum-body { overflow: auto; padding: 8px 26px 18px; display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 6px 26px; }
+.tour-sum-body h4 { font: 600 .76rem var(--sans); letter-spacing: .14em; text-transform: uppercase; color: var(--paper-dim); margin: 14px 0 6px; }
+.tour-sum-body ol { list-style: none; margin: 0; padding: 0; }
+.tour-sum-body button { display: flex; gap: 10px; align-items: flex-start; width: 100%; text-align: left; background: none; border: 1px solid transparent; padding: 8px 10px; color: var(--paper); font: inherit; cursor: pointer; }
+.tour-sum-body button:hover { border-color: var(--bronze-lo); background: rgba(176,141,87,.07); }
+.tour-sum-body button b { display: block; font-size: .92rem; }
+.tour-sum-body button small { display: block; color: var(--paper-dim); font-size: .78rem; line-height: 1.35; margin-top: 2px; }
+.tour-sum-body button.is-seen b { color: var(--paper-dim); }
+.tour-n { flex: none; width: 24px; height: 24px; border: 1px solid var(--bronze-lo); display: grid; place-items: center; font-size: .72rem; color: var(--bronze-hi); }
+.tour-ok { margin-left: auto; color: var(--bronze); }
+.tour-sum-foot { display: flex; gap: 10px; padding: 14px 26px; border-top: 1px solid var(--line); }
+.tour-x { position: absolute; top: 12px; right: 14px; background: none; border: 0; color: var(--paper-dim); font-size: 1.5rem; cursor: pointer; line-height: 1; }
+.tour-shade { position: fixed; inset: 0; z-index: 150; background: transparent; }
+.tour-hl { position: fixed; z-index: 151; border: 2px solid var(--bronze); box-shadow: 0 0 0 9999px rgba(5,5,6,.55); pointer-events: none; transition: all .25s ease; }
+.tour-tip { position: fixed; z-index: 152; background: var(--ink-2); border: 1px solid var(--bronze); padding: 18px 20px 14px; box-shadow: 0 20px 50px rgba(0,0,0,.45); }
+
+.tour-tip h4 { margin: 4px 0 8px; font-size: 1.2rem; }
+.tour-tip p { margin: 0 0 10px; font-size: .9rem; line-height: 1.5; }
+.tour-prog { height: 3px; background: var(--line); margin: 6px 0 12px; }
+.tour-prog span { display: block; height: 100%; background: var(--bronze); }
+.tour-btns { display: flex; gap: 8px; align-items: center; }
+.tour-btns > span { flex: 1; }
+.side-link[data-tour-open] svg { width: 18px; height: 18px; flex: none; }

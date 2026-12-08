@@ -284,7 +284,7 @@ export function dashShell({ label, nav, title, sub = '', actions = '' }) {
     : `<button class="side-link" role="tab" data-tab="${n.key}">${ICONS[n.icon] || ''}<span>${esc(n.label)}</span><span class="count" data-count="${n.key}" hidden></span></button>`;
   return `<div class="dash">
     <aside class="dash-side"><nav role="tablist" aria-label="${esc(label)}" aria-orientation="vertical">${nav.map(item).join('')}</nav>
-      <div class="side-foot"><button class="side-link" data-side-logout>${ICONS.logout}<span>Se déconnecter</span></button></div></aside>
+      <div class="side-foot"><button class="side-link" data-tour-open><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="m15.5 8.5-2 5-5 2 2-5z"/></svg><span>Visite du site</span></button><button class="side-link" data-side-logout>${ICONS.logout}<span>Se déconnecter</span></button></div></aside>
     <div class="dash-main">
       <header class="dash-head"><div><h1>${title}</h1>${sub ? `<div class="sub">${sub}</div>` : ''}</div><div class="actions">${actions}</div></header>
       ${nav.flatMap(n => n.items || [n]).filter(n => n.key).map(n => `<section class="panel" data-panel="${n.key}"></section>`).join('')}
@@ -353,3 +353,6 @@ export function bindMoney(root) {
     el.value = digits ? fmtDots(digits) : '';
   });
 }
+
+// Visite du site (sommaire interactif selon le rôle)
+import('./tour.mjs').catch(() => null);
