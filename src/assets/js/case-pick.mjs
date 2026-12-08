@@ -6,29 +6,50 @@ export const caseOptions = (fresh = false) => (!fresh && cache) || (cache = api(
 const norm = s => String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
 const opt = (k, cur) => `<option value="${esc(k.number)}" ${k.number === cur ? 'selected' : ''} data-q="${esc(norm(`${k.number} ${k.title} ${k.client}`))}">${esc(k.number)} — ${esc(k.client || '?')} — ${esc(k.title)}</option>`;
 
-// Champ « Dossier » : recherche + liste déroulante (attribut data-f / name au choix)
+// Champ « Dossier » : deux listes déroulantes, « Dossier : Client » et « Dossier : Entreprise » (l'une ou l'autre),
+// puis « Affaire » (facultatif, les affaires de ce client). Rien de choisi = archive générale du cabinet.
+// La valeur retenue est écrite dans un champ caché #id : n° d'affaire, sinon clé du dossier (p<id> | c<id>), sinon vide.
 export async function caseField(current = '', { id = 'cp', attr = '', clients: withClients = true } = {}) {
   const { cases, clients = [] } = await caseOptions();
-  const people = withClients ? clients : [];
-  const known = !current || cases.some(k => k.number === current) || people.some(c => c.key === current);
-  const cl = c => `<option value="${esc(c.key)}" ${c.key === current ? 'selected' : ''} data-q="${esc(norm(`${c.name} ${c.kind}`))}">Dossier client — ${esc(c.name)} (${c.kind === 'entreprise' ? 'entreprise' : 'particulier'})</option>`;
-  return `<div class="case-pick"><input class="input case-pick-q" type="search" placeholder="Rechercher : client, n° d’affaire, objet…" aria-label="Rechercher un dossier" autocomplete="off">
-    <select class="input" id="${id}" ${attr}><option value="">Archive générale du cabinet (aucun client)</option>
-      ${known ? '' : `<option value="${esc(current)}" selected>${esc(current)}</option>`}
-      ${people.length ? `<optgroup label="Dossier client (le client, sans affaire précise)">${people.map(cl).join('')}</optgroup>` : ''}
-      ${cases.some(k => !k.closed) ? `<optgroup label="Affaires en cours">${cases.filter(k => !k.closed).map(k => opt(k, current)).join('')}</optgroup>` : ''}
-      ${cases.some(k => k.closed) ? `<optgroup label="Affaires clôturées">${cases.filter(k => k.closed).map(k => opt(k, current)).join('')}</optgroup>` : ''}</select></div>`;
+  const kase = cases.find(k => k.number === current);
+  const owner = kase ? kase.owner : /^[pc]\d+$/.test(current) ? current : '';
+  const sel = (kind, label, ph) => `<div class="field" style="margin:0"><label>${label}</label><select class="input cp-owner" data-kind="${kind}"><option value="">${ph}</option>
+      ${clients.filter(c => c.kind === kind).map(c => `<option value="${esc(c.key)}" ${c.key === owner ? 'selected' : ''}>${esc(c.name)}</option>`).join('')}</select></div>`;
+  return `<div class="case-pick" data-clients="${withClients ? 1 : 0}">
+    <input class="input case-pick-q" type="search" placeholder="Rechercher : nom du client, n° d’affaire…" aria-label="Rechercher un dossier" autocomplete="off">
+    <div class="cf-grid">${sel('particulier', 'Dossier : Client', '— Aucun client —')}${sel('entreprise', 'Dossier : Entreprise', '— Aucune entreprise —')}</div>
+    <div class="field" style="margin:0"><label>Affaire précise (facultatif)</label><select class="input cp-case"></select></div>
+    <input type="hidden" id="${id}" ${attr} value="${esc(current || '')}">
+    <p class="hint cp-where" style="margin:0"></p></div>`;
 }
 export function bindCaseField(root) {
-  root.querySelectorAll('.case-pick').forEach(box => {
-    const q = $('.case-pick-q', box), sel = $('select', box);
-    q.oninput = () => {
-      const w = norm(q.value.trim()).split(/\s+/).filter(Boolean);
-      let first = null;
-      sel.querySelectorAll('option[data-q]').forEach(o => { const ok = w.every(x => o.dataset.q.includes(x)); o.hidden = !ok; if (ok && !first) first = o; });
-      if (w.length && first) sel.value = first.value;
-      sel.dispatchEvent(new Event('change', { bubbles: true }));
+  root.querySelectorAll('.case-pick').forEach(async box => {
+    const { cases, clients = [] } = await caseOptions();
+    const withClients = box.dataset.clients === '1';
+    const q = $('.case-pick-q', box), owners = [...box.querySelectorAll('.cp-owner')], cs = $('.cp-case', box), out = box.querySelector('input[type=hidden]'), where = $('.cp-where', box);
+    const ownerVal = () => owners.map(o => o.value).find(Boolean) || '';
+    const fillCases = keep => {
+      const o = ownerVal(), list = cases.filter(k => !o || k.owner === o);
+      cs.innerHTML = `<option value="">${o ? '— Dossier général du client (sans affaire) —' : '— Aucune affaire —'}</option>${list.map(k => `<option value="${esc(k.number)}" ${k.number === keep ? 'selected' : ''}>${esc(k.number)} — ${o ? '' : `${esc(k.client)} — `}${esc(k.title)}${k.closed ? ' (clôturée)' : ''}</option>`).join('')}`;
     };
+    const sync = (fire = true) => {
+      const k = cs.value, o = ownerVal();
+      out.value = k || (withClients ? o : '');
+      const name = o ? (clients.find(c => c.key === o)?.name || '') : '';
+      where.textContent = k ? `Rangé dans l’affaire ${k}${name ? ` (${name})` : ''}.` : o ? (withClients ? `Rangé dans le dossier général de ${name}.` : 'Choisissez l’affaire.') : 'Rangé dans l’archive générale du cabinet.';
+      if (fire) out.dispatchEvent(new Event('change', { bubbles: true }));
+    };
+    owners.forEach(s => s.onchange = () => { owners.forEach(x => { if (x !== s) x.value = ''; }); fillCases(''); sync(); });
+    cs.onchange = () => { const k = cases.find(x => x.number === cs.value); if (k && !ownerVal()) { owners.forEach(x => { x.value = x.dataset.kind === (k.owner[0] === 'c' ? 'entreprise' : 'particulier') ? k.owner : ''; }); fillCases(k.number); } sync(); };
+    q.oninput = () => {
+      const w = norm(q.value.trim()); if (!w) return;
+      const k = cases.find(x => norm(`${x.number} ${x.client} ${x.title}`).includes(w));
+      const c = clients.find(x => norm(x.name).includes(w));
+      if (c && !(k && norm(k.number).includes(w))) { owners.forEach(x => { x.value = x.dataset.kind === c.kind ? c.key : ''; }); fillCases(''); }
+      else if (k) { owners.forEach(x => { x.value = x.dataset.kind === (k.owner[0] === 'c' ? 'entreprise' : 'particulier') ? k.owner : ''; }); fillCases(k.number); cs.value = k.number; }
+      sync();
+    };
+    fillCases(cases.some(k => k.number === out.value) ? out.value : ''); sync(false);
   });
 }
 // Fenêtre « Rattacher à un dossier » (archives) ; url : route PUT qui reçoit { case_number }
@@ -36,7 +57,7 @@ export async function attachCaseModal({ title, current = '', url, clients = true
   const field = await caseField(current, { id: 'ac-case', attr: 'name="case_number"', clients });
   return modal({ title: 'Rattacher à un dossier', confirm: 'Enregistrer', body: `<div class="form" style="gap:12px">
       <p class="muted" style="margin:0">${esc(title)}</p>
-      <div class="field"><label for="ac-case">Dossier</label>${field}<p class="hint">« Dossier client » : rangé dans les archives du client, sans affaire précise. Une affaire : rangé chez son client et noté au journal interne de l’affaire. « Archive générale » : document du cabinet, sans client.</p></div></div>`,
+      <div class="field">${field}<p class="hint" style="display:none">« Dossier client » : rangé dans les archives du client, sans affaire précise. Une affaire : rangé chez son client et noté au journal interne de l’affaire. « Archive générale » : document du cabinet, sans client.</p></div></div>`,
     onOpen: d => bindCaseField(d),
     onSubmit: x => api(url, { method: 'PUT', body: { case_number: x.case_number || '' } })
   }).then(r => { if (r?.ok) toast(r.case_number ? `Rattaché à l’affaire ${r.case_number}.` : r.owner_name ? `Rangé dans le dossier client de ${r.owner_name}.` : 'Rangé dans l’archive générale du cabinet.'); return r; });

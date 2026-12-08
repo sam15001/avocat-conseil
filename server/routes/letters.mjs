@@ -183,7 +183,7 @@ route('GET', '/api/lawyer/case-options', async ({ user }) => {
   const U = new Map(users.map(u => [u.id, u]));
   const list = cases.filter(k => canManageCase(user, k) && k.status !== 'refuse')
     .sort((a, b) => (isClosed(a.status) - isClosed(b.status)) || String(b.number).localeCompare(String(a.number)))
-    .map(k => { const u = U.get(k.client_id); return { number: k.number, title: k.title, client: k.company || (u ? u.rp_name || u.global_name || u.username : ''), closed: isClosed(k.status) }; });
+    .map(k => { const u = U.get(k.client_id); return { number: k.number, title: k.title, client: k.company || (u ? u.rp_name || u.global_name || u.username : ''), closed: isClosed(k.status), owner: k.company_id ? `c${k.company_id}` : `p${k.client_id}` }; });
   // Dossiers clients (le client lui-même, sans affaire précise) : les clients et entreprises suivis par l'avocat ; tous pour la direction
   const { listCompanies } = await import('../companies.mjs');
   const cos = (await listCompanies()).filter(c => !c.internal);
