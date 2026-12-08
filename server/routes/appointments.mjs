@@ -17,7 +17,8 @@ async function apptViews(filter) {
     const u = U.get(a.client_id);
     return { id: a.id, date: a.date, time: a.time, duration: a.duration, domain: a.domain, domains: a.domains || [a.domain], service: a.service, services: a.services || null, reason: a.reason, status: a.status,
       lawyer_name: L.get(a.lawyer_id)?.display_name ?? null, lawyer_id: a.lawyer_id, case_id: a.case_id ?? null, case_number: C.get(a.case_id)?.number ?? null,
-      client_name: displayName(u), client_discord_id: u?.discord_id ?? null, client_id: a.client_id, client_phone: a.client_phone || u?.phone || null };
+      client_name: displayName(u), client_discord_id: u?.discord_id ?? null, client_id: a.client_id, client_phone: a.client_phone || u?.phone || null,
+      kind: a.kind || null, place: a.place || null, place_other: a.place_other || null, report: a.report || null, response: a.response || null, log: Array.isArray(a.log) ? a.log : Object.values(a.log || {}) };
   });
 }
 const byWhen = (a, b) => (a.date + a.time).localeCompare(b.date + b.time);
@@ -119,7 +120,7 @@ route('POST', '/api/appointments/:id/cancel', async ({ params, user }) => {
   const a = (await apptViews(x => x.id === aid))[0];
   const staff = a && (user.role >= 2 || (user.role >= 1 && a.lawyer_id === user.id));
   if (!a || (a.client_id !== user.id && !staff)) fail(404, 'Rendez-vous introuvable.');
-  if (a.status !== 'confirme') fail(400, 'Ce rendez-vous ne peut plus être annulé.');
+  if (!['confirme', 'convocation', 'report_demande'].includes(a.status)) fail(400, 'Ce rendez-vous ne peut plus être annulé.');
   await update('appointments', a.id, { status: 'annule' });
   await unlockSlot(slotKey(a.lawyer_id, a.date, a.time));
   await releaseCase(a, user, `Rendez-vous du ${formatDateFr(a.date, a.time)} annulé`);

@@ -18,9 +18,9 @@ route('GET', '/api/agenda', async ({ user, query }) => {
   const U = new Map(users.map(u => [u.id, u])), L = new Map(lawyers.map(l => [l.user_id, l])), C = new Map(cases.map(c => [c.id, c]));
   const inRange = d => d >= from && d <= to;
   const items = [
-    ...appts.filter(a => a.status === 'confirme' && inRange(a.date) && (target == null || a.lawyer_id === target)).map(a => ({
+    ...appts.filter(a => ['confirme', 'convocation', 'report_demande'].includes(a.status) && inRange(a.date) && (target == null || a.lawyer_id === target)).map(a => ({
       kind: 'rdv', id: a.id, date: a.date, time: a.time, duration: a.duration || 30, title: displayName(U.get(a.client_id)), note: a.reason || '',
-      lawyer_id: a.lawyer_id, lawyer_name: L.get(a.lawyer_id)?.display_name || '—', case_number: C.get(a.case_id)?.number || null, reminded: !!a.reminded_at })),
+      lawyer_id: a.lawyer_id, lawyer_name: L.get(a.lawyer_id)?.display_name || '—', case_number: C.get(a.case_id)?.number || null, reminded: !!a.reminded_at, status: a.status, pending: a.status === 'convocation' ? 'Réponse du client attendue' : a.status === 'report_demande' ? 'Report demandé par le client' : null })),
     ...events.filter(e => inRange(e.date) && (target == null || involves(e, target))).map(e => ({
       kind: 'event', id: e.id, date: e.date, time: e.time, duration: e.duration || 60, title: e.title, type: e.kind, type_label: EVENT_KINDS[e.kind] || 'Événement', place: e.place || '', note: e.note || '',
       participants: e.participants, participant_names: e.participants === 'all' ? 'Tout le cabinet' : e.participants.map(id => L.get(id)?.display_name).filter(Boolean).join(', '),

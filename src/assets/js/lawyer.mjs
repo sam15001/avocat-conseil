@@ -3,6 +3,7 @@ import './print-gta.mjs';
 import { loadServices } from './app.mjs';
 import { offlineSign, offlineLabel } from './offline-sign.mjs';
 import { ficheClient } from './fiche.mjs';
+import { convocationModal, rescheduleModal, rdvPill, placeOf } from './convocation.mjs';
 import { api, $, $$, esc, toast, tabs, requireRole, statusPill, domainName, fmtDate, fmtDateTime, fmtDay, withLoading, confirmModal, modal, dashShell, discordBadge, kpiCard, sendToEmployee, dollars } from './app.mjs';
 import { conventionModal, conventionParticulierModal } from './convention.mjs';
 import { subscriptionModal } from './subscription.mjs';
@@ -501,21 +502,26 @@ const loaders = {
     p.innerHTML = '<span class="loader">Chargement</span>';
     const { appointments } = await api('/lawyer/appointments');
     const today = new Date().toISOString().slice(0, 10);
-    const upcoming = appointments.filter(a => a.status === 'confirme' && a.date >= today);
-    const past = appointments.filter(a => !(a.status === 'confirme' && a.date >= today)).reverse().slice(0, 30);
-    const isPast = a => !(a.status === 'confirme' && a.date >= today);
+    const LIVE = ['confirme', 'convocation', 'report_demande'];
+    const upcoming = appointments.filter(a => LIVE.includes(a.status) && a.date >= today);
+    const pending = appointments.filter(a => a.status === 'report_demande');
+    const past = appointments.filter(a => !(LIVE.includes(a.status) && a.date >= today)).reverse().slice(0, 30);
+    const isPast = a => !(LIVE.includes(a.status) && a.date >= today);
     const byDay = upcoming.reduce((m, a) => ((m[a.date] ||= []).push(a), m), {});
     const row = (a, actions) => `<div class="appt"><div class="t">${esc(a.time)}</div>
-      <div class="w"><b>${esc(a.client_name)}</b>${a.case_number ? ` · <a href="/dossier.html?n=${a.case_number}">${esc(a.case_number)}</a>` : ''}<small>${(a.domains || [a.domain]).map(domainName).map(esc).join(' + ')}${a.service ? ` · ${esc(a.service)}` : ''} — ${esc(a.reason)}</small></div>
-      <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center">${actions ? `<button class="btn btn-ghost btn-sm" data-done="${a.id}">Terminé</button>` : ''}${actions && !isPast(a) ? `<button class="btn btn-quiet btn-sm" data-cancel="${a.id}">Annuler</button>` : ''}${!actions ? `<span class="pill s-${a.status}">${{ confirme: 'Non clôturé', annule: 'Annulé', termine: 'Terminé' }[a.status]}</span>` : ''}${isPast(a) ? `<button class="btn btn-quiet btn-sm" data-erase="${a.id}" aria-label="Effacer ce rendez-vous">Effacer</button>` : ''}</div></div>`;
+      <div class="w"><b>${esc(a.client_name)}</b>${a.case_number ? ` · <a href="/dossier.html?n=${a.case_number}">${esc(a.case_number)}</a>` : ''}<small>${(a.domains || [a.domain]).map(domainName).map(esc).join(' + ')}${a.service ? ` · ${esc(a.service)}` : ''} — ${esc(a.reason)}${placeOf(a) ? ` · 📍 ${esc(placeOf(a))}` : ''}${a.status === 'report_demande' && a.report ? `<br>🔁 Report demandé : « ${esc(a.report.motif || '')} »${a.report.date ? ` · propose le ${esc(fmtDay(a.report.date))} à ${esc(a.report.time)}` : a.report.text ? ` · ${esc(a.report.text)}` : ''}` : ''}${a.status === 'refuse' && a.response ? `<br>Motif du refus : ${esc(a.response)}` : ''}</small></div>
+      <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center">${a.status !== 'confirme' ? rdvPill(a.status) : ''}${actions && a.status === 'confirme' ? `<button class="btn btn-ghost btn-sm" data-done="${a.id}">Terminé</button>` : ''}${actions && !isPast(a) ? `<button class="btn ${a.status === 'report_demande' ? '' : 'btn-ghost '}btn-sm" data-resched="${a.id}">${a.status === 'report_demande' ? 'Répondre au report' : 'Reporter'}</button>` : ''}${actions && !isPast(a) ? `<button class="btn btn-quiet btn-sm" data-cancel="${a.id}">Annuler</button>` : ''}${!actions ? (a.status === 'confirme' ? '<span class="pill s-confirme">Non clôturé</span>' : rdvPill(a.status)) : ''}${isPast(a) ? `<button class="btn btn-quiet btn-sm" data-erase="${a.id}" aria-label="Effacer ce rendez-vous">Effacer</button>` : ''}</div></div>`;
     p.innerHTML = `<div id="ag" class="agenda"></div>
       <div class="grid-main" style="margin-top:40px"><div>
-        <h2 style="font-size:1.6rem">Mes rendez-vous clients à venir</h2>
+        <h2 style="font-size:1.6rem">Mes rendez-vous et convocations à venir</h2>
         ${Object.keys(byDay).length ? Object.entries(byDay).map(([d, list]) => `<div class="agenda-day"><h4>${esc(fmtDay(d))}</h4>${list.map(a => row(a, true)).join('')}</div>`).join('') : '<p class="muted">Aucun rendez-vous à venir.</p>'}
         <div class="card-head" style="margin-top:40px;align-items:center"><h2 style="font-size:1.6rem;margin:0">Passés</h2>${past.length ? '<button class="btn btn-quiet btn-sm" id="erase-all">Tout effacer</button>' : ''}</div>${past.length ? past.map(a => `<div style="opacity:.75">${row(a, a.status === 'confirme')}</div>`).join('') : '<p class="muted">Aucun.</p>'}
       </div>
-      <aside class="card"><h3>Programmer un rendez-vous</h3><p class="muted">Ouvrez un dossier et utilisez « Programmer ». Les créneaux proposés sont ceux de l'onglet Disponibilités.</p></aside></div>`;
+      <aside class="card"><h3>Convoquer un client</h3><p class="muted">Choisissez le client, la date, l’heure et le lieu : il accepte, refuse ou demande un report, sur le site ou avec les boutons Discord. Vous pouvez reporter à tout moment.</p><button class="btn btn-sm" id="cv-new">Convoquer un client</button>${pending.length ? `<p class="cf-note" style="margin:14px 0 0">${pending.length} demande${pending.length > 1 ? 's' : ''} de report à traiter.</p>` : ''}</aside></div>`;
     renderAgenda($('#ag', p));
+    $('#cv-new', p).onclick = async () => { if (await convocationModal()) loaders.calendrier(); };
+    $$('[data-resched]', p).forEach(b => b.onclick = () => rescheduleModal(appointments.find(x => x.id === +b.dataset.resched)));
+    if (!window.__rdvHook) { window.__rdvHook = true; document.addEventListener('rdv:changed', () => { if (location.hash === '#calendrier') loaders.calendrier(); }); }
     $$('[data-done]', p).forEach(b => b.onclick = async () => { try { await api(`/appointments/${b.dataset.done}/complete`, { method: 'POST' }); toast('Rendez-vous marqué comme terminé.'); loaders.calendrier(); } catch (e) { toast(e.message, 'error'); } });
     const erase = async ids => { for (const id of ids) await api(`/appointments/${id}`, { method: 'DELETE' }); };
     $$('[data-erase]', p).forEach(b => b.onclick = async () => {

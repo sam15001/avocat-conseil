@@ -31,8 +31,8 @@ export async function renderAgenda(box) {
     const lo = Math.min(8 * 60, ...items.map(x => Math.floor(x.s / 60) * 60)), hi = Math.max(24 * 60, ...items.map(x => Math.ceil(x.e / 60) * 60));
     const hours = Array.from({ length: (hi - lo) / 60 }, (_, i) => lo + i * 60);
     const who = state.who === 'all' ? 'all' : state.who === 'me' ? 'me' : String(state.who);
-    const label = x => x.kind === 'event' ? x.title : `${x.title}${state.who === 'all' ? ` · ${x.lawyer_name}` : ''}`;
-    const cls = x => `${x.kind === 'event' ? 'ag-item ev' : `ag-item c${color.get(x.lawyer_id) || 1}`}${(x.e - x.s) < 45 ? ' short' : ''}`;
+    const label = x => x.kind === 'event' ? x.title : `${x.pending ? '⏳ ' : ''}${x.title}${state.who === 'all' ? ` · ${x.lawyer_name}` : ''}`;
+    const cls = x => `${x.kind === 'event' ? 'ag-item ev' : `ag-item c${color.get(x.lawyer_id) || 1}`}${(x.e - x.s) < 45 ? ' short' : ''}${x.pending ? ' pending' : ''}`;
     // Chevauchements : côte à côte
     const lanes = list => {
       const out = [], sorted = [...list].sort((a, b) => a.s - b.s || b.e - a.e);
@@ -52,7 +52,7 @@ export async function renderAgenda(box) {
           </select></div>
         <div class="ag-nav"><button class="btn btn-ghost btn-sm" data-go="-1" aria-label="Semaine précédente">‹</button><button class="btn btn-ghost btn-sm" data-go="0">Aujourd’hui</button><button class="btn btn-ghost btn-sm" data-go="1" aria-label="Semaine suivante">›</button>
           <b class="ag-week">${esc(days[0].toLocaleDateString('fr-FR', { day: 'numeric', month: 'short' }))} – ${esc(days[6].toLocaleDateString('fr-FR', { day: 'numeric', month: 'short', year: 'numeric' }))}</b></div>
-        <button class="btn btn-sm" id="ag-new">+ Événement</button>
+        <div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn btn-ghost btn-sm" id="ag-conv">Convoquer un client</button><button class="btn btn-sm" id="ag-new">+ Événement</button></div>
       </div>
       ${state.who === 'all' ? `<div class="ag-legend">${d.lawyers.map(l => `<span><i class="ag-dot c${color.get(l.id)}"></i>${esc(l.name)}</span>`).join('')}<span><i class="ag-dot ev"></i>Événement du cabinet</span></div>` : ''}
       <div class="ag-grid" style="--hours:${hours.length}">
@@ -68,6 +68,7 @@ export async function renderAgenda(box) {
       <p class="hint" style="margin:10px 0 0">Rappel Discord une heure avant chaque rendez-vous (avocat et client) et chaque événement, et le programme du jour chaque matin.</p>`;
     $('#ag-who', box).onchange = e => { state.who = e.target.value; save(); load(); };
     $$('[data-go]', box).forEach(b => b.onclick = () => { const n = +b.dataset.go; state.start = n ? addDays(state.start, 7 * n) : monday(new Date()); load(); });
+    $('#ag-conv', box).onclick = async () => { const { convocationModal } = await import('./convocation.mjs'); if (await convocationModal()) load(); };
     $('#ag-new', box).onclick = async () => { if (await eventModal(d)) { toast('Événement ajouté à l’agenda.'); load(); } };
     $$('[data-it]', box).forEach(b => b.onclick = () => { const [k, id] = b.dataset.it.split(':'); details(d, d.items.find(x => x.kind === k && String(x.id) === id)); });
     // Ouvre la grille sur la première heure occupée (ou 14 h)
@@ -78,7 +79,7 @@ export async function renderAgenda(box) {
   async function details(d, x) {
     if (!x) return;
     const rows = x.kind === 'rdv'
-      ? [['Quand', `${longDay(x.date)} à ${x.time} (${x.duration} min)`], ['Avocat', x.lawyer_name], ['Client', x.title], ['Motif', x.note || '—'], ...(x.case_number ? [['Dossier', `<a href="/dossier.html?n=${encodeURIComponent(x.case_number)}">${esc(x.case_number)}</a>`]] : []), ['Rappel Discord', x.reminded ? 'Envoyé' : 'Une heure avant']]
+      ? [['Quand', `${longDay(x.date)} à ${x.time} (${x.duration} min)`], ['Avocat', x.lawyer_name], ['Client', x.title], ['Motif', x.note || '—'], ...(x.pending ? [['Statut', x.pending]] : []), ...(x.case_number ? [['Dossier', `<a href="/dossier.html?n=${encodeURIComponent(x.case_number)}">${esc(x.case_number)}</a>`]] : []), ['Rappel Discord', x.reminded ? 'Envoyé' : 'Une heure avant']]
       : [['Quand', `${longDay(x.date)} à ${x.time} (${x.duration} min)`], ['Type', x.type_label], ['Lieu', x.place || '—'], ['Participants', x.participant_names || '—'], ['Note', x.note || '—'], ['Rappel Discord', x.remind ? 'Une heure avant' : 'Non'], ['Ajouté par', x.by || '—']];
     const body = `<dl class="recap" style="border:0;margin:0">${rows.map(([k, v]) => `<div><dt>${esc(k)}</dt><dd>${k === 'Dossier' ? v : esc(v)}</dd></div>`).join('')}</dl>${x.can_edit ? '<button type="button" class="btn btn-quiet btn-sm" id="ag-del" style="margin-top:14px">Supprimer l’événement</button>' : ''}`;
     let deleted = false;

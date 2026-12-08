@@ -135,7 +135,7 @@ export async function freeSlots(lawyerId, date) {
   if (!lawyer || !lawyer.active || !lawyer.accepts_appointments) return [];
   const weekday = new Date(date + 'T12:00:00Z').getUTCDay();
   const ranges = (await availabilityOf(lawyerId)).filter(r => r.weekday === weekday);
-  const taken = new Set((await all('appointments')).filter(a => a.lawyer_id === lawyerId && a.date === date && a.status !== 'annule').map(a => a.time));
+  const taken = new Set((await all('appointments')).filter(a => a.lawyer_id === lawyerId && a.date === date && !['annule', 'refuse'].includes(a.status)).map(a => a.time));
   const toMin = t => { const [h, m] = String(t).split(':').map(Number); return h * 60 + m; };
   const fmt = m => `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`;
   const out = [];

@@ -1940,6 +1940,53 @@ with sync_playwright() as p:
     check('Discord « Mes archives » : le client particulier y trouve ses documents personnels', 'arch:co:particulier' in oj_ or cp_['contract']['ref'] in oj_, oj_[:400])
     o = interaction({'type': 3, 'data': {'custom_id': 'arch:co:particulier', 'component_type': 3, 'values': [f"p{cu_['id']}"]}, 'member': member(api(c, '/me')[1]['user']['discord_id'], [])})
     check('… liste de ses documents personnels', cp_['contract']['ref'] in json.dumps(o, ensure_ascii=False), json.dumps(o, ensure_ascii=False)[:300])
+    # Convocations : l'avocat convoque, le client accepte / refuse / demande un report, l'avocat reporte
+    print('\n[Convocations] Convoquer un client, réponse, report')
+    import datetime as _dt
+    d1_ = (_dt.date.today() + _dt.timedelta(days=3)).isoformat(); d2_ = (_dt.date.today() + _dt.timedelta(days=4)).isoformat()
+    cdid_ = api(c, '/me')[1]['user']['discord_id']
+    mock('/mock/messages', 'DELETE')
+    check('Convocation : objet obligatoire', api(a1, '/lawyer/convocations', 'POST', {'client_id': cu_['id'], 'date': d1_, 'time': '21:00', 'reason': ''})[0] == 400)
+    check('… date passée refusée', api(a1, '/lawyer/convocations', 'POST', {'client_id': cu_['id'], 'date': '2020-01-01', 'time': '21:00', 'reason': 'Préparer l’audition'})[0] == 400)
+    st, cv1_ = api(a1, '/lawyer/convocations', 'POST', {'client_id': cu_['id'], 'case_number': cn_, 'date': d1_, 'time': '21:15', 'place': 'Department of Justice (DOJ)', 'reason': 'Préparer votre audition au DOJ'})
+    dmx_ = [m for m in mock('/mock/messages') if 'Convocation' in json.dumps(m, ensure_ascii=False)]
+    check('… envoyée : statut « convocation », message privé avec Accepter / Demander un report / Refuser', st == 201 and cv1_['appointment']['status'] == 'convocation' and any('conv:acc:' in json.dumps(m) and 'conv:rep:' in json.dumps(m) and 'conv:ref:' in json.dumps(m) for m in dmx_), (st, cv1_, len(dmx_)))
+    check('… copie dans le salon espace client, sans les boutons d’action', any('Convocation' in json.dumps(m, ensure_ascii=False) and 'conv:acc' not in json.dumps(m) for m in messages('599999999999999401')))
+    check('… le créneau est bloqué dans l’agenda de l’avocat (double convocation refusée)', api(a1, '/lawyer/convocations', 'POST', {'client_id': cu_['id'], 'date': d1_, 'time': '21:15', 'reason': 'Autre sujet à voir'})[0] == 409)
+    ag_ = api(a1, f'/agenda?from={d1_}&to={d1_}')[1]
+    check('… visible dans l’agenda, marquée « réponse du client attendue »', any(i.get('kind') == 'rdv' and i.get('pending') == 'Réponse du client attendue' for i in ag_.get('items', [])), ag_)
+    cid_ = cv1_['appointment']['id']
+    check('… un autre client ne peut pas répondre', api(a2, f'/appointments/{cid_}/respond', 'POST', {'action': 'accept'})[0] == 404)
+    o = interaction({'type': 3, 'data': {'custom_id': f'conv:rep:{cid_}', 'component_type': 2}, 'user': {'id': cdid_}})
+    check('Discord : « Demander un report » ouvre une fenêtre (motif, disponibilités)', o['type'] == 9 and o['data']['custom_id'] == f'convm:rep:{cid_}', o)
+    o = interaction({'type': 5, 'data': {'custom_id': f'convm:rep:{cid_}', 'components': [{'type': 1, 'components': [{'type': 4, 'custom_id': 'motif', 'value': 'Je travaille ce soir-là'}]}, {'type': 1, 'components': [{'type': 4, 'custom_id': 'proposition', 'value': 'vendredi après 21 h'}]}]}, 'user': {'id': cdid_}})
+    rq_ = next(x for x in api(a1, '/lawyer/appointments')[1]['appointments'] if x['id'] == cid_)
+    check('… demande de report enregistrée (motif, disponibilités), l’avocat est prévenu', o['type'] == 7 and rq_['status'] == 'report_demande' and rq_['report']['motif'] == 'Je travaille ce soir-là' and rq_['report']['text'] == 'vendredi après 21 h', (o, rq_))
+    check('Avocat : reporter sans motif refusé', api(a1, f'/appointments/{cid_}/reschedule', 'POST', {'date': d2_, 'time': '21:30'})[0] == 400)
+    st, rs_ = api(a1, f'/appointments/{cid_}/reschedule', 'POST', {'date': d2_, 'time': '21:30', 'motif': 'Suite à votre demande'})
+    rq_ = next(x for x in api(c, '/appointments')[1]['appointments'] if x['id'] == cid_)
+    check('… nouvelle date proposée : le client doit la confirmer, l’ancien créneau est libéré', st == 200 and rq_['status'] == 'convocation' and rq_['date'] == d2_ and rq_['time'] == '21:30'
+          and api(a1, '/lawyer/convocations', 'POST', {'client_id': cu_['id'], 'date': d1_, 'time': '21:15', 'reason': 'Créneau libéré à nouveau'})[0] == 201, (st, rq_))
+    st, ac_ = api(c, f'/appointments/{cid_}/respond', 'POST', {'action': 'accept'})
+    check('Client : accepte → rendez-vous confirmé, noté au journal du dossier', st == 200 and ac_['status'] == 'confirme' and any('acceptée par le client' in (e.get('message') or '') for e in api(a1, f'/cases/{cn_}')[1]['events']), (st, ac_))
+    st, rp2_ = api(c, f'/appointments/{cid_}/respond', 'POST', {'action': 'report', 'motif': 'Empêchement', 'date': d1_, 'time': '22:00'})
+    st2, ok2_ = api(a1, f'/appointments/{cid_}/reschedule', 'POST', {'accept_proposal': True})
+    rq_ = next(x for x in api(c, '/appointments')[1]['appointments'] if x['id'] == cid_)
+    check('… report d’un rendez-vous confirmé avec un créneau précis ; l’avocat accepte ce créneau → confirmé', st == 200 and st2 == 200 and rq_['status'] == 'confirme' and rq_['date'] == d1_ and rq_['time'] == '22:00', (st, st2, rq_))
+    lst_ = [x for x in api(a1, '/lawyer/appointments')[1]['appointments'] if x['client_id'] == cu_['id'] and x['status'] == 'convocation']
+    o = interaction({'type': 5, 'data': {'custom_id': f"convm:ref:{lst_[0]['id']}", 'components': [{'type': 1, 'components': [{'type': 4, 'custom_id': 'motif', 'value': 'Je ne suis plus disponible'}]}]}, 'user': {'id': cdid_}}) if lst_ else {'type': 0}
+    check('Discord : refus avec motif → « refusé », créneau libéré', o['type'] == 7 and next(x for x in api(a1, '/lawyer/appointments')[1]['appointments'] if x['id'] == lst_[0]['id'])['status'] == 'refuse', o)
+    a1.goto(BASE + '/espace-avocat.html#calendrier'); a1.reload(); a1.wait_for_selector('#cv-new')
+    check('Espace avocat › Calendrier : bouton « Convoquer un client », boutons « Reporter »', a1.locator('[data-resched]').count() >= 1)
+    a1.click('#cv-new'); a1.wait_for_selector('#cv-q'); a1.fill('#cv-q', cu_['username'][:5]); a1.wait_for_selector('[data-pick]'); a1.click('[data-pick]'); a1.wait_for_timeout(300)
+    a1.fill('#cv-o', 'Signer votre convention d’honoraires'); a1.locator('dialog').screenshot(path=f'{SHOTS}/88-convoquer.png'); a1.click('dialog button[type=submit]'); a1.wait_for_timeout(900)
+    c.goto(BASE + '/espace-client.html#rendez-vous'); c.reload(); c.wait_for_selector('[data-r^="accept:"]')
+    check('Espace client : convocation à accepter, reporter ou refuser', 'convocation' in c.inner_text('#panel-rendez-vous' if c.locator('#panel-rendez-vous').count() else 'main').lower() and c.locator('[data-r^="report:"]').count() >= 1)
+    c.screenshot(path=f'{SHOTS}/89-client-convocation.png')
+    for x_ in api(a1, '/lawyer/appointments')[1]['appointments']:
+        if x_.get('kind') == 'convocation':
+            if x_['status'] in ('confirme', 'convocation', 'report_demande'): api(a1, f"/appointments/{x_['id']}/cancel", 'POST')
+            api(d, f"/appointments/{x_['id']}", 'DELETE')
     # Impression en jeu : une image PNG par page, adresse publique, absente du PDF
     print('\n[Impression GTA] Une adresse d’image par page')
     def fetch_(u):

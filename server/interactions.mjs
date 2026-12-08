@@ -206,6 +206,7 @@ async function handleInner(interaction) {
     if ((interaction.type === 3 || interaction.type === 5) && /^(review|reviewm):/.test(cid)) return await reviewComponent(interaction);
     if ((interaction.type === 3 || interaction.type === 5) && /^(payok|payno|paynom):/.test(cid)) return await paymentComponent(interaction);
     if ((interaction.type === 3 || interaction.type === 5) && cid.startsWith('wz:')) return await (await import('./bot-wizard.mjs')).wizardComponent(interaction);
+    if ((interaction.type === 3 || interaction.type === 5) && /^convm?:/.test(cid)) return await (await import('./routes/convocations.mjs')).convocationComponent(interaction);
     if (interaction.type === 3 && cid.startsWith('arch:')) return await (await import('./doc-archive-panel.mjs')).archiveComponent(interaction, await actorFrom(interaction));
   } catch (e) {
     if (e instanceof HttpError) return reply(e.message);

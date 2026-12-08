@@ -1,5 +1,6 @@
 // Espace client (citoyen)
 import './fiche.mjs';
+import { respondModal, rdvPill, placeOf } from './convocation.mjs';
 import { api, $, $$, esc, toast, tabs, requireRole, avatar, roleName, statusPill, domainName, fmtDate, fmtDay, withLoading, confirmModal, dropzone, uploadFiles, dashShell, discordBadge, kpiCard, firstName, fmtShort, ICONS , loadServices, groupServices } from './app.mjs';
 import { DOMAINS, DOMAIN_BY_SLUG, OTHER_SERVICE, fmtPrice, categoryPill } from './domains.mjs';
 import { contractsPanel } from './contrats.mjs';
@@ -196,15 +197,27 @@ const loaders = {
     p.innerHTML = '<span class="loader">Chargement</span>';
     const { appointments } = await api('/appointments');
     const today = new Date().toISOString().slice(0, 10);
-    const upcoming = appointments.filter(a => a.status === 'confirme' && a.date >= today).reverse();
-    const past = appointments.filter(a => !(a.status === 'confirme' && a.date >= today));
-    const row = (a, cancel) => `<div class="appt"><div class="t">${esc(a.time)}</div>
-      <div class="w"><b>${esc(fmtDay(a.date))}</b> avec ${esc(a.lawyer_name)}${a.case_number ? ` · <a href="/dossier.html?n=${a.case_number}">${esc(a.case_number)}</a>` : ''}<small>${(a.domains || [a.domain]).map(domainName).map(esc).join(' + ')}${a.service ? ` · ${esc(a.service)}` : ''} — ${esc(a.reason)}</small></div>
-      <div>${cancel ? `<button class="btn btn-quiet btn-sm" data-cancel="${a.id}">Annuler</button>` : `<span class="pill s-${a.status}">${{ confirme: 'Passé', annule: 'Annulé', termine: 'Terminé' }[a.status]}</span>`}</div></div>`;
-    p.innerHTML = `<div class="card-head"><h2 style="margin:0;font-size:1.6rem">À venir</h2><a class="btn btn-sm" href="/rendez-vous.html">Nouveau rendez-vous</a></div>
+    const LIVE = ['confirme', 'convocation', 'report_demande'];
+    const upcoming = appointments.filter(a => LIVE.includes(a.status) && a.date >= today).reverse();
+    const past = appointments.filter(a => !(LIVE.includes(a.status) && a.date >= today));
+    const asks = upcoming.filter(a => a.status === 'convocation');
+    const acts = a => a.status === 'convocation'
+      ? `<button class="btn btn-sm" data-r="accept:${a.id}">Accepter</button><button class="btn btn-ghost btn-sm" data-r="report:${a.id}">Demander un report</button><button class="btn btn-quiet btn-sm" data-r="refuse:${a.id}">Refuser</button>`
+      : a.status === 'confirme' ? `<button class="btn btn-ghost btn-sm" data-r="report:${a.id}">Demander un report</button><button class="btn btn-quiet btn-sm" data-cancel="${a.id}">Annuler</button>`
+      : `${rdvPill(a.status)}<button class="btn btn-quiet btn-sm" data-cancel="${a.id}">Annuler</button>`;
+    const row = (a, live) => `<div class="appt${a.status === 'convocation' ? ' is-ask' : ''}"><div class="t">${esc(a.time)}</div>
+      <div class="w"><b>${esc(fmtDay(a.date))}</b> avec ${esc(a.lawyer_name)}${a.case_number ? ` · <a href="/dossier.html?n=${a.case_number}">${esc(a.case_number)}</a>` : ''}${a.kind === 'convocation' ? ' <span class="pill s-attente_docs">Convocation</span>' : ''}
+        <small>${placeOf(a) ? `📍 ${esc(placeOf(a))} — ` : ''}${esc(a.reason || '')}${a.status === 'report_demande' ? '<br>Votre demande de report est transmise : votre avocat va vous proposer une autre date.' : ''}</small></div>
+      <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center">${live ? acts(a) : `<span class="pill ${a.status === 'confirme' ? 's-cloture' : ''}">${{ confirme: 'Passé', annule: 'Annulé', termine: 'Terminé', refuse: 'Refusé' }[a.status] || esc(a.status)}</span>`}</div></div>`;
+    p.innerHTML = `${asks.length ? `<div class="cf-note" style="margin:0 0 18px">📨 Vous avez ${asks.length} convocation${asks.length > 1 ? 's' : ''} en attente de réponse : acceptez, demandez un report ou refusez.</div>` : ''}
+      <div class="card-head"><h2 style="margin:0;font-size:1.6rem">À venir</h2><a class="btn btn-sm" href="/rendez-vous.html">Nouveau rendez-vous</a></div>
       ${upcoming.length ? upcoming.map(a => row(a, true)).join('') : '<p class="muted">Aucun rendez-vous à venir.</p>'}
       <h2 style="font-size:1.6rem;margin-top:48px">Passés et annulés</h2>
       ${past.length ? past.map(a => row(a, false)).join('') : '<p class="muted">Aucun rendez-vous passé.</p>'}`;
+    $$('[data-r]', p).forEach(b => b.onclick = async () => {
+      const [action, id] = b.dataset.r.split(':');
+      try { if (await respondModal(appointments.find(x => x.id === +id), action)) loaders['rendez-vous'](); } catch (e) { toast(e.message, 'error'); }
+    });
     $$('[data-cancel]', p).forEach(b => b.onclick = async () => {
       if (!await confirmModal('Annuler ce rendez-vous ?', "Le créneau sera libéré et l'avocat prévenu.", { confirm: 'Annuler le rendez-vous', cancel: 'Garder', danger: true })) return;
       try { await api(`/appointments/${b.dataset.cancel}/cancel`, { method: 'POST' }); toast('Rendez-vous annulé.'); loaders['rendez-vous'](); }
