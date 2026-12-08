@@ -11,10 +11,26 @@ const PLANS = {
   demeure: { label: 'Mise en demeure', kind: 'Mise en demeure', sections: ['Les faits', 'Vos obligations', 'Nos demandes', 'À défaut de réponse'] },
   conclusions: { label: 'Conclusions', kind: 'Conclusions', sections: ['Faits et procédure', 'Discussion', 'Par ces motifs'] },
   note: { label: 'Note interne', kind: 'Note', sections: ['Contexte', 'Analyse', 'Risques', 'Recommandation'] },
-  attestation: { label: 'Attestation', kind: 'Attestation', sections: ['Attestation'] }
+  attestation: { label: 'Attestation', kind: 'Attestation', sections: ['Attestation'] },
+  contrat: { label: 'Contrat / convention', kind: 'Contrat', sections: ['Entre les soussignés', 'Article 1 — Objet', 'Article 2 — Obligations des parties', 'Article 3 — Prix et paiement', 'Article 4 — Durée', 'Article 5 — Fin du contrat', 'Article 6 — Litiges', 'Signatures'] },
+  // Modèle prérempli, à adapter : un groupe d'entreprises organisé par convention (pas de parts sociales sur FratWorld)
+  groupe: { label: 'Convention de groupe', kind: 'Convention', title: 'Convention de groupe — [Nom du groupe]', sections: [
+    ['Entre les soussignés', '[Tête de groupe], entreprise enregistrée auprès de l’État, dont le siège est situé [adresse], représentée par [nom], [fonction], ci-après « la Tête de groupe » ;\n\nET\n\n[Société membre], entreprise enregistrée auprès de l’État, dont le siège est situé [adresse], représentée par [nom du patron], dirigeant enregistré, ci-après « la Société membre ».'],
+    ['Préambule', 'Aucun texte en vigueur ne régit les groupes de sociétés et il n’existe pas de parts sociales : le groupe est organisé par la présente convention, sans transfert de propriété. La Société membre reste une personne morale distincte ; son dirigeant enregistré répond seul de ses obligations fiscales (CGI, art. 110-3).'],
+    ['Article 1 — Objet', 'La présente convention fait entrer la Société membre dans le [Nom du groupe] et fixe : les orientations communes, les décisions propres à la Société membre, les services communs, les concours financiers, l’image de marque et la sortie du groupe.'],
+    ['Article 2 — Direction stratégique', 'La Tête de groupe fixe les orientations du groupe, uniquement sur :\n- le nom, le logo et l’image du groupe ;\n- les partenariats engageant le groupe ou plusieurs sociétés membres ;\n- la communication commune ;\n- l’entrée ou la sortie d’une société du groupe.\nElle consulte la Société membre avant toute orientation qui la concerne (avis sous 48 heures). Aucune orientation n’impose une dépense sans accord écrit de la Société membre.'],
+    ['Article 3 — Autonomie de gestion', 'Les décisions internes de la Société membre ne sont pas modifiées : recrutement, contrats de travail, rémunérations, prix, horaires, achats, contrats propres, règlement intérieur et statuts relèvent de sa seule décision.'],
+    ['Article 4 — Services communs', 'La Tête de groupe peut proposer : partenariats, communication et promotion commune, mise en relation entre sociétés du groupe. Chaque service est rendu [gratuitement / contre une redevance de [montant] $ par semaine]. La Société membre peut refuser un service.'],
+    ['Article 5 — Concours financiers', 'Une société du groupe peut accorder un concours financier à une autre : décidé par écrit, avec son montant, son objet et s’il est remboursable (avance de trésorerie, date de remboursement) ou définitif (aide). Il est inscrit au registre des recettes et des dépenses des deux sociétés (CGI, art. 220-3). Aucune société ne répond des dettes d’une autre.'],
+    ['Article 6 — Image de marque', 'La Société membre utilise le nom et le logo du groupe selon la charte fournie par la Tête de groupe et conserve son propre nom. À la sortie du groupe, elle cesse tout usage de la marque sous 7 jours.'],
+    ['Article 7 — Comptabilité propre', 'Chaque société tient son propre registre, ses relevés bancaires et ses déclarations (CGI, art. 220-3 et 220-5). Aucune caisse commune. L’enveloppe des salaires est calculée sur le bénéfice de chaque société (CGI, art. 220-4).'],
+    ['Article 8 — Confidentialité', 'Les Parties gardent confidentielles les informations reçues dans le cadre du groupe, pendant la convention et 30 jours après sa fin.'],
+    ['Article 9 — Durée et sortie', 'Durée indéterminée. Chaque Partie peut y mettre fin par écrit avec un préavis de 7 jours ; les avances remboursables en cours sont remboursées ou font l’objet d’un échéancier écrit.'],
+    ['Article 10 — Litiges', 'Recherche d’une solution amiable pendant 7 jours, puis juridiction compétente de San Andreas.'],
+    ['Signatures', 'Pour la Tête de groupe : [nom, fonction] — Signature :\n\nPour la Société membre : [nom], dirigeant enregistré — Signature :']] }
 };
-const blank = (me, plan = 'vierge') => ({ id: null, ref: null, kind: PLANS[plan].kind, title: '', object: '', recipient: '', place: 'Los Santos', date: ymd(new Date()), case_number: '',
-  intro: '', sections: PLANS[plan].sections.map(title => ({ title, text: '' })), closing: '', signer: me.rp_name || me.name || '', signer_title: 'Avocat' });
+const blank = (me, plan = 'vierge') => ({ id: null, ref: null, kind: PLANS[plan].kind, title: PLANS[plan].title || '', object: '', recipient: '', place: 'Los Santos', date: ymd(new Date()), case_number: '',
+  intro: '', sections: PLANS[plan].sections.map(x => Array.isArray(x) ? { title: x[0], text: x[1] } : { title: x, text: '' }), closing: '', signer: me.rp_name || me.name || '', signer_title: 'Avocat' });
 const payload = d => ({ kind: d.kind, title: d.title, object: d.object, recipient: d.recipient, place: d.place, date: d.date, case_number: d.case_number,
   intro: d.intro, sections: d.sections, closing: d.closing, signer: d.signer, signer_title: d.signer_title, ref: d.ref || undefined });
 

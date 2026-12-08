@@ -2049,6 +2049,8 @@ with sync_playwright() as p:
     a1.fill('#rl-case-slot .case-pick-q', cn_); a1.wait_for_timeout(150)
     check('Rédaction libre : « Rattacher à un dossier » propose les dossiers (recherche + liste)', a1.input_value('#rl-case_number') == cn_)
     a1.locator('#rl-case-slot').screenshot(path=f'{SHOTS}/96-redaction-dossier.png')
+    a1.evaluate("localStorage.clear()"); a1.goto(BASE + '/espace-avocat.html#libre'); a1.reload(); a1.wait_for_selector('[data-plan="groupe"]'); a1.click('[data-plan="groupe"]'); a1.wait_for_selector('#rl-title')
+    check('Rédaction libre : modèle « Convention de groupe » prérempli (titre, articles), modifiable', 'Convention de groupe' in a1.input_value('#rl-title') and 'Article 3 — Autonomie de gestion' in a1.inner_html('.rl-edit') and a1.locator('[data-plan]').count() == 0)
     a1.once('dialog', lambda dg: dg.accept()); a1.click('[data-back]'); a1.wait_for_timeout(300)
     # Fiche client : renseignements intégrés à la fiche de l'administration, un seul bouton Enregistrer
     r.goto(BASE + '/administration.html#clients'); r.reload(); r.wait_for_selector('#client-q'); r.fill('#client-q', cu_['username']); r.press('#client-q', 'Enter'); r.wait_for_selector(f'[data-client="{cu_["id"]}"]'); r.click(f'[data-client="{cu_["id"]}"]')

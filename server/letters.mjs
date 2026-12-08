@@ -8,7 +8,7 @@ const dateFr = iso => { const [y, m, d] = String(iso).slice(0, 10).split('-'); r
 // Les polices standard du PDF ne couvrent que le latin : les autres caractères (émojis…) sont retirés
 const clean = s => String(s ?? '').replace(/[  ]/g, ' ').replace(/[^\x20-\x7E¡-ÿ€‘’“”«»–—…•œŒŠšŽžŸ]/g, '').trim();
 
-export const LETTER_KINDS = ['Courrier', 'Mise en demeure', 'Note', 'Attestation', 'Conclusions', 'Requête', 'Compte rendu', 'Autre document'];
+export const LETTER_KINDS = ['Courrier', 'Mise en demeure', 'Note', 'Attestation', 'Conclusions', 'Requête', 'Compte rendu', 'Contrat', 'Convention', 'Autre document'];
 
 export async function letterPdf(l) {
   const { PDFDocument, StandardFonts, rgb } = await import('pdf-lib');
