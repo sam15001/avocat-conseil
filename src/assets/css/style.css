@@ -1111,7 +1111,7 @@ details > .recap-list { margin-top: 8px; }
 /* La liste d'accès direct passe au-dessus des cartes qui chevauchent le bandeau d'accueil */
 .hero-search { position: relative; z-index: 25; }
 .hero:has(.quick-box:not([hidden])), .hero-inner:has(.quick-box:not([hidden])) { position: relative; z-index: 30; }
-.page-head:has(.quick-box:not([hidden])) { position: relative; z-index: 30; }
+.page-head:has(.quick-box:not([hidden])), .page-head:has(.page-search) { position: relative; z-index: 30; overflow: visible; }
 
 /* Catégories de dossier */
 .pill.cat-affaire { color: var(--paper-dim); border-color: var(--line); }
