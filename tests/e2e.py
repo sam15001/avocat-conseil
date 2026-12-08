@@ -2021,7 +2021,7 @@ with sync_playwright() as p:
     gl_ = next((g for g in ga2_ if any(x.get('letter_id') == lt_['letter']['id'] for x in g['docs'])), None)
     rl_ = next((x for x in (gl_ or {}).get('docs', []) if x.get('letter_id') == lt_['letter']['id']), {})
     check('Archives : la rédaction libre est rangée chez le client de son dossier, avec le n° et le nom du dossier', st == 201 and gl_ and gl_['id'] == f"p{cu_['id']}" and rl_.get('case_number') == cn_ and rl_.get('case_client') and rl_.get('category') == 'Rédaction libre', (st, gl_ and gl_['id'], rl_))
-    check('… sans dossier : groupe « Documents du cabinet »', any(g['kind'] == 'cabinet' and any(x.get('letter_id') == lt2_['letter']['id'] for x in g['docs']) for g in ga2_))
+    check('… sans dossier : « Archive générale du cabinet »', any(g['kind'] == 'cabinet' and any(x.get('letter_id') == lt2_['letter']['id'] for x in g['docs']) for g in ga2_))
     check('… les contrats rattachés à un dossier affichent aussi le dossier', any(x.get('case_number') == cn_ and not x.get('letter_id') for g in ga2_ for x in g['docs']))
     check('… le client ne voit pas les rédactions libres du cabinet', not any(x.get('letter_id') for g in api(c, '/doc-archives')[1]['groups'] for x in g['docs']))
     st, pl_ = api(a1, f"/lawyer/letters/{lt_['letter']['id']}/print", 'POST', {})
@@ -2039,6 +2039,12 @@ with sync_playwright() as p:
         check('… un contrat sans dossier peut aussi être rattaché', st == 200 and any(x['id'] == loose_['id'] and x.get('case_number') == cn_ for g in api(a1, '/doc-archives')[1]['groups'] for x in g['docs']), (st, ac2_))
         api(a1, f"/contracts/{loose_['id']}/case", 'PUT', {'case_number': ''})
     check('… le client ne peut pas rattacher', api(c, f"/contracts/{cp_['contract']['id']}/case", 'PUT', {'case_number': cn_})[0] == 403)
+    st, ow_ = api(a1, f"/lawyer/letters/{lt2_['letter']['id']}/case", 'PUT', {'case_number': f"p{cu_['id']}"})
+    rows_ = [x for g in api(a1, '/doc-archives')[1]['groups'] if g['id'] == f"p{cu_['id']}" for x in g['docs'] if x.get('letter_id') == lt2_['letter']['id']]
+    check('Rattacher au dossier client (sans affaire) : rangé chez le client, marqué « Dossier client »', st == 200 and ow_.get('owner') == f"p{cu_['id']}" and rows_ and rows_[0].get('client_file') and not rows_[0].get('case_number'), (st, ow_, rows_))
+    co_ = api(a1, '/lawyer/case-options')[1]
+    check('… la liste propose les dossiers clients et les affaires', any(x['key'] == f"p{cu_['id']}" for x in co_.get('clients', [])) and any(k['number'] == cn_ for k in co_['cases']))
+    check('… un avocat ne range pas chez un client qu’il ne suit pas', api(a2, '/lawyer/letters', 'POST', {'kind': 'Note', 'title': 'Test', 'date': _dt2.date.today().isoformat(), 'owner': f"p{cu_['id']}", 'sections': [{'title': 'A', 'text': 'B'}]})[0] == 403)
     a1.goto(BASE + '/espace-avocat.html#archives'); a1.reload(); a1.wait_for_selector('.arch-doc')
     check('Page archives : ligne « Dossier AC-… · client »', a1.locator('.arch-case').count() >= 1)
     check('Page archives : bouton « Rattacher à un dossier » / « Changer de dossier »', a1.locator('[data-attach]').count() >= 1)

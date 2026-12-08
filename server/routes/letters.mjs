@@ -27,6 +27,7 @@ function clean(b) {
     recipient: str(b.recipient, 'Destinataire', { max: 600, optional: true }) || '',
     place: str(b.place, 'Lieu', { max: 80, optional: true }) || '',
     date, case_number: (str(b.case_number, 'Dossier', { max: 30, optional: true }) || '').toUpperCase(),
+    owner: /^[pc]\d{1,9}$/.test(String(b.owner || '')) ? String(b.owner) : '',
     intro: str(b.intro, 'Introduction', { max: 4000, optional: true }) || '',
     sections,
     closing: str(b.closing, 'Formule de fin', { max: 2000, optional: true }) || '',
@@ -58,6 +59,7 @@ route('GET', '/api/lawyer/letters', async ({ user }) => {
 route('POST', '/api/lawyer/letters', async ({ req, user }) => {
   const f = clean(await readJson(req, 300000));
   await checkCase(f.case_number, user);
+  if (f.case_number) f.owner = ''; else await checkOwner(f.owner, user);
   const t = now(), seq = await nextId('letter_ref');
   const l = await insert('lawyer_letters', { ...f, ref: `AC-RL-${t.slice(0, 4)}-${String(seq).padStart(4, '0')}`, author_id: user.id, author: who(user), created_at: t, updated_at: t });
   return json({ letter: view(l, user) }, 201);
@@ -67,6 +69,7 @@ route('PUT', '/api/lawyer/letters/:id', async ({ req, params, user }) => {
   const l = await mine(params.id, user);
   const f = clean(await readJson(req, 300000));
   if (f.case_number !== (l.case_number || '')) await checkCase(f.case_number, user);
+  if (f.case_number) f.owner = ''; else if (f.owner !== (l.owner || '')) await checkOwner(f.owner, user);
   await update('lawyer_letters', l.id, { ...f, updated_at: now(), updated_by: who(user) });
   return json({ letter: view(await get('lawyer_letters', l.id), user, await piecesOf(l.id)) });
 }, { auth: 1 });
@@ -141,12 +144,13 @@ export async function letterArchiveRows(user, KN, U) {
   const rows = [];
   for (const l of await all('lawyer_letters')) {
     const k = l.case_number ? KN.get(l.case_number) || null : null;
-    if (!canRead(l, user, k)) continue;
+    const o = !k && l.owner ? await ownerOf(l.owner) : null;
+    if (!canRead(l, user, k) && !(o && user.role >= 2)) continue;
     const u = k ? U.get(k.client_id) : null;
     rows.push({ id: `L${l.id}`, letter_id: l.id, ref: l.ref, title: `${l.kind || 'Document'} — ${l.title}`, family: 'libre', category: 'Rédaction libre',
       party: String(l.recipient || '').split('\n')[0].slice(0, 80) || null, state: 'libre', state_label: 'Rédaction libre', author: l.author || null,
       created_at: l.created_at, updated_at: l.updated_at || l.created_at, version: 1, archived: !!l.archived_at, pdf: `/api/lawyer/letters/${l.id}/pdf`,
-      case_number: k?.number || l.case_number || null, case_title: k?.title || null, case_client: k ? (k.company || (u ? u.rp_name || u.global_name || u.username : null)) : null, _case: k });
+      case_number: k?.number || l.case_number || null, case_title: k?.title || null, case_client: k ? (k.company || (u ? u.rp_name || u.global_name || u.username : null)) : o?.name || null, client_file: !!o, owner: l.owner || null, _case: k, _owner: o });
   }
   return rows;
 }
@@ -180,8 +184,35 @@ route('GET', '/api/lawyer/case-options', async ({ user }) => {
   const list = cases.filter(k => canManageCase(user, k) && k.status !== 'refuse')
     .sort((a, b) => (isClosed(a.status) - isClosed(b.status)) || String(b.number).localeCompare(String(a.number)))
     .map(k => { const u = U.get(k.client_id); return { number: k.number, title: k.title, client: k.company || (u ? u.rp_name || u.global_name || u.username : ''), closed: isClosed(k.status) }; });
-  return json({ cases: list });
+  // Dossiers clients (le client lui-même, sans affaire précise) : les clients et entreprises suivis par l'avocat ; tous pour la direction
+  const { listCompanies } = await import('../companies.mjs');
+  const cos = (await listCompanies()).filter(c => !c.internal);
+  const mineIds = new Set(cases.filter(k => canManageCase(user, k)).map(k => k.client_id));
+  const clients = users.filter(u => (u.role ?? 0) < 1 && (user.role >= 2 || u.referent_lawyer_id === user.id || mineIds.has(u.id)))
+    .map(u => ({ key: `p${u.id}`, name: u.rp_name || u.global_name || u.username, kind: 'particulier' }))
+    .concat(cos.filter(c => user.role >= 2 || cases.some(k => k.company_id === c.id && canManageCase(user, k))).map(c => ({ key: `c${c.id}`, name: c.name, kind: 'entreprise' })))
+    .sort((a, b) => String(a.name).localeCompare(String(b.name), 'fr'));
+  return json({ cases: list, clients });
 }, { auth: 1 });
+async function ownerOf(key) {
+  if (!key) return null;
+  const id = Number(key.slice(1));
+  if (key[0] === 'p') { const u = await get('users', id); return u ? { key, kind: 'particulier', name: u.rp_name || u.global_name || u.username } : null; }
+  const { getCompany } = await import('../companies.mjs'); const c = await getCompany(id);
+  return c && !c.internal ? { key, kind: 'entreprise', name: c.name } : null;
+}
+async function checkOwner(key, user) {
+  if (!key) return null;
+  const o = await ownerOf(key);
+  if (!o) fail(400, 'Client introuvable.');
+  if (user.role < 2) {
+    const cases = await all('cases'), id = Number(key.slice(1));
+    const ok = key[0] === 'p' ? ((await get('users', id))?.referent_lawyer_id === user.id || cases.some(k => k.client_id === id && canManageCase(user, k)))
+      : cases.some(k => k.company_id === id && canManageCase(user, k));
+    if (!ok) fail(403, `Le dossier de ${o.name} n’est pas suivi par vous.`);
+  }
+  return o;
+}
 async function checkCase(number, user) {
   if (!number) return null;
   const k = (await all('cases')).find(x => x.number === number);
@@ -192,9 +223,14 @@ async function checkCase(number, user) {
 // Rattacher (ou détacher) un document de rédaction libre à un dossier, depuis les archives
 route('PUT', '/api/lawyer/letters/:id/case', async ({ req, params, user }) => {
   const l = await mine(params.id, user);
-  const number = String((await readJson(req)).case_number || '').trim().toUpperCase();
+  const body = await readJson(req);
+  const raw = String(body.case_number || '').trim();
+  const ownerKey = /^[pc]\d{1,9}$/.test(raw) ? raw : /^[pc]\d{1,9}$/.test(String(body.owner || '')) ? String(body.owner) : '';
+  const number = ownerKey ? '' : raw.toUpperCase();
   const k = await checkCase(number, user);
-  await update('lawyer_letters', l.id, { case_number: number || '', updated_at: now(), updated_by: who(user) });
+  const o = await checkOwner(ownerKey, user);
+  await update('lawyer_letters', l.id, { case_number: number || '', owner: ownerKey || '', updated_at: now(), updated_by: who(user) });
+  if (o) return json({ ok: true, case_number: null, owner: o.key, owner_name: o.name });
   if (k) { const { addEvent } = await import('../store.mjs'); await addEvent(k.id, { actor_id: user.id, type: 'document', message: `Document de rédaction libre rattaché au dossier : ${l.ref} (${l.title})`, internal: true }); }
   return json({ ok: true, case_number: number || null });
 }, { auth: 1 });

@@ -677,16 +677,16 @@ route('GET', '/api/doc-archives', async ({ user, url }) => {
   if (user.role >= 1) {
     const { letterArchiveRows } = await import('./letters.mjs');
     for (const r of await letterArchiveRows(user, KN, U)) {
-      const k = r._case;
-      const gk = k ? (k.company_id ? k.company_id : `p${k.client_id}`) : 'cabinet';
+      const k = r._case, o = r._owner;
+      const gk = k ? (k.company_id ? k.company_id : `p${k.client_id}`) : o ? (o.kind === 'entreprise' ? Number(o.key.slice(1)) : o.key) : 'cabinet';
       if (key && String(gk) !== String(key).replace(/^c/, '') && `${gk}` !== key) continue;
       let g = out.find(x => String(x.id) === String(gk));
       if (!g) {
         const u = k ? U.get(k.client_id) : null;
-        g = { id: gk, kind: k ? (k.company_id ? 'entreprise' : 'particulier') : 'cabinet', name: k ? (k.company || caseClient(u) || 'Client') : 'Documents du cabinet (sans dossier)', docs: [] };
+        g = { id: gk, kind: k ? (k.company_id ? 'entreprise' : 'particulier') : o ? o.kind : 'cabinet', name: k ? (k.company || caseClient(u) || 'Client') : o ? o.name : 'Archive générale du cabinet', docs: [] };
         out.push(g);
       }
-      delete r._case; g.docs.push(r);
+      delete r._case; delete r._owner; g.docs.push(r);
     }
   }
   for (const g of out) g.docs.sort((a, b) => String(b.updated_at).localeCompare(String(a.updated_at)));
