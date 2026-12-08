@@ -1317,8 +1317,8 @@ with sync_playwright() as p:
     o = interaction({'type': 3, 'data': {'custom_id': 'arch:open', 'component_type': 2}, 'member': member(j3d, [])})
     oj = json.dumps(o, ensure_ascii=False)
     check('… un patron voit en privé (éphémère) seulement SES entreprises', o['data']['flags'] == 64 and 'Vanilla Unicorn' in oj and 'Premium Deluxe' not in oj and 'Dominion' not in oj, oj[:400])
-    if o['data'].get('components') and o['data']['components'][0]['components'][0].get('custom_id') == 'arch:co':
-        o = interaction({'type': 3, 'data': {'custom_id': 'arch:co', 'component_type': 3, 'values': [str(vu['id'])]}, 'member': member(j3d, [])})
+    if o['data'].get('components') and str(o['data']['components'][0]['components'][0].get('custom_id', '')).startswith('arch:co'):
+        o = interaction({'type': 3, 'data': {'custom_id': 'arch:co:entreprise', 'component_type': 3, 'values': [f"c{vu['id']}"]}, 'member': member(j3d, [])})
     lj = json.dumps(o, ensure_ascii=False)
     check('… liste des documents de l’entreprise avec leur état', dri['contract']['ref'] in lj and 'Vanilla Unicorn' in lj, lj[:400])
     o = interaction({'type': 3, 'data': {'custom_id': f"arch:doc:{vu['id']}", 'component_type': 3, 'values': [str(dri['contract']['id'])]}, 'member': member(j3d, [])})
@@ -1922,6 +1922,19 @@ with sync_playwright() as p:
     tokp_ = cp_['sign_link'].split('t=')[1]
     st, sgp_ = api(c, f'/contracts/sign/{tokp_}', 'POST', {'action': 'sign', 'name': 'Travis Miller'})
     check('Le client signe en ligne : convention définitive, version finale dans son salon', st == 200 and sgp_['status'] == 'valide' and any('Convention signée' in json.dumps(m, ensure_ascii=False) and m.get('file') for m in messages('599999999999999401')), (st, sgp_))
+    # Archives documentaires : les clients particuliers aussi
+    ga_ = api(a1, '/doc-archives')[1]['groups']
+    gp_ = next((g for g in ga_ if g['kind'] == 'particulier' and any(x['id'] == cp_['contract']['id'] for x in g['docs'])), None)
+    check('Archives (cabinet) : les clients particuliers ont leur groupe, avec leur convention', gp_ is not None and gp_['id'] == f"p{cu_['id']}" and any(g['kind'] == 'entreprise' for g in ga_), [(g['id'], g['name']) for g in ga_])
+    check('… filtre sur un particulier', [g['id'] for g in api(a1, f"/doc-archives?company=p{cu_['id']}")[1]['groups']] == [f"p{cu_['id']}"])
+    gc_ = api(c, '/doc-archives')[1]['groups']
+    check('Archives (client) : « Mes documents personnels » avec sa convention, et rien d’un autre particulier', any(g['name'] == 'Mes documents personnels' and any(x['id'] == cp_['contract']['id'] for x in g['docs']) for g in gc_) and all(g['kind'] == 'entreprise' or g['id'] == f"p{cu_['id']}" for g in gc_), [(g['id'], g['name']) for g in gc_])
+    check('… le client peut archiver sa convention', api(c, f"/contracts/{cp_['contract']['id']}/archive", 'POST', {'archived': False})[0] == 200)
+    o = interaction({'type': 3, 'data': {'custom_id': 'arch:open', 'component_type': 2}, 'member': member(api(c, '/me')[1]['user']['discord_id'], [])})
+    oj_ = json.dumps(o, ensure_ascii=False)
+    check('Discord « Mes archives » : le client particulier y trouve ses documents personnels', 'arch:co:particulier' in oj_ or cp_['contract']['ref'] in oj_, oj_[:400])
+    o = interaction({'type': 3, 'data': {'custom_id': 'arch:co:particulier', 'component_type': 3, 'values': [f"p{cu_['id']}"]}, 'member': member(api(c, '/me')[1]['user']['discord_id'], [])})
+    check('… liste de ses documents personnels', cp_['contract']['ref'] in json.dumps(o, ensure_ascii=False), json.dumps(o, ensure_ascii=False)[:300])
     # Impression en jeu : une image PNG par page, adresse publique, absente du PDF
     print('\n[Impression GTA] Une adresse d’image par page')
     def fetch_(u):

@@ -635,23 +635,16 @@ function archiveRow(c, versions) {
   return { id: c.id, ref: c.ref, title: s.type_label, family: s.family, category: FAMILIES[s.family] || 'Contrats de travail', party: s.employee_name || null, tier: s.tier,
     state, state_label, created_at: c.created_at, updated_at: c.edited_at || c.updated_at || c.created_at, version: v + 1, archived: !!c.archived_at, company_id: c.company_id ?? null };
 }
-async function myArchiveScope(user, companyId) {
+async function myArchiveScope(user, groupKey) {
   const all_ = await listContracts(), versions = await all('contract_versions');
-  const cos = (await listCompanies()).filter(c => !c.internal);
-  if (user.role >= 1) {
-    const pick = companyId ? cos.filter(c => c.id === companyId) : cos;
-    return { versions, groups: pick.map(co => ({ id: co.id, name: co.name, docs: all_.filter(c => c.company_id === co.id) })) };
-  }
-  const mine = cos.filter(c => c.rep_ids.includes(user.id));
-  const groups = mine.map(co => ({ id: co.id, name: co.name, docs: all_.filter(c => c.company_id === co.id) }));
-  const personal = all_.filter(c => c.individual && c.employer_user_id === user.id);
-  if (personal.length) groups.push({ id: 0, name: 'Mes documents personnels', docs: personal });
-  return { versions, groups };
+  const { archiveGroups } = await import('../doc-owners.mjs');
+  const groups = (await archiveGroups(user, all_)).filter(g => !groupKey || g.key === groupKey);
+  return { versions, groups: groups.map(g => ({ id: g.kind === 'entreprise' ? g.id : g.key, kind: g.kind, name: g.name, docs: g.docs })) };
 }
 route('GET', '/api/doc-archives', async ({ user, url }) => {
-  const companyId = Number(url?.searchParams?.get('company')) || null;
-  const { versions, groups } = await myArchiveScope(user, companyId);
-  return json({ categories: FAMILIES, groups: groups.map(g => ({ id: g.id, name: g.name, docs: g.docs.map(c => archiveRow(c, versions)).sort((a, b) => String(b.updated_at).localeCompare(String(a.updated_at))) })) });
+  const q = url?.searchParams?.get('company') || '';
+  const { versions, groups } = await myArchiveScope(user, q ? (/^\d+$/.test(q) ? `c${q}` : q) : null);
+  return json({ categories: FAMILIES, groups: groups.map(g => ({ id: g.id, kind: g.kind, name: g.name, docs: g.docs.map(c => archiveRow(c, versions)).sort((a, b) => String(b.updated_at).localeCompare(String(a.updated_at))) })) });
 }, { auth: 'user' });
 
 // Historique d'un document : versions, archivage et (cabinet seulement) journal des consultations
@@ -682,7 +675,7 @@ route('GET', '/api/contracts/:id/pdf/:v', async ({ params, user }) => {
 route('POST', '/api/contracts/:id/archive', async ({ req, params, user }) => {
   const c = await getContract(int(params.id, 'id'));
   if (!c || !await mayRead(c, user)) fail(404, 'Document introuvable.');
-  const rep = user.role >= 1 || c.employer_user_id === user.id || (await companiesOf({ ...user, role: 0 })).some(k => k.id === c.company_id);
+  const rep = user.role >= 1 || c.employer_user_id === user.id || (!c.company_id && (c.client_user_id === user.id || c.employee_user_id === user.id)) || (await companiesOf({ ...user, role: 0 })).some(k => k.id === c.company_id);
   if (!rep) fail(403, 'Seuls l’entreprise et le cabinet peuvent archiver ce document.');
   const on = (await readJson(req, 500)).archived !== false;
   await update('contracts', c.id, on ? { archived_at: now(), archived_by: user.rp_name || displayName(user) } : { archived_at: null, archived_by: null });
