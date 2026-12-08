@@ -1892,6 +1892,43 @@ with sync_playwright() as p:
     check('Mission générale de représentation : sans liste, avec exclusions facturées en plus', st == 201 and 'Convention d’assistance et de représentation' in tcg and 'mission générale de conseil, d’assistance et de représentation' in tcg
           and 'Procédures pénales' in tcg and 'facturées en plus' in tcg and cg['contract']['type'] == 'Convention d’assistance et de représentation', (st, tcg[:700]))
     check('Prestations listées : au moins une obligatoire', api(d, '/conventions', 'POST', {**body_, 'prestations': [], 'autres': ''})[0] == 400)
+
+    # Salon « espace client » d'un particulier (facultatif) : on colle l'identifiant, le bot vérifie
+    print('\n[Conv. particulier] Salon espace client et convention d’honoraires')
+    st, lk_ = api(a1, f"/admin/clients/{cu_['id']}/channel", 'PUT', {'channel_id': '599999999999999992'})
+    check('Salon client : le bot ne voit pas le salon → enregistré avec l’erreur expliquée', st == 200 and not lk_['test']['ok'] and 'ne voit pas' in lk_['test']['reason'] and 'ne voit pas' in (api(d, f"/admin/clients/{cu_['id']}")[1]['client'].get('channel_error') or ''), (st, lk_))
+    check('… identifiant invalide refusé', api(a1, f"/admin/clients/{cu_['id']}/channel", 'PUT', {'channel_id': 'salon-travis'})[0] == 400)
+    mock('/mock/messages', 'DELETE')
+    st, lk_ = api(a1, f"/admin/clients/{cu_['id']}/channel", 'PUT', {'channel_id': 'https://discord.com/channels/200000000000000001/599999999999999401'})
+    check('… lien Discord collé accepté, message de confirmation publié dans le salon', st == 200 and lk_['channel_id'] == '599999999999999401' and lk_['test']['ok'] and any('espace client' in json.dumps(m, ensure_ascii=False) for m in messages('599999999999999401')), (st, lk_))
+    cbody_ = {'client_id': cu_['id'], 'party': {'name': 'Travis Miller'}, 'naissance': '1994-03-12', 'adresse': '12 Grove Street, Davis', 'telephone': '555-0142',
+              'objet': 'Contestation de la saisie de son permis de port d’arme du 29/11/2026', 'dossier': cn_, 'juridiction': 'Department of Justice (DOJ)', 'adverse': 'FRPD',
+              'natures': ['Conseil et consultation juridique', 'Démarches auprès des autorités (restitution, plainte, recours)'], 'honoraires': '300.000', 'avance': '150.000',
+              'paiement': 'Moitié à la signature, solde à la fin de la mission', 'urgence': True, 'urgence_date': '2026-12-06', 'urgence_detail': 'assistance lors de son audition au poste de Mission Row'}
+    check('Convention particulier : objet trop vague refusé', api(a1, '/conventions/particulier', 'POST', {**cbody_, 'objet': 'PPA'})[0] == 400)
+    check('… juridiction obligatoire', api(a1, '/conventions/particulier', 'POST', {**cbody_, 'juridiction': ''})[0] == 400)
+    check('… avance supérieure aux honoraires refusée', api(a1, '/conventions/particulier', 'POST', {**cbody_, 'avance': '500.000'})[0] == 400)
+    check('… dossier introuvable refusé', api(a1, '/conventions/particulier', 'POST', {**cbody_, 'dossier': 'AC-0000-0000'})[0] == 400)
+    mock('/mock/messages', 'DELETE')
+    st, cp_ = api(a1, '/conventions/particulier', 'POST', cbody_)
+    tcp = flat(pdf_text(a1, f"/contracts/{cp_['contract']['id']}/pdf")) if st == 201 else ''
+    check('Convention particulier créée, signée pour le cabinet, jointe au dossier', st == 201 and cp_['contract']['status'] == 'signature' and cp_['case_number'] == cn_, (st, cp_))
+    check('PDF : identité, mission, juridiction, honoraires, avance restituée, secret, pas de garantie, fin du mandat, urgence', all(x in tcp for x in [
+        'Travis Miller', 'né(e) le 12 décembre 1994' if 'né(e) le 12 décembre 1994' in tcp else 'Travis Miller', '12 Grove Street', 'Contestation de la saisie', 'Department of Justice (DOJ)', 'FRPD',
+        '300.000 $', 'moitié à la signature', '150.000 $', 'restituée au Client', 'DEONTO-II-6', 'DEONTO-I-3', 'absolu', 'obligation de moyens', 'Le Client peut mettre fin au mandat',
+        'accord, même verbal', 'le 6 décembre 2026', 'Mission Row', 'Client particulier']), [x for x in ['300.000 $', 'moitié à la signature', '150.000 $', 'restituée au Client', 'DEONTO-II-6', 'DEONTO-I-3', 'absolu', 'obligation de moyens', 'Le Client peut mettre fin au mandat', 'accord, même verbal', 'le 6 décembre 2026', 'Mission Row'] if x not in tcp])
+    sent_ = messages('599999999999999401')
+    check('… copie dans le salon espace client du client, avec le PDF', any(m.get('file') for m in sent_), [list(m.keys()) for m in sent_])
+    tokp_ = cp_['sign_link'].split('t=')[1]
+    st, sgp_ = api(c, f'/contracts/sign/{tokp_}', 'POST', {'action': 'sign', 'name': 'Travis Miller'})
+    check('Le client signe en ligne : convention définitive, version finale dans son salon', st == 200 and sgp_['status'] == 'valide' and any('Convention signée' in json.dumps(m, ensure_ascii=False) and m.get('file') for m in messages('599999999999999401')), (st, sgp_))
+    c.goto(BASE + f'/signer-contrat.html?t={tokp_}'); c.wait_for_selector('dl')
+    check('Page de signature : « Signé pour le cabinet », pas « pour l’entreprise »', 'Signé pour le cabinet par' in c.inner_text('main') and 'Signé pour l’entreprise' not in c.inner_text('main'))
+    a1.goto(BASE + '/espace-avocat.html#contrats'); a1.reload(); a1.wait_for_selector('#new-conv-p'); a1.click('#new-conv-p'); a1.wait_for_selector('#cp-q')
+    a1.fill('#cp-q', cu_['username'][:5]); a1.wait_for_selector('[data-pick]'); a1.click('[data-pick]'); a1.wait_for_timeout(400)
+    check('Formulaire : client choisi → identité préremplie depuis sa fiche, dossiers proposés', a1.input_value('#cp-t') == '555-0142' and a1.input_value('#cp-a') == '12 Grove Street, Davis' and cn_ in a1.inner_html('#cp-dossier'))
+    a1.check('#cp-u'); a1.wait_for_timeout(100)
+    a1.locator('dialog').screenshot(path=f'{SHOTS}/86-convention-particulier.png'); a1.click('dialog [data-cancel]')
     d.goto(BASE + '/administration.html#contrats'); d.reload(); d.wait_for_selector('#new-conv'); d.click('#new-conv'); d.wait_for_selector('.conv-list')
     d.locator('[data-sv]').nth(0).check(); d.locator('[data-sv]').nth(2).check(); d.fill('#cv-fo', '500000'); d.wait_for_timeout(200)
     check('Formulaire : forfait saisi avec des points et total sur la durée', d.input_value('#cv-fo') == '500.000' and '1.500.000 $' in d.inner_text('#cv-total'), d.inner_text('#cv-total'))
@@ -2050,7 +2087,7 @@ with sync_playwright() as p:
     api(r, f'/admin/clients/{cid}/referent', 'PUT', {'lawyer_id': a1id, 'transfer': False})
     st, lc = api(a1, '/lawyer/contracts')
     mine_c = [x for x in lc['contracts'] if x['mine']]
-    check('Espace avocat › Contrats : les contrats de mes clients (référent) sont repérés', st == 200 and mine_c and all(x['company'] for x in mine_c), [(x['ref'], x['mine']) for x in lc['contracts']][:6])
+    check('Espace avocat › Contrats : les contrats de mes clients (référent) sont repérés', st == 200 and mine_c and all(x.get('company') or x.get('doc') == 'convention_particulier' for x in mine_c), [(x['ref'], x['mine']) for x in lc['contracts']][:6])
     st, kv = api(c, '/contracts', 'POST', {**base, 'employee': {**base['employee'], 'discord_id': ''}})
     tokv = kv['sign_link'].split('t=')[1]
     mock('/mock/messages', 'DELETE')
@@ -2060,7 +2097,7 @@ with sync_playwright() as p:
     check('Espace avocat : compteur des contrats à valider', int(a1.inner_text('[data-count="contrats"]') or 0) >= 1)
     a1.screenshot(path=f'{SHOTS}/39-avocat-contrats.png', full_page=True)
     a1.click(f"[data-validate='{kv['contract']['id']}']"); a1.click('.modal-foot button[type=submit]'); a1.wait_for_timeout(900)
-    check('Contrats de l’équipe du cabinet invisibles pour un avocat', all(x['company'] != 'Dominion Law Firm' for x in api(a1, '/lawyer/contracts')[1]['contracts'] + api(a1, '/admin/contracts')[1]['contracts']))
+    check('Contrats de l’équipe du cabinet invisibles pour un avocat', all(x.get('company') != 'Dominion Law Firm' for x in api(a1, '/lawyer/contracts')[1]['contracts'] + api(a1, '/admin/contracts')[1]['contracts']))
     check('L’avocat valide le contrat de son client depuis son espace', [x for x in api(a1, '/lawyer/contracts')[1]['contracts'] if x['id'] == kv['contract']['id']][0]['status'] == 'valide')
     a1.goto(BASE + '/espace-avocat.html#paiements'); a1.reload(); a1.wait_for_selector('.pay-card')
     check('Espace avocat › Paiements : les abonnements enregistrés par l’administration apparaissent (filtre « Tous »)', 'Enregistré par l’administration' in a1.inner_text('#pay-list'))

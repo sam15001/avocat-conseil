@@ -89,3 +89,91 @@ Affaires nécessitant plusieurs audiences devant le juge</textarea></div>
     return r;
   });
 }
+
+// Convention d'honoraires et mandat de représentation — client particulier
+export async function conventionParticulierModal({ clientId = null, dossier = null } = {}) {
+  let F = await api(`/conventions/particulier/form${clientId ? `?client=${clientId}` : ''}`);
+  const fill = (form, c) => {
+    form.client_id.value = c?.id || '';
+    $('#cp-who', form).innerHTML = c ? `<b>${esc(c.name)}</b>${c.channel ? ' <span class="muted">· salon espace client lié</span>' : ''}${c.discord_id ? '' : ' <span class="muted">· pas de Discord : envoyez-lui le lien de signature</span>'}` : '<span class="muted">Aucun client choisi</span>';
+    if (!c) return;
+    form.party_name.value = c.name; form.party_discord.value = c.discord_id || '';
+    ['naissance', 'lieu_naissance', 'adresse', 'telephone'].forEach(k => { form[k].value = c[k] || ''; });
+    $('#cp-dossier', form).innerHTML = `<option value="">Aucun dossier</option>${c.cases.map(k => `<option value="${esc(k.number)}" ${k.number === dossier ? 'selected' : ''}>${esc(k.number)} — ${esc(k.title)}</option>`).join('')}`;
+  };
+  const body = `<div class="form conv-form" style="gap:18px">
+    <input type="hidden" name="client_id">
+    <fieldset class="fiche-sec"><legend>1. Le client</legend>
+      <div class="field"><label for="cp-q">Compte du client (pseudo Discord ou nom RP)</label><input class="input" id="cp-q" autocomplete="off" placeholder="Ex. : ZAZA"><div id="cp-r" class="nc-list"></div></div>
+      <p style="margin:8px 0 12px" id="cp-who"></p>
+      <div class="cf-grid">
+        <div class="field"><label for="cp-n">Nom et prénom</label><input class="input" id="cp-n" name="party_name" maxlength="80" required></div>
+        <div class="field"><label for="cp-b">Date de naissance</label><input class="input" type="date" id="cp-b" name="naissance"></div>
+        <div class="field"><label for="cp-l">Lieu de naissance</label><input class="input" id="cp-l" name="lieu_naissance" maxlength="80"></div>
+        <div class="field"><label for="cp-t">Téléphone</label><input class="input" id="cp-t" name="telephone" maxlength="30"></div>
+        <div class="field wide"><label for="cp-a">Adresse</label><input class="input" id="cp-a" name="adresse" maxlength="160"></div>
+        <div class="field"><label for="cp-d">Identifiant Discord</label><input class="input" id="cp-d" name="party_discord" inputmode="numeric" maxlength="22" placeholder="Pour lui envoyer en message privé"></div>
+      </div><p class="hint" style="margin:6px 0 0">Prérempli depuis sa fiche de renseignement.</p></fieldset>
+    <fieldset class="fiche-sec"><legend>2. La mission</legend>
+      <div class="field"><label for="cp-o">Objet précis de l’affaire</label><textarea class="input" id="cp-o" name="objet" maxlength="600" required style="min-height:80px" placeholder="Ex. : contestation de la saisie de son permis de port d’arme (PPA) du 29/11/2026 et demande de restitution"></textarea></div>
+      <div class="cf-grid">
+        <div class="field"><label for="cp-dossier">Dossier du cabinet</label><select class="input" id="cp-dossier" name="dossier"><option value="">Aucun dossier</option></select></div>
+        <div class="field"><label for="cp-j">Juridiction ou autorité</label><select class="input" id="cp-j" name="juridiction" required><option value="">Choisir…</option>${F.jurisdictions.map(j => `<option>${esc(j)}</option>`).join('')}</select></div>
+        <div class="field" id="cp-ja-f" hidden><label for="cp-ja">Laquelle ?</label><input class="input" id="cp-ja" name="juridiction_autre" maxlength="120"></div>
+        <div class="field"><label for="cp-ad">Partie adverse ou autorité en cause (facultatif)</label><input class="input" id="cp-ad" name="adverse" maxlength="160" placeholder="Ex. : FRPD"></div>
+      </div>
+      <div class="field"><span class="label">La mission comprend</span><div class="chips">${F.natures.map(n => `<label class="chip"><input type="checkbox" name="natures" value="${esc(n)}"><span>${esc(n)}</span></label>`).join('')}</div></div>
+      <div class="cf-grid"><div class="field"><label for="cp-av">Avocat en charge</label><select class="input" id="cp-av" name="avocat_id"><option value="">—</option>${F.lawyers.map(l => `<option value="${l.id}" ${l.name === F.me.name ? 'selected' : ''}>${esc(l.name)}</option>`).join('')}</select></div></div></fieldset>
+    <fieldset class="fiche-sec"><legend>3. Honoraires et avance</legend><div class="cf-grid">
+      <div class="field"><label for="cp-h">Honoraires de la mission ($)</label><input class="input" id="cp-h" name="honoraires" data-money inputmode="numeric" placeholder="Vide = fixés avant chaque diligence"></div>
+      <div class="field"><label for="cp-hd">Précision (facultatif)</label><input class="input" id="cp-hd" name="honoraires_detail" maxlength="200" placeholder="Ex. : forfait, audience comprise"></div>
+      <div class="field"><label for="cp-p">Paiement</label><select class="input" id="cp-p" name="paiement">${F.pay_when.map(p => `<option>${esc(p)}</option>`).join('')}</select></div>
+      <div class="field"><label for="cp-avn">Avance à la signature ($, facultatif)</label><input class="input" id="cp-avn" name="avance" data-money inputmode="numeric"></div></div>
+      <p class="hint" style="margin:6px 0 0">La part de l’avance non utilisée est restituée au client à la fin de la mission, avec le relevé des diligences (DEONTO-II-6, § 6.4).</p></fieldset>
+    <fieldset class="fiche-sec"><legend>4. Intervention urgente avant signature</legend>
+      <label class="check"><input type="checkbox" name="urgence" id="cp-u"> Le cabinet est déjà intervenu en urgence, avant que la convention puisse être signée</label>
+      <div class="cf-grid" id="cp-u-f" hidden style="margin-top:10px">
+        <div class="field"><label for="cp-ud">Date de l’intervention</label><input class="input" type="date" id="cp-ud" name="urgence_date" value="${ymd(new Date())}"></div>
+        <div class="field wide"><label for="cp-ux">Ce qui a été fait</label><input class="input" id="cp-ux" name="urgence_detail" maxlength="400" placeholder="Ex. : assistance lors de son audition au commissariat de Mission Row"></div></div>
+      <p class="hint" style="margin:6px 0 0">La clause d’urgence figure toujours dans la convention ; cochez seulement si une intervention a déjà eu lieu, pour la faire approuver.</p></fieldset>
+    <div class="cf-grid">
+      <div class="field"><label for="cp-cn">Signataire pour le cabinet</label><input class="input" id="cp-cn" name="cabinet_name" maxlength="80" value="${esc(F.me.name)}"></div>
+      <div class="field"><label for="cp-ct">Sa fonction</label><input class="input" id="cp-ct" name="cabinet_title" maxlength="60" value="${esc(F.me.title)}"></div></div>
+    <div class="field"><label for="cp-pt">Clauses particulières (facultatif, une par ligne)</label><textarea class="input" id="cp-pt" name="particulieres" maxlength="1500" style="min-height:60px"></textarea></div>
+    <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center"><button type="button" class="btn btn-ghost btn-sm" id="cp-prev">Aperçu du PDF</button>
+      <span class="hint" style="margin:0">Vous signez pour le cabinet en créant la convention ; elle est définitive dès que le client signe à son tour.</span></div>
+  </div>`;
+  let form;
+  const read = () => {
+    const d = Object.fromEntries(new FormData(form));
+    return { ...d, natures: $$('[name=natures]:checked', form).map(x => x.value), urgence: !!d.urgence, party: { name: d.party_name, discord_id: d.party_discord } };
+  };
+  return modal({ title: 'Convention d’honoraires — client particulier', wide: true, confirm: 'Signer et envoyer au client', body,
+    onOpen: dlg => {
+      form = $('form', dlg); bindMoney(form);
+      fill(form, F.client);
+      const q = $('#cp-q', form), r = $('#cp-r', form); let t;
+      q.oninput = () => { clearTimeout(t); t = setTimeout(async () => {
+        const v = q.value.trim(); if (v.length < 2) { r.innerHTML = ''; return; }
+        const { clients } = await api(`/lawyer/notes/clients?q=${encodeURIComponent(v)}`).catch(() => ({ clients: [] }));
+        r.innerHTML = clients.map(c => `<button type="button" class="btn btn-quiet btn-sm" data-pick="${c.id}">${esc(c.name)}${c.username && c.username !== c.name ? ` · @${esc(c.username)}` : ''}</button>`).join(' ') || '<p class="muted" style="margin:6px 0 0">Aucun compte trouvé.</p>';
+        $$('[data-pick]', r).forEach(b => b.onclick = async () => { F = await api(`/conventions/particulier/form?client=${b.dataset.pick}`); fill(form, F.client); r.innerHTML = ''; q.value = ''; });
+      }, 250); };
+      $('#cp-j', form).onchange = e => { $('#cp-ja-f', form).hidden = e.target.value !== 'Autre juridiction'; };
+      $('#cp-u', form).onchange = e => { $('#cp-u-f', form).hidden = !e.target.checked; };
+      $('#cp-prev', form).onclick = async () => {
+        const w = window.open('', '_blank');
+        try {
+          const res = await fetch('/api/conventions/particulier/preview', { method: 'POST', credentials: 'same-origin', headers: { 'content-type': 'application/json' }, body: JSON.stringify(read()) });
+          if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || 'Aperçu impossible.');
+          const url = URL.createObjectURL(await res.blob());
+          if (w) w.location = url; else location.href = url;
+        } catch (e) { w?.close(); toast(e.message, 'error'); }
+      };
+    },
+    onSubmit: () => api('/conventions/particulier', { method: 'POST', body: read() })
+  }).then(r => {
+    if (r?.contract) toast(r.dm ? `Convention ${r.contract.ref} signée pour le cabinet et envoyée au client sur Discord${r.channel ? ' (copie dans son salon)' : ''}.` : `Convention ${r.contract.ref} créée. Lien de signature dans l’onglet Contrats.`);
+    return r;
+  });
+}

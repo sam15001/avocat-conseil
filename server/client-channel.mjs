@@ -74,6 +74,23 @@ export async function mirrorToClient(discordId, body, file = null) {
   if (!isClient(u) || !u.channel_id) return;
   const components = (body.components || []).map(row => ({ ...row, components: (row.components || []).filter(b => b.style === 5) })).filter(row => row.components.length);
   const payload = { ...body, components, allowed_mentions: { parse: [] } };
-  if (file) { const { sendFile } = await import('./discord.mjs'); return sendFile(u.channel_id, payload, file.name, file.data); }
-  return postMessage(u.channel_id, payload);
+  if (file) { const { sendFile } = await import('./discord.mjs'); return noteClientChannel(u, await sendFile(u.channel_id, payload, file.name, file.data)); }
+  return noteClientChannel(u, await postMessage(u.channel_id, payload));
+}
+
+// Dernier échec d'envoi dans le salon du client (affiché dans son profil), effacé au prochain envoi réussi
+export async function noteClientChannel(u, r) {
+  if (!u?.id || !r) return r;
+  const { channelFailure } = await import('./company-channel.mjs');
+  const err = r.ok ? null : r.skipped ? null : channelFailure(r);
+  if ((u.channel_error || null) !== err) await update('users', u.id, { channel_error: err }).catch(() => null);
+  return r;
+}
+export async function testClientChannel(u, text = null) {
+  if (!u?.channel_id) return { ok: false, reason: 'Aucun salon lié à ce client : collez l’identifiant de son salon « espace client », ou créez-le.' };
+  const { sendFile } = await import('./discord.mjs');
+  const r = await sendFile(u.channel_id, { embeds: [{ color: 0x3BA55D, title: '🔔 Espace client', description: text || `Test du salon de **${nameOf(u)}** : les documents et le suivi de ses demandes arrivent bien ici.`, footer: { text: 'Dominion Law Firm - Avocat & Conseil' } }] }, 'test.txt', Buffer.from('Test de réception des documents : ce fichier peut être supprimé.\n'));
+  await noteClientChannel(u, r);
+  const { channelFailure } = await import('./company-channel.mjs');
+  return r.ok ? { ok: true } : { ok: false, reason: channelFailure(r).replace(/la fiche de l’entreprise/g, 'le profil du client') };
 }

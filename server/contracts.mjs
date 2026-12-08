@@ -202,8 +202,8 @@ export async function contractPdf(c) {
   // En-tête : entreprise · préparé par le cabinet
   page.drawRectangle({ x: M, y: y - 62, width: CW, height: 62, color: SOFT });
   page.drawRectangle({ x: M, y: y - 64, width: CW, height: 2, color: GOLD });
-  page.drawText(clean(c.company), { x: M + 16, y: y - 28, size: 17, font: F.s, color: INK });
-  const sub = [c.sector && companySectorLabel(c), c.company_address].filter(Boolean).join('  ·  ');
+  page.drawText(clean(c.company || c.party?.name || ''), { x: M + 16, y: y - 28, size: 17, font: F.s, color: INK });
+  const sub = c.company ? [c.sector && companySectorLabel(c), c.company_address].filter(Boolean).join('  ·  ') : c.client_user_id ? 'Client particulier' : '';
   const prep = 'PRÉPARÉ PAR', cab = clean(site.name);
   if (sub) { // le sous-titre s'arrête avant le nom du cabinet, à droite
     const room = CW - 48 - F.s.widthOfTextAtSize(cab, 11); let t = clean(sub);
@@ -268,7 +268,7 @@ export async function contractPdf(c) {
   if (d?.cabinetFirst) {
     // Convention du cabinet : le cabinet signe, puis l'entreprise cliente ; sa signature rend l'acte définitif
     sig(0, 'POUR LE CABINET', c.employer_name, c.employer_title || 'Associé', S.employer, 'En attente de la signature du cabinet');
-    sig(1, clean(d.party.label).slice(0, 40), partyName(c), c.party?.title || 'Représentant', S.employee, 'En attente de signature en ligne');
+    sig(1, clean(d.party.label).slice(0, 40), partyName(c), c.party?.title || (c.company ? 'Représentant' : 'En son nom propre'), S.employee, 'En attente de signature en ligne');
   } else {
   // Acte signé en son nom propre (particulier) : la qualité du signataire tient lieu de « pour l'entreprise »
   if (c.individual) sig(0, clean(d?.selfLabel?.(c.fields) || 'PREMIÈRE PARTIE').slice(0, 40), c.employer_name, 'En son nom propre', S.employer, via);

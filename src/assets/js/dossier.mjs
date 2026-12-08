@@ -1,5 +1,7 @@
 // Page dossier : vue citoyen et vue équipe (avocat, responsable, direction)
 import { ficheClient, ficheCompany } from './fiche.mjs';
+import { conventionParticulierModal } from './convention.mjs';
+document.addEventListener('click', e => { const b = e.target.closest?.('[data-conv-p]'); if (b) conventionParticulierModal({ clientId: +b.dataset.convP, dossier: new URLSearchParams(location.search).get('n') }).then(r => { if (r?.contract) location.reload(); }); });
 import { api, $, $$, esc, toast, requireRole, statusPill, domainName, fmtDate, fmtDateTime, fmtDay, fmtSize, withLoading, modal, confirmModal, dropzone, uploadFiles, ICON_DOC, ymd, dollars, bindMoney } from './app.mjs';
 import { STATUSES, STATUS_BY_KEY, DOMAINS, CASE_CATEGORIES, CATEGORY_BY_KEY, categoryPill } from './domains.mjs';
 
@@ -88,7 +90,7 @@ function render({ case: c, events, documents, appointments, contracts = [], fees
             ${c.service ? `<div><dt>Prestation</dt><dd>${esc(c.service)}</dd></div>` : ''}
             <div><dt>Avocat</dt><dd>${esc(c.lawyer_name || 'En cours d’attribution')}${c.lawyer_name && c.lawyer_accepted === null ? ' <span class="muted">(en attente de réponse)</span>' : ''}</dd></div>
             ${staff ? `<div><dt>Joindre le client</dt><dd>${c.client_phone ? `📞 <a href="tel:${esc(c.client_phone.replace(/[^\d+]/g, ''))}">${esc(c.client_phone)}</a>` : '<span class="muted">Numéro non renseigné</span>'}${c.company_phone ? `<br><span class="muted" style="font-size:.82rem">Entreprise : ${esc(c.company_phone)}</span>` : ''}
-              <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:6px"><button type="button" class="btn btn-ghost btn-sm" data-fiche-client="${c.client_id}">Fiche du client</button>${c.company_id && c.client_kind === 'entreprise' ? `<button type="button" class="btn btn-ghost btn-sm" data-fiche-co="${c.company_id}">Fiche de l’entreprise</button>` : ''}</div></dd></div>
+              <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:6px"><button type="button" class="btn btn-ghost btn-sm" data-fiche-client="${c.client_id}">Fiche du client</button>${c.client_kind !== 'entreprise' ? `<button type="button" class="btn btn-ghost btn-sm" data-conv-p="${c.client_id}">Convention d’honoraires</button>` : ''}${c.company_id && c.client_kind === 'entreprise' ? `<button type="button" class="btn btn-ghost btn-sm" data-fiche-co="${c.company_id}">Fiche de l’entreprise</button>` : ''}</div></dd></div>
             <div><dt>Discord du client</dt><dd><span class="muted" style="font-size:.82rem">${esc(c.client_discord_id)}</span></dd></div>
             <div><dt>Avocat référent</dt><dd>${esc(c.client_referent_name || 'Aucun')}</dd></div>` : ''}
             <div><dt>Déposé le</dt><dd>${fmtDate(c.created_at)}</dd></div>

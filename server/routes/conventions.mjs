@@ -92,3 +92,77 @@ route('POST', '/api/conventions', async ({ req, user }) => {
     footer: { text: 'Dominion Law Firm - Avocat & Conseil · Signature électronique' } }], components: signButtons(c.id) }, filename(c), await contractPdf(c));
   return json({ contract: contractSummary(c), sign_link: signLink(c), dm: dm ? !!dm.ok : null, case_number: c.case_id ? (await get('cases', c.case_id))?.number || null : null }, 201);
 }, { auth: 1 });
+
+// ── Convention d'honoraires et mandat de représentation — client particulier.
+// Même circuit que la convention entreprise : le cabinet signe à la rédaction, le client signe ensuite en ligne (lien,
+// bouton Discord en message privé, copie dans son salon « espace client ») ; sa signature rend la convention définitive.
+const CONVP = DOC_BY_KEY.convention_particulier;
+route('GET', '/api/conventions/particulier/form', async ({ user, query }) => {
+  const [lawyers, cases] = await Promise.all([all('lawyers'), all('cases')]);
+  const me = lawyers.find(l => l.user_id === user.id);
+  const id = Number(query.get('client') || 0);
+  const u = id ? await get('users', id) : null;
+  const f = u?.fiche || {};
+  return json({
+    client: u ? { id: u.id, name: u.rp_name || displayName(u), discord_id: /^\d{15,22}$/.test(u.discord_id || '') ? u.discord_id : null, channel: !!u.channel_id,
+      naissance: f.birth_date || '', lieu_naissance: f.birth_place || '', adresse: f.address || '', telephone: u.phone || '',
+      cases: cases.filter(k => k.client_id === u.id && k.client_kind !== 'entreprise' && !['cloture', 'refuse'].includes(k.status)).map(k => ({ number: k.number, title: k.title })) } : null,
+    lawyers: lawyers.filter(l => l.active !== false).map(l => ({ id: l.user_id, name: l.display_name })),
+    me: { name: me?.display_name || user.rp_name || displayName(user), title: user.role >= 3 ? 'Associé' : 'Avocat' },
+    natures: CONVP.natures, jurisdictions: CONVP.jurisdictions, pay_when: CONVP.payWhen
+  });
+}, { auth: 1 });
+
+async function readConventionP(req, user) {
+  const b = await readJson(req, 40000);
+  const u = await get('users', int(b.client_id, 'Client')) || fail(400, 'Choisissez le compte du client.');
+  const p = b.party || {};
+  const discord = String(p.discord_id || u.discord_id || '').trim();
+  if (discord && !/^\d{15,22}$/.test(discord)) fail(400, 'Identifiant Discord du client : 15 à 22 chiffres.');
+  const party = { name: str(p.name, 'Nom et prénom du client', { min: 2, max: 80 }), title: null, address: null, discord_id: discord || null };
+  const kase = b.dossier ? (await all('cases')).find(k => k.number === String(b.dossier).trim().toUpperCase()) : null;
+  if (b.dossier && !kase) fail(400, `Dossier ${b.dossier} introuvable.`);
+  if (kase && kase.client_id !== u.id) fail(400, `Le dossier ${kase.number} n’est pas au nom de ce client.`);
+  const natures = (Array.isArray(b.natures) ? b.natures : []).filter(n => CONVP.natures.includes(n));
+  const juridiction = CONVP.jurisdictions.includes(b.juridiction) ? b.juridiction : fail(400, 'Choisissez la juridiction ou l’autorité concernée.');
+  const urgence = !!b.urgence;
+  const fields = {
+    naissance: parseBirth(b.naissance) || null, lieu_naissance: str(b.lieu_naissance, 'Lieu de naissance', { optional: true, max: 80 }) || null,
+    adresse: str(b.adresse, 'Adresse', { optional: true, max: 160 }) || null, telephone: str(b.telephone, 'Téléphone', { optional: true, max: 30 }) || null,
+    objet: str(b.objet, 'Objet précis de la mission', { min: 10, max: 600 }), dossier: kase?.number || null, juridiction,
+    juridiction_autre: juridiction === 'Autre juridiction' ? str(b.juridiction_autre, 'Nom de la juridiction', { max: 120 }) : null,
+    adverse: str(b.adverse, 'Partie adverse', { optional: true, max: 160 }) || null, natures,
+    honoraires: amount(b.honoraires, 'Honoraires', true), honoraires_detail: str(b.honoraires_detail, 'Précision sur les honoraires', { optional: true, max: 200 }) || null,
+    paiement: CONVP.payWhen.includes(b.paiement) ? b.paiement : CONVP.payWhen[0], avance: amount(b.avance, 'Avance', true),
+    avocat: b.avocat_id ? (await get('lawyers', int(b.avocat_id, 'Avocat')))?.display_name || null : null,
+    urgence: urgence ? 'oui' : null, urgence_date: urgence ? parseBirth(b.urgence_date) || fail(400, 'Date de l’intervention urgente invalide.') : null,
+    urgence_detail: urgence ? str(b.urgence_detail, 'Intervention urgente réalisée', { min: 5, max: 400 }) : null,
+    particulieres: str(b.particulieres, 'Clauses particulières', { optional: true, max: 1500 }) || null };
+  if (fields.honoraires && fields.avance && fields.avance > fields.honoraires) fail(400, 'L’avance ne peut pas dépasser les honoraires prévus.');
+  const signer = str(b.cabinet_name, 'Signataire pour le cabinet', { optional: true, max: 80 }) || user.rp_name || displayName(user);
+  return { u, kase, data: {
+    doc: 'convention_particulier', type: 'DOC', family: 'cabinet', tier: 'standard', company: null, company_id: null, client_user_id: u.id,
+    cabinet_address: site.address?.join(', ') || null, employer_name: signer, employer_title: str(b.cabinet_title, 'Sa fonction', { optional: true, max: 60 }) || (user.role >= 3 ? 'Associé' : 'Avocat'),
+    drafted_by: user.rp_name || displayName(user), employer_user_id: user.id, employer_discord_id: user.discord_id || null,
+    fields, party, employee: { first_name: party.name, last_name: '' }, employee_discord_id: party.discord_id,
+    position: CONVP.title, missions: [], required_clauses: [], clause_list: [], clauses: null, source: 'site'
+  } };
+}
+route('POST', '/api/conventions/particulier/preview', async ({ req, user }) => {
+  const { data } = await readConventionP(req, user);
+  return new Response(await contractPdf({ ...data, ref: 'APERÇU', created_at: now(), signatures: {} }),
+    { headers: { 'content-type': 'application/pdf', 'content-disposition': 'inline; filename="apercu.pdf"', 'cache-control': 'private, no-store' } });
+}, { auth: 1 });
+route('POST', '/api/conventions/particulier', async ({ req, user }) => {
+  const { u, kase, data } = await readConventionP(req, user);
+  let c = await createContract({ ...data, sign_token: crypto.randomBytes(18).toString('base64url') });
+  if (kase) { const { attachToCase } = await import('../contracts.mjs'); c = await attachToCase(c, kase, user.id); }
+  c = await signContract(c, 'employer', { name: data.employer_name, discord_id: user.discord_id || null });
+  await caseNote(c, `convention d’honoraires rédigée et signée pour le cabinet par ${data.employer_name}`);
+  // Le client n'a pas encore de salon : on ne le crée pas ici, il reçoit la convention en message privé
+  let dm = null;
+  if (c.employee_discord_id) dm = await dmFile(c.employee_discord_id, { embeds: [{ color: 0xB08D57, title: `${titleOf(c)} — ${c.ref}`,
+    description: `Le cabinet **Dominion Law Firm** vous adresse votre **convention d’honoraires et mandat de représentation** pour l’affaire : ${data.fields.objet}.\n\nLisez-la, puis signez avec le bouton ci-dessous ou sur le site (recopiez votre nom) : ${signLink(c)}`,
+    footer: { text: 'Dominion Law Firm - Avocat & Conseil · Signature électronique' } }], components: signButtons(c.id) }, filename(c), await contractPdf(c));
+  return json({ contract: contractSummary(c), sign_link: signLink(c), dm: dm ? !!dm.ok : null, channel: !!u.channel_id, case_number: kase?.number || null }, 201);
+}, { auth: 1 });

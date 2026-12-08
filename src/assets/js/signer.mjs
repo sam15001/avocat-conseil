@@ -17,7 +17,12 @@ async function render() {
   const word = c.doc ? 'document' : 'contrat';
   app.innerHTML = `<p class="eyebrow" style="color:var(--bronze);letter-spacing:.18em;font-size:.78rem;text-transform:uppercase;margin:0 0 10px">${c.doc ? 'Document' : 'Contrat de travail'} · ${esc(c.ref)}${c.tier === 'premium' ? ' · Édition Premium' : ''}</p>
     <h1 style="font-size:clamp(2rem,5vw,2.8rem);margin:0 0 18px">${esc(c.type_label)}</h1>
-    ${c.doc ? `<dl>
+    ${/^convention/.test(c.doc || '') ? `<dl>
+      <dt>Cabinet</dt><dd>Dominion Law Firm - Avocat &amp; Conseil</dd>
+      <dt>Signé pour le cabinet par</dt><dd>${esc(c.employer_name)}</dd>
+      ${c.company ? `<dt>Entreprise cliente</dt><dd>${esc(c.company)}</dd>` : ''}
+      <dt>${esc(c.party_label || 'Le client')}</dt><dd>${esc(who)}${c.party?.title ? ` <span class="muted">· ${esc(c.party.title)}</span>` : ''}</dd>
+    </dl>` : c.doc ? `<dl>
       <dt>Entreprise</dt><dd>${esc(c.company)}${c.sector_label ? ` <span class="muted">· ${esc(c.sector_label)}</span>` : ''}</dd>
       <dt>Signé pour l’entreprise par</dt><dd>${esc(c.employer_name)}</dd>
       <dt>${esc(c.party_label || 'Destinataire')}</dt><dd>${esc(who)}${c.party?.title ? ` <span class="muted">· ${esc(c.party.title)}</span>` : ''}</dd>
@@ -48,6 +53,6 @@ async function render() {
   const norm = v => String(v || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim().split(' ').filter(Boolean).sort().join(' ');
   const nameOk = () => { if (norm($('#sf-name').value) === norm(who)) return true; toast(`Recopiez votre prénom et votre nom : ${who}.`, 'error'); $('#sf-name').focus(); return false; };
   f.onsubmit = e => { e.preventDefault(); if (!nameOk()) return; if (!$('#sf-ok').checked) { toast('Cochez la case pour signer.', 'error'); return; } send('sign'); };
-  $('#sf-no').onclick = () => { if (nameOk() && confirm(`Refuser ce ${word} ? L’entreprise en sera informée.`)) send('refuse'); };
+  $('#sf-no').onclick = () => { if (nameOk() && confirm(`Refuser ce ${word} ? ${/^convention/.test(c.doc || '') ? 'Le cabinet' : 'L’entreprise'} en sera informé${/^convention/.test(c.doc || '') ? '' : 'e'}.`)) send('refuse'); };
 }
 render();

@@ -156,7 +156,7 @@ route('PATCH', '/api/admin/lawyers/:id', async ({ req, params, user }) => {
 // ── Clients
 const clientRow = (u, L) => ({ id: u.id, discord_id: u.discord_id, username: u.username, global_name: u.global_name, rp_name: u.rp_name, phone: u.phone,
   disabled: !!u.disabled, created_at: u.created_at, last_login: u.last_login ?? null, site_role: u.site_role || 0, discord_role: u.discord_role || 0,
-  role: Math.max(u.discord_role || 0, u.site_role || 0), badges: { client: !!u.badges?.client, entreprise: !!u.badges?.entreprise }, channel: !!u.channel_id, documents_access: !!u.documents_access, referent_lawyer_id: u.referent_lawyer_id ?? null, referent_name: L.get(u.referent_lawyer_id)?.display_name ?? null });
+  role: Math.max(u.discord_role || 0, u.site_role || 0), badges: { client: !!u.badges?.client, entreprise: !!u.badges?.entreprise }, channel: !!u.channel_id, channel_id: u.channel_id || '', channel_error: u.channel_error || null, documents_access: !!u.documents_access, referent_lawyer_id: u.referent_lawyer_id ?? null, referent_name: L.get(u.referent_lawyer_id)?.display_name ?? null });
 
 // Membres du serveur Discord → comptes du site (bouton, tâche quotidienne, et à l'ouverture de l'onglet Clients)
 route('POST', '/api/admin/members/sync', async () => {
@@ -239,6 +239,27 @@ route('POST', '/api/admin/clients/:id/channel', async ({ params }) => {
   const r = await (await import('../client-channel.mjs')).createClientChannel(u);
   if (!r.ok) fail(400, r.reason);
   return json(r);
+}, { auth: 1 });
+
+// Salon « espace client » déjà existant sur Discord (facultatif) : on colle son identifiant, le bot y vérifie l'accès.
+// Vide = aucun salon lié (il sera créé automatiquement à sa première demande, s'il en fait une).
+route('PUT', '/api/admin/clients/:id/channel', async ({ req, params, user }) => {
+  const u = await get('users', int(params.id, 'id'));
+  if (!u) fail(404, 'Compte introuvable.');
+  const raw = String((await readJson(req)).channel_id ?? '').trim();
+  const id = (raw.match(/(\d{15,22})\/?$/) || [])[1] || '';
+  if (raw && !id) fail(400, 'Identifiant du salon : 15 à 22 chiffres (clic droit sur le salon › Copier l’identifiant du salon).');
+  if (!id) { await update('users', u.id, { channel_id: null, channel_error: null }); return json({ ok: true, channel_id: null }); }
+  const taken = (await all('users')).find(x => x.id !== u.id && x.channel_id === id) || (await all('companies')).find(x => x.channel_id === id);
+  if (taken) fail(409, `Ce salon est déjà lié à ${taken.rp_name || taken.global_name || taken.username || taken.name}.`);
+  await update('users', u.id, { channel_id: id, channel_error: null });
+  const t = await (await import('../client-channel.mjs')).testClientChannel({ ...u, channel_id: id }, `Ce salon est désormais l’**espace client** de **${u.rp_name || u.global_name || u.username}** chez Dominion Law Firm (lié par ${user.rp_name || user.username}). Ses documents et le suivi de ses demandes y arriveront automatiquement.`);
+  return json({ ok: true, channel_id: id, test: t });
+}, { auth: 1 });
+route('POST', '/api/admin/clients/:id/channel/test', async ({ params }) => {
+  const u = await get('users', int(params.id, 'id'));
+  if (!u) fail(404, 'Compte introuvable.');
+  return json(await (await import('../client-channel.mjs')).testClientChannel(u));
 }, { auth: 1 });
 
 // Avocat référent d'un client (portefeuille). transfer = confier aussi ses dossiers en cours au nouvel avocat.

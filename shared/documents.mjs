@@ -577,6 +577,9 @@ export const DOCS = [
 // Le cabinet signe en premier (champ « employer »), l'entreprise ensuite (champ « employee ») ; sa signature rend la convention définitive.
 const CLIENT = { kind: 'client', label: 'POUR L’ENTREPRISE CLIENTE', who: 'L’entreprise cliente', countersign: true };
 const PAY_WHEN = ['Chaque semaine, à la date anniversaire de la convention', 'En une fois, à la signature', 'À chaque prestation réalisée'];
+const NATURES_MISSION = ['Conseil et consultation juridique', 'Assistance lors des auditions et de la garde à vue', 'Représentation devant la juridiction', 'Démarches auprès des autorités (restitution, plainte, recours)', 'Négociation avec la partie adverse', 'Rédaction des actes et courriers de la procédure'];
+const PAY_P = ['À la signature de la convention', 'À la fin de la mission', 'Moitié à la signature, solde à la fin de la mission'];
+const JURIDICTIONS = ['Cour de District', 'Cour Suprême', 'Department of Justice (DOJ)', 'Autre juridiction', 'Aucune (phase amiable ou administrative)'];
 export const CABINET_DOCS = [
   { key: 'convention', family: 'cabinet', kicker: 'Convention d’honoraires', cabinetFirst: true, title: 'Convention de prestations juridiques', titleOf: f => f?.mission === 'generale' ? 'Convention d’assistance et de représentation' : null, service: null, party: CLIENT,
     payWhen: PAY_WHEN,
@@ -615,6 +618,61 @@ export const CABINET_DOCS = [
         ['Résiliation', ['Chaque partie peut résilier la convention par écrit, avec un préavis de 7 jours.',
           'En cas de manquement grave, non réparé 48 heures après une notification écrite, l’autre partie peut la résilier sans préavis.',
           'Les prestations déjà réalisées restent dues.']],
+        ...(f.particulieres ? [['Clauses particulières', bullets(f.particulieres)]] : []),
+        LITIGES];
+    } }
+  ,
+  // Convention avec un client particulier : identité, mission précise, honoraires et avance (solde restitué), secret,
+  // obligation de moyens, fin du mandat, et intervention urgente avant signature. Références : Code de déontologie du
+  // Barreau (LégiFrat), art. DEONTO-I-3 (secret), DEONTO-II-1 (diligence, urgence), DEONTO-II-6 (fin du mandat, restitution).
+  { key: 'convention_particulier', family: 'cabinet', kicker: 'Convention d’honoraires', cabinetFirst: true, title: 'Convention d’honoraires et mandat de représentation', service: null,
+    party: { kind: 'client', label: 'LE CLIENT', who: 'Le client', countersign: true },
+    natures: NATURES_MISSION, jurisdictions: JURIDICTIONS, payWhen: PAY_P,
+    body: (f, c) => {
+      const p = c.party || {};
+      const natures = (Array.isArray(f.natures) ? f.natures : Object.values(f.natures || {})).filter(Boolean);
+      const jur = f.juridiction === 'Autre juridiction' ? f.juridiction_autre || 'la juridiction compétente' : f.juridiction || null;
+      const avance = Number(f.avance) || 0, hon = Number(f.honoraires) || 0;
+      return [
+        ['Parties', ['Entre les soussignés :',
+          `Le cabinet Dominion Law Firm - Avocat & Conseil, situé ${c.cabinet_address || 'Eclipse Boulevard, angle Spanish Avenue, Los Santos'}, représenté par ${c.employer_name}${c.employer_title ? `, ${c.employer_title}` : ''}, ci-après « le Cabinet »,`,
+          `Et ${p.name || '[nom du client]'}${f.naissance ? `, né(e) le ${dFr(f.naissance)}${f.lieu_naissance ? ` à ${f.lieu_naissance}` : ''}` : ''}${f.adresse ? `, demeurant ${f.adresse}` : ''}${f.telephone ? `, joignable au ${f.telephone}` : ''}, agissant en son nom propre, ci-après « le Client ».`]],
+        ['Objet de la mission', [
+          `Le Client confie au Cabinet, qui l’accepte, la défense de ses intérêts dans l’affaire suivante : ${f.objet || '[objet de l’affaire]'}.`,
+          ...(f.dossier ? [`Dossier du Cabinet : ${f.dossier}.`] : []),
+          ...(jur ? [`Juridiction ou autorité concernée : ${jur}.`] : []),
+          ...(f.adverse ? [`Partie adverse ou autorité en cause : ${f.adverse}.`] : []),
+          ...(natures.length ? ['La mission comprend :', ...natures.map(n => `• ${n}`)] : []),
+          'Toute autre affaire, tout recours contre la décision rendue ou toute procédure distincte fait l’objet d’un accord écrit complémentaire.']],
+        ['Mandat de représentation', [
+          'Le Client donne mandat au Cabinet de le représenter et de l’assister pour les besoins de la mission : accomplir en son nom les démarches utiles, échanger avec les autorités, les juridictions et la partie adverse, et présenter sa défense.',
+          'Le Cabinet n’accepte aucune transaction, aucun désistement et ne reconnaît aucun fait au nom du Client sans son accord préalable et exprès.',
+          ...(f.avocat ? [`${f.avocat} est l’avocat en charge du dossier. Le Cabinet peut faire intervenir un autre de ses avocats, qui est tenu aux mêmes obligations.`] : [])]],
+        ['Honoraires', [
+          hon ? `Les honoraires du Cabinet pour la mission sont fixés à ${$$(hon)}${f.honoraires_detail ? ` (${f.honoraires_detail})` : ''}.` : 'Les honoraires sont fixés d’un commun accord, par écrit, avant chaque diligence.',
+          ...(hon ? [`Ils sont payables ${String(f.paiement || PAY_P[0]).replace(/^./, x => x.toLowerCase())}${avance ? ', déduction faite de l’avance prévue à l’article 5' : ''}.`] : []),
+          'Ne sont pas compris dans les honoraires : les amendes, cautions, frais de justice et autres sommes dues à l’État ou à des tiers, qui restent à la charge du Client.',
+          `Chaque paiement donne lieu à un reçu et est inscrit au registre du Cabinet (CGI, art. 220-3).`]],
+        ['Avance sur honoraires', avance ? [
+          `À la signature, le Client verse au Cabinet une avance de ${$$(avance)}, à valoir sur les honoraires.`,
+          'Le Cabinet tient le compte des diligences accomplies et le communique au Client à sa demande.',
+          'À la fin de la mission, quelle qu’en soit la cause, la part de l’avance qui ne correspond à aucune diligence accomplie est restituée au Client dans un délai de 72 heures, avec le relevé détaillé des sommes retenues (Code de déontologie du Barreau, art. DEONTO-II-6, § 6.4).']
+          : ['Aucune avance n’est demandée au Client. Les honoraires sont réglés selon les modalités de l’article 4.']],
+        ['Secret professionnel', [
+          'Le Cabinet est le confident du Client. Le secret professionnel couvre, en toute matière et sur tout support, les consultations, les correspondances, les pièces du dossier et les sommes reçues. Il est général, absolu et illimité dans le temps (Code de déontologie du Barreau, art. DEONTO-I-3).',
+          'Le Cabinet veille à ce que toute personne qui travaille avec lui sur le dossier respecte ce secret. Il ne communique aucune information à un tiers sans l’accord du Client, sauf dans les cas prévus par la loi.']],
+        ['Absence de garantie de résultat', [
+          'Le Cabinet met en œuvre toute sa compétence et sa diligence au service du Client (Code de déontologie du Barreau, art. DEONTO-II-1). Il est tenu d’une obligation de moyens : il ne peut garantir l’issue de l’affaire, qui dépend notamment de l’appréciation des autorités et des juridictions.',
+          'Les honoraires restent dus quelle que soit l’issue de l’affaire.']],
+        ['Obligations du Client', ['Le Client transmet au Cabinet des informations exactes et complètes et les pièces utiles, dans les délais demandés. Il l’informe sans délai de tout fait nouveau, de toute convocation et de tout changement de coordonnées.']],
+        ['Fin du mandat', [
+          'Le Client peut mettre fin au mandat à tout moment, par écrit.',
+          'Le Cabinet peut également y mettre fin par écrit, notamment si le Client persiste dans un comportement illicite ou rend la mission déraisonnablement difficile. Il prévient alors le Client en temps utile et prend les mesures raisonnables pour ne pas compromettre ses droits, en particulier à l’approche d’une échéance ou d’une audience (Code de déontologie du Barreau, art. DEONTO-II-6, §§ 6.2 et 6.3).',
+          'Dans tous les cas, les diligences accomplies jusqu’à la fin du mandat restent dues, le solde non utilisé de l’avance est restitué comme prévu à l’article 5, et le Cabinet remet dans un délai raisonnable au Client, ou à l’avocat qui lui succède, les pièces nécessaires à la poursuite de la défense (art. DEONTO-II-6, § 6.4).']],
+        ['Intervention urgente', [
+          'Lorsque l’urgence l’exige (garde à vue, audition, saisie, audience imminente) et que la présente convention n’a pu être signée au préalable, le Cabinet peut intervenir sur l’accord, même verbal, du Client. La convention s’applique alors à ces premières diligences dès sa signature.',
+          ...(f.urgence ? [`Le Cabinet est intervenu en urgence avant la signature, le ${dFr(f.urgence_date)}${f.urgence_detail ? ` : ${f.urgence_detail}` : ''}. Le Client approuve ces diligences, qui sont rémunérées selon l’article 4.`] : []),
+          'Si le Client refuse ensuite de signer la convention, les diligences urgentes déjà accomplies restent dues au tarif en vigueur du Cabinet.']],
         ...(f.particulieres ? [['Clauses particulières', bullets(f.particulieres)]] : []),
         LITIGES];
     } }

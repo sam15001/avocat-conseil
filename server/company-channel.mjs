@@ -65,13 +65,25 @@ async function companyOf(x) {
 export async function postToCompany(x, embed, file = null, { ping = [], buttons = [] } = {}) {
   try {
     const co = await companyOf(x);
+    // Convention du cabinet avec un client particulier : la version définitive arrive dans son salon « espace client »
+    // (la convention à signer y est déjà copiée depuis son message privé)
+    if (!co && x.client_user_id) {
+      if (!/Convention signée/.test(embed.title || '')) return { ok: false, skipped: 'dm-mirror' };
+      const u = await get('users', x.client_user_id);
+      if (!u?.channel_id) return { ok: false, skipped: 'no-channel' };
+      const payload = { embeds: [{ footer: { text: 'Dominion Law Firm - Avocat & Conseil' }, ...embed }] };
+      const { noteClientChannel } = await import('./client-channel.mjs');
+      return noteClientChannel(u, file ? await sendFile(u.channel_id, payload, file.name, file.data) : await postMessage(u.channel_id, payload));
+    }
     // Acte d'un particulier en son nom : il arrive dans son salon privé
     if (!co && x.individual && x.employer_user_id) {
       const { ensureClientChannel } = await import('./client-channel.mjs');
       const chId = await ensureClientChannel(x.employer_user_id);
       if (!chId) return { ok: false, skipped: 'no-channel' };
       const payload = { embeds: [{ footer: { text: 'Dominion Law Firm - Avocat & Conseil' }, ...embed }], ...(buttons.length ? { components: [{ type: 1, components: buttons.map(([label, path]) => ({ type: 2, style: 5, label, url: `${SITE_URL()}${path}` })) }] } : {}) };
-      return file ? await sendFile(chId, payload, file.name, file.data) : await postMessage(chId, payload);
+      const r = file ? await sendFile(chId, payload, file.name, file.data) : await postMessage(chId, payload);
+      const { noteClientChannel } = await import('./client-channel.mjs');
+      return noteClientChannel(await get('users', x.employer_user_id), r);
     }
     if (!co?.channel_id || co.internal) return { ok: false, skipped: 'no-channel' };
     const ids = ping.filter(id => /^\d{15,22}$/.test(id || ''));
