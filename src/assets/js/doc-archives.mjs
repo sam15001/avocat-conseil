@@ -58,6 +58,7 @@ export async function archivesPanel(p, { staff = false } = {}) {
       <div class="arch-doc-side"><span class="pill ${PILL[d.state] || ''}">${esc(d.state_label)}</span>
         <div class="arch-doc-actions"><a class="btn btn-ghost btn-sm" href="${d.pdf || `/api/contracts/${d.id}/pdf`}" target="_blank" rel="noopener">PDF</a><button type="button" class="btn btn-ghost btn-sm" data-print-gta="${d.id}" title="Une image par page, à coller dans l’imprimante du jeu">Impression GTA</button>
           ${d.letter_id ? '' : `<button class="btn btn-quiet btn-sm" data-hist="${d.id}">Historique</button>`}
+          ${staff ? `<button class="btn btn-quiet btn-sm" data-attach="${d.id}">${d.case_number ? 'Changer de dossier' : 'Rattacher à un dossier'}</button>` : ''}
           <button class="btn btn-quiet btn-sm" data-arch="${d.id}" data-letter="${d.letter_id || ''}" data-on="${d.archived ? '0' : '1'}">${d.archived ? 'Désarchiver' : 'Archiver'}</button></div></div>
     </article>`;
   const draw = () => {
@@ -72,6 +73,12 @@ export async function archivesPanel(p, { staff = false } = {}) {
     }
     $('#ad-list', p).innerHTML = out.join('') || `<div class="empty"><h3>Aucune archive</h3><p>${staff ? 'Aucun client n’a encore de document.' : 'Vos archives apparaissent dès que vous représentez une entreprise ou établissez un acte en votre nom.'}</p></div>`;
     $$('[data-hist]', p).forEach(b => b.onclick = () => historyModal(data.groups.flatMap(g => g.docs).find(d => d.id === +b.dataset.hist)).catch(e => toast(e.message, 'error')));
+    $$('[data-attach]', p).forEach(b => b.onclick = async () => {
+      const doc = data.groups.flatMap(g => g.docs).find(d => String(d.id) === b.dataset.attach);
+      const { attachCaseModal } = await import('./case-pick.mjs');
+      const r = await attachCaseModal({ title: `${doc.title} · ${doc.ref}`, current: doc.case_number || '', url: doc.letter_id ? `/lawyer/letters/${doc.letter_id}/case` : `/contracts/${doc.id}/case` });
+      if (r?.ok) { data = await api('/doc-archives'); draw(); }
+    });
     $$('[data-arch]', p).forEach(b => b.onclick = async () => {
       try {
         await api(b.dataset.letter ? `/lawyer/letters/${b.dataset.letter}/archive` : `/contracts/${b.dataset.arch}/archive`, { method: 'POST', body: { archived: b.dataset.on === '1' } });

@@ -148,7 +148,7 @@ export async function redactionPanel(p, me) {
         ${F('object', 'Objet (facultatif)', I('object', 'maxlength="300" placeholder="Ex. : Paiement du salaire et remise du solde de tout compte"'))}
         <div class="form-row">${F('recipient', 'Destinataire (facultatif)', A('recipient', 3, 'maxlength="600" placeholder="LTD SANDY SHORES&#10;À l’attention de M. Juanito Gonzales"'))}
           <div class="form" style="gap:16px"><div class="form-row" style="gap:12px">${F('place', 'Fait à', I('place', 'maxlength="80"'))}${F('date', 'Le', I('date', 'type="date" required'))}</div>
-          ${F('case_number', 'Dossier (facultatif)', I('case_number', 'maxlength="30" placeholder="AC-2026-…"'))}</div></div>
+          ${F('case_number', 'Rattacher à un dossier (facultatif)', '<div id="rl-case-slot"><span class="loader">Chargement des dossiers</span></div>')}</div></div>
         ${F('intro', 'Introduction (facultatif)', A('intro', 3, 'maxlength="4000" placeholder="Monsieur le Directeur,&#10;Nous intervenons en qualité de conseil de…"'))}
       </div></div>
       <h2 style="font-size:1.3rem;margin:26px 0 6px">Sections</h2>
@@ -162,6 +162,13 @@ export async function redactionPanel(p, me) {
       </div></div>
       <div class="rl-bar rl-bar-end"><button class="btn btn-ghost" data-preview>Aperçu PDF</button><button class="btn" data-save>Enregistrer</button></div></div>`;
     $$('[data-f]', p).forEach(inp => { inp.oninput = inp.onchange = () => { d[inp.dataset.f] = inp.value; keep(); }; });
+    // Dossier : liste des dossiers accessibles, avec recherche
+    import('./case-pick.mjs').then(async ({ caseField, bindCaseField }) => {
+      const slot = $('#rl-case-slot', p); if (!slot) return;
+      slot.innerHTML = await caseField(d.case_number || '', { id: 'rl-case_number' });
+      bindCaseField(slot);
+      $('#rl-case_number', slot).onchange = e => { d.case_number = e.target.value; keep(); };
+    });
     drawSections();
     drawPieces();
     p.scrollIntoView({ block: 'start' });

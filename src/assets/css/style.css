@@ -1697,3 +1697,4 @@ table.compta td:not(:first-child), table.compta th:not(:first-child) { text-alig
 .sp-total { margin-left: auto; }
 @media (max-width: 640px) { .sp-bar { grid-template-columns: 1fr; } }
 .arch-case { margin: 2px 0 4px; font-size: .86rem; } .arch-case a { color: var(--bronze-hi); }
+.case-pick { display: grid; gap: 6px; }

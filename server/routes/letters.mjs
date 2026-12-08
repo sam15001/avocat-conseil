@@ -6,6 +6,7 @@ import { json, readJson, str, int, fail } from '../http.mjs';
 import { all, get, insert, update, remove, now, nextId, children, addChild, updateChild, removeChild, putBlob, getBlob, delBlob } from '../store.mjs';
 import { PIECE_NATURES, pieceFields, pieceContent, fileResponse } from '../pieces.mjs';
 import { letterPdf, LETTER_KINDS } from '../letters.mjs';
+import { canManageCase, isClosed } from '../services.mjs';
 
 const MAX_SECTIONS = 40;
 const who = user => user.rp_name || user.global_name || user.username;
@@ -56,6 +57,7 @@ route('GET', '/api/lawyer/letters', async ({ user }) => {
 
 route('POST', '/api/lawyer/letters', async ({ req, user }) => {
   const f = clean(await readJson(req, 300000));
+  await checkCase(f.case_number, user);
   const t = now(), seq = await nextId('letter_ref');
   const l = await insert('lawyer_letters', { ...f, ref: `AC-RL-${t.slice(0, 4)}-${String(seq).padStart(4, '0')}`, author_id: user.id, author: who(user), created_at: t, updated_at: t });
   return json({ letter: view(l, user) }, 201);
@@ -64,6 +66,7 @@ route('POST', '/api/lawyer/letters', async ({ req, user }) => {
 route('PUT', '/api/lawyer/letters/:id', async ({ req, params, user }) => {
   const l = await mine(params.id, user);
   const f = clean(await readJson(req, 300000));
+  if (f.case_number !== (l.case_number || '')) await checkCase(f.case_number, user);
   await update('lawyer_letters', l.id, { ...f, updated_at: now(), updated_by: who(user) });
   return json({ letter: view(await get('lawyer_letters', l.id), user, await piecesOf(l.id)) });
 }, { auth: 1 });
@@ -169,3 +172,29 @@ export async function letterForPrint(token) {
   const l = (await all('lawyer_letters')).find(x => x.print_token === token);
   return l ? { key: `L${l.id}`, item: l, pdf: () => letterPdf({ ...l, sections: asList(l.sections), annexes: [] }) } : null;
 }
+
+// ── Dossiers auxquels cet utilisateur peut rattacher un document (avocat : les siens ; responsable et direction : tous)
+route('GET', '/api/lawyer/case-options', async ({ user }) => {
+  const [cases, users] = await Promise.all([all('cases'), all('users')]);
+  const U = new Map(users.map(u => [u.id, u]));
+  const list = cases.filter(k => canManageCase(user, k) && k.status !== 'refuse')
+    .sort((a, b) => (isClosed(a.status) - isClosed(b.status)) || String(b.number).localeCompare(String(a.number)))
+    .map(k => { const u = U.get(k.client_id); return { number: k.number, title: k.title, client: k.company || (u ? u.rp_name || u.global_name || u.username : ''), closed: isClosed(k.status) }; });
+  return json({ cases: list });
+}, { auth: 1 });
+async function checkCase(number, user) {
+  if (!number) return null;
+  const k = (await all('cases')).find(x => x.number === number);
+  if (!k) fail(400, `Dossier ${number} introuvable.`);
+  if (!canManageCase(user, k)) fail(403, `Le dossier ${number} ne vous est pas confié.`);
+  return k;
+}
+// Rattacher (ou détacher) un document de rédaction libre à un dossier, depuis les archives
+route('PUT', '/api/lawyer/letters/:id/case', async ({ req, params, user }) => {
+  const l = await mine(params.id, user);
+  const number = String((await readJson(req)).case_number || '').trim().toUpperCase();
+  const k = await checkCase(number, user);
+  await update('lawyer_letters', l.id, { case_number: number || '', updated_at: now(), updated_by: who(user) });
+  if (k) { const { addEvent } = await import('../store.mjs'); await addEvent(k.id, { actor_id: user.id, type: 'document', message: `Document de rédaction libre rattaché au dossier : ${l.ref} (${l.title})`, internal: true }); }
+  return json({ ok: true, case_number: number || null });
+}, { auth: 1 });

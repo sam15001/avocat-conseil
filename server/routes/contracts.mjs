@@ -350,6 +350,24 @@ route('GET', '/api/contracts/:id/pdf', async ({ params, user }) => {
   return pdfResponse(c);
 }, { auth: 'user' });
 
+// Rattacher un contrat ou un document à un dossier (archives documentaires) ; vide = le retirer du dossier
+route('PUT', '/api/contracts/:id/case', async ({ req, params, user }) => {
+  if (user.role < 1) fail(403, 'Réservé au cabinet.');
+  const c = await getContract(int(params.id, 'id'));
+  if (!c || !await mayRead(c, user)) fail(404, 'Document introuvable.');
+  const number = String((await readJson(req)).case_number || '').trim().toUpperCase();
+  const { canManageCase } = await import('../services.mjs');
+  const { attachToCase, detachFromCase } = await import('../contracts.mjs');
+  const old = c.case_id ? await get('cases', c.case_id) : null;
+  if (!number) { if (old) await detachFromCase(c, old, user.id); return json({ ok: true, case_number: null }); }
+  const k = (await all('cases')).find(x => x.number === number);
+  if (!k) fail(400, `Dossier ${number} introuvable.`);
+  if (!canManageCase(user, k)) fail(403, `Le dossier ${number} ne vous est pas confié.`);
+  if (old && old.id !== k.id) await detachFromCase(c, old, user.id);
+  if (!old || old.id !== k.id) await attachToCase(c, k, user.id);
+  return json({ ok: true, case_number: k.number });
+}, { auth: 'user' });
+
 // ── Impression en jeu : une image PNG par page, à une adresse publique (jeton secret par document)
 const printBase = () => SITE_URL() || '';
 async function printLinks(c, reset = false) {
