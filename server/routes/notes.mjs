@@ -125,3 +125,47 @@ route('POST', '/api/lawyer/notes/:id/case', async ({ req, params, user }) => {
   const c = await caseFromNote(n, user, await readJson(req));
   return json({ case: { number: c.number }, note: view(await get('lawyer_notes', n.id)) }, 201);
 }, { auth: 1 });
+
+// ── Ouvrir un dossier pour un client, depuis l'espace avocat (sans attendre que le client fasse une demande).
+// Particulier : le compte du client. Entreprise : l'entreprise et son représentant (compte qui suivra le dossier).
+// Le dossier est confié à l'avocat qui l'ouvre (ou, pour la direction, à l'avocat choisi) ; le client est prévenu.
+route('GET', '/api/lawyer/new-case/form', async ({ user, query }) => {
+  const id = Number(query.get('client') || 0);
+  const u = id ? await get('users', id) : null;
+  const cos = u ? (await all('companies')).filter(c => !c.internal && Object.values(c.rep_ids || {}).map(Number).includes(u.id)).map(c => ({ id: c.id, name: c.name })) : [];
+  const lawyers = user.role >= 2 ? (await all('lawyers')).filter(l => l.active !== false).map(l => ({ id: l.user_id, name: l.display_name })) : [];
+  return json({ client: u ? { id: u.id, name: nameOf(u), phone: u.phone || null } : null, companies: cos, lawyers, domains: Object.values(DOMAIN_BY_SLUG).map(d => ({ slug: d.slug, name: d.name })) });
+}, { auth: 1 });
+route('POST', '/api/lawyer/new-case', async ({ req, user }) => {
+  const b = await readJson(req, 20000);
+  const client = await get('users', int(b.client_id, 'Client')) || fail(400, 'Choisissez le compte du client.');
+  const domain = DOMAIN_BY_SLUG[b.domain] ? b.domain : fail(400, 'Choisissez le domaine du droit.');
+  const active = (await all('services')).filter(s => s.active && s.domain === domain);
+  const service = b.service ? (active.find(s => s.name === b.service)?.name || fail(400, 'Prestation inconnue pour ce domaine.')) : null;
+  let company = null;
+  if (b.company_id) {
+    company = await get('companies', int(b.company_id, 'Entreprise'));
+    if (!company || !Object.values(company.rep_ids || {}).map(Number).includes(client.id)) fail(400, 'Ce client ne représente pas cette entreprise.');
+  }
+  const title = str(b.title, 'Objet du dossier', { min: 5, max: 140 });
+  const description = str(b.description, 'Exposé des faits', { min: 20, max: 6000 });
+  const lawyerId = user.role >= 2 && b.lawyer_id ? int(b.lawyer_id, 'Avocat') : user.id;
+  if (!(await get('lawyers', lawyerId))) fail(400, 'Cet avocat n’est pas actif.');
+  if (client.referent_lawyer_id && client.referent_lawyer_id !== lawyerId) {
+    const ref = await get('lawyers', client.referent_lawyer_id);
+    fail(409, `Ce client est suivi par ${ref?.display_name || 'un autre avocat'}, son avocat référent : c’est lui qui ouvre ses dossiers (ou la direction, en le choisissant comme avocat).`);
+  }
+  const t = now(), seq = await nextId('case_number');
+  const c = await insert('cases', { number: `AC-${t.slice(0, 4)}-${String(seq).padStart(4, '0')}`, client_id: client.id, client_kind: company ? 'entreprise' : 'particulier',
+    company: company?.name || null, company_id: company?.id || null, domain, service, title, description, status: 'recue', lawyer_id: null, lawyer_accepted: null, opened_by: user.id, updated_at: t });
+  await addEvent(c.id, { actor_id: user.id, type: 'created', to_status: 'recue', message: `Dossier ouvert par ${user.rp_name || user.username} pour ${company ? company.name : nameOf(client)}` });
+  await assignCase(c, lawyerId, user, { selfTake: lawyerId === user.id });
+  if (!company) await (await import('../client-channel.mjs')).ensureClientChannel(client.id).catch(() => null);
+  if (client.discord_id) {
+    const { dm } = await import('../discord.mjs');
+    await dm(client.discord_id, { title: `Dossier ouvert : ${c.number}`, description: `Le cabinet a ouvert un dossier à votre nom${company ? ` pour **${company.name}**` : ''} : « ${title} ».\nVotre avocat : **${(await get('lawyers', lawyerId))?.display_name || 'le cabinet'}**. Suivez son avancement dans votre espace client.` },
+      [['Voir mon dossier', `/dossier.html?n=${c.number}`]]).catch(() => null);
+  }
+  if (b.note_id) { const n = await get('lawyer_notes', Number(b.note_id)); if (n && n.author_id === user.id && !n.case_number) await update('lawyer_notes', n.id, { case_number: c.number, client_id: client.id, updated_at: now() }); }
+  return json({ case: { number: c.number } }, 201);
+}, { auth: 1 });

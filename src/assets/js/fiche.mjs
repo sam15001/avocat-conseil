@@ -29,7 +29,8 @@ function printSheet(title, subtitle, sections) {
 const rows = list => `<table>${list.map(([k, v]) => `<tr><td>${esc(k)}</td><td>${esc(v || '—')}</td></tr>`).join('')}</table>`;
 
 // ── Client particulier. id = identifiant du compte, ou 'me' pour le client connecté
-export async function ficheClient(id) {
+// Formulaire de la fiche (réutilisé dans la fiche client de l'administration)
+async function clientParts(id) {
   const { client: c, contact_prefs } = await api(`/fiches/client/${id}`);
   const f = c.fiche, internal = c.observations !== undefined;
   const print = () => printSheet('Fiche de renseignement — client particulier', `${f.first_name} ${f.last_name}`.trim() || c.name, `
@@ -38,9 +39,7 @@ export async function ficheClient(id) {
     <h2>Situation</h2>${rows([['Profession', f.profession], ['Employeur', f.employer], ['Entreprises représentées', (c.companies || []).map(x => x.name).join(', ')]])}
     ${internal && c.observations ? `<h2>Observations du cabinet</h2><p>${esc(c.observations).replace(/\n/g, '<br>')}</p>` : ''}
     <p style="color:#6b6255;font-size:.82rem">Dernière mise à jour : ${f.updated_at ? `${esc(fmtDateTime(f.updated_at))}${f.updated_by ? ` par ${esc(f.updated_by)}` : ''}` : '—'}</p>`);
-  const ok = await modal({ title: `Fiche de renseignement — ${c.name}`, confirm: 'Enregistrer', cancel: 'Fermer', wide: true,
-    onOpen: d => { $('[data-print]', d).onclick = print; },
-    body: `<div class="form fiche" style="gap:16px">${bar(c.completion)}
+  const body = `<div class="form fiche" style="gap:16px">${bar(c.completion)}
       <div class="fiche-actions"><span class="muted">${f.updated_at ? `Mise à jour le ${esc(fmtDateTime(f.updated_at))}${f.updated_by ? ` par ${esc(f.updated_by)}` : ''}` : 'Jamais renseignée'}</span><button type="button" class="btn btn-ghost btn-sm" data-print>Imprimer / PDF</button></div>
       <fieldset class="fiche-sec"><legend>Identité</legend><div class="cf-grid">
         ${F('fc-ln', 'Nom', 'last_name', f.last_name, { max: 60 })}${F('fc-fn', 'Prénom', 'first_name', f.first_name, { max: 60 })}
@@ -55,10 +54,31 @@ export async function ficheClient(id) {
       <fieldset class="fiche-sec"><legend>Situation</legend><div class="cf-grid">
         ${F('fc-pr', 'Profession', 'profession', f.profession, { max: 80 })}${F('fc-eb', 'Employeur', 'employer', f.employer, { max: 80 })}</div>
         ${(c.companies || []).length ? `<p class="hint" style="margin:8px 0 0">Représente : <b>${c.companies.map(x => esc(x.name)).join(', ')}</b></p>` : ''}</fieldset>
-      ${internal ? `<fieldset class="fiche-sec"><legend>Observations du cabinet <span class="badge-internal">Invisible pour le client</span></legend>${F('fc-ob', 'Observations', 'observations', c.observations, { area: true })}</fieldset>` : ''}</div>`,
+      ${internal ? `<fieldset class="fiche-sec"><legend>Observations du cabinet <span class="badge-internal">Invisible pour le client</span></legend>${F('fc-ob', 'Observations', 'observations', c.observations, { area: true })}</fieldset>` : ''}</div>`;
+  return { c, body, print };
+}
+export async function ficheClient(id) {
+  const { c, body, print } = await clientParts(id);
+  const ok = await modal({ title: `Fiche client — ${c.name}`, confirm: 'Enregistrer', cancel: 'Fermer', wide: true,
+    onOpen: d => { $('[data-print]', d).onclick = print; }, body,
     onSubmit: x => api(`/fiches/client/${id}`, { method: 'PUT', body: x }) });
-  if (ok?.client) toast('Fiche de renseignement enregistrée.');
+  if (ok?.client) toast('Fiche client enregistrée.');
   return ok;
+}
+// Fiche intégrée (fiche client de l'administration) : renseignements + bouton Enregistrer dans la même fenêtre
+export const ficheValues = box => Object.fromEntries($$('input[name], select[name], textarea[name]', box).map(i => [i.name, i.value]));
+export async function ficheClientInline(box, id, { saveButton = true } = {}) {
+  const { body, print } = await clientParts(id);
+  // Pas de <form> ici : la fiche s'affiche dans une fenêtre qui en contient déjà un
+  box.innerHTML = `<div class="fiche-inline">${body}${saveButton ? '<div style="display:flex;justify-content:flex-end;margin-top:12px"><button type="button" class="btn btn-sm" data-fiche-save>Enregistrer les renseignements</button></div>' : ''}</div>`;
+  $('[data-print]', box).onclick = print;
+  if (!saveButton) return;
+  $('[data-fiche-save]', box).onclick = async e => {
+    const btn = e.currentTarget; btn.disabled = true;
+    const data = ficheValues(box);
+    try { await api(`/fiches/client/${id}`, { method: 'PUT', body: data }); toast('Renseignements enregistrés.'); ficheClientInline(box, id); }
+    catch (err) { toast(err.message, 'error'); btn.disabled = false; }
+  };
 }
 
 // ── Entreprise et ses dirigeants

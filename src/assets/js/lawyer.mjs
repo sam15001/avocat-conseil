@@ -3,6 +3,8 @@ import './print-gta.mjs';
 import { loadServices } from './app.mjs';
 import { offlineSign, offlineLabel } from './offline-sign.mjs';
 import { ficheClient } from './fiche.mjs';
+import { servicePicker, bindServicePicker } from './service-picker.mjs';
+import { newCaseModal } from './case-new.mjs';
 import { convocationModal, rescheduleModal, rdvPill, placeOf } from './convocation.mjs';
 import { api, $, $$, esc, toast, tabs, requireRole, statusPill, domainName, fmtDate, fmtDateTime, fmtDay, withLoading, confirmModal, modal, dashShell, discordBadge, kpiCard, sendToEmployee, dollars } from './app.mjs';
 import { conventionModal, conventionParticulierModal } from './convention.mjs';
@@ -106,11 +108,11 @@ const loaders = {
         <div class="field"><label for="nt-t">Objet</label><input class="input" id="nt-t" name="title" maxlength="140" required value="${esc(n.title || '')}" placeholder="Ex. : Restitution du PPA — rendez-vous au DOJ"></div>
         <div class="cf-grid"><div class="field"><label for="nt-c">Client</label><input class="input" id="nt-c" name="client" maxlength="100" value="${esc(n.client || '')}"></div>
           <div class="field"><label for="nt-d">Verser au dossier (facultatif)</label><input class="input" id="nt-d" name="case_number" maxlength="30" value="${esc(n.case_number || '')}" placeholder="AC-2026-…" ${n.case_number && n.id && me.role < 3 ? 'readonly' : ''}></div></div>
-        <div class="field"><label for="nt-s">Prestations à proposer au client</label><select class="input" id="nt-s" name="services" multiple size="8">${svOptions(n.services || [])}</select>
-          <p class="hint">Maintenez Ctrl (ou Cmd) pour en choisir plusieurs. Prix du catalogue en vigueur.</p></div>
+        <div class="field"><span class="label">Prestations à proposer au client</span>${servicePicker(services, n.services || [], { id: 'nt-sp' })}
+          <p class="hint">Choisissez le droit, cherchez, cochez. Prix du catalogue en vigueur.</p></div>
         <div class="field"><label for="nt-b">Notes</label><textarea class="input" id="nt-b" name="body" rows="14" maxlength="12000" placeholder="## Faits&#10;- …&#10;## Arguments&#10;- …">${esc(n.body || '')}</textarea>
           <p class="hint">« ## Titre » pour une rubrique, « - » pour une puce.</p></div></div>`,
-        onSubmit: (x, f) => api(n.id ? `/lawyer/notes/${n.id}` : '/lawyer/notes', { method: n.id ? 'PUT' : 'POST', body: { title: x.title, client: x.client, case_number: x.case_number, services: [...f.elements.services.selectedOptions].map(o => o.value), body: x.body } }) });
+        onSubmit: (x, f) => api(n.id ? `/lawyer/notes/${n.id}` : '/lawyer/notes', { method: n.id ? 'PUT' : 'POST', body: { title: x.title, client: x.client, case_number: x.case_number, services: $$('#nt-sp input:checked', f).map(i => i.value), body: x.body } }), onOpen: d => bindServicePicker(d) });
       if (ok) { toast('Note enregistrée.'); loaders.notes(); }
     };
     // Classement par dossier : à gauche les dossiers (les miens, et ceux où une note est versée), à droite le dossier
@@ -182,22 +184,8 @@ const loaders = {
     $('#nt-new', p).onclick = () => edit(sel && sel !== '__libre' && !G.get(sel)?.closed ? { case_number: sel, client: G.get(sel)?.client || '' } : {});
     // Ouvrir un dossier depuis la note : on cherche le compte du client (pseudo Discord ou nom RP), le dossier vous est confié
     async function openCase(n) {
-      const ok = await modal({ title: 'Ouvrir un dossier', confirm: 'Ouvrir le dossier', body: `<div class="form" style="gap:12px">
-        <p class="muted" style="margin:0">Le dossier « ${esc(n.title)} » sera ouvert au nom du client et vous sera confié : il apparaîtra dans vos affaires en cours et dans l’espace du client.</p>
-        <div class="field"><label for="nc-q">Compte du client (pseudo Discord ou nom RP)</label><input class="input" id="nc-q" value="${esc(n.client || '')}" placeholder="Ex. : ZAZA" autocomplete="off"></div>
-        <div id="nc-r" class="nc-list"></div></div>`,
-        onOpen: d => {
-          const q = $('#nc-q', d), r = $('#nc-r', d); let t;
-          const run = async () => {
-            const v = q.value.trim(); if (v.length < 2) { r.innerHTML = ''; return; }
-            const { clients } = await api(`/lawyer/notes/clients?q=${encodeURIComponent(v)}`).catch(() => ({ clients: [] }));
-            r.innerHTML = clients.length ? clients.map((c, i) => `<label class="check" style="display:flex;gap:8px;align-items:center;padding:6px 0"><input type="radio" name="client_id" value="${c.id}" ${i === 0 && clients.length === 1 ? 'checked' : ''}> <span><b>${esc(c.name)}</b>${c.username && c.username !== c.name ? ` <span class="muted">@${esc(c.username)}</span>` : ''} <span class="muted">· ${c.open_cases} dossier${c.open_cases > 1 ? 's' : ''} en cours</span></span></label>`).join('')
-              : '<p class="muted" style="margin:0">Aucun compte trouvé. Essayez son pseudo Discord.</p>';
-          };
-          q.oninput = () => { clearTimeout(t); t = setTimeout(run, 250); }; run();
-        },
-        onSubmit: x => { if (!x.client_id) throw new Error('Choisissez le compte du client.'); return api(`/lawyer/notes/${n.id}/case`, { method: 'POST', body: { client_id: +x.client_id } }); } });
-      if (ok?.case) { toast(`Dossier ${ok.case.number} ouvert et pris en charge.`); sessionStorage.setItem('notes_sel', ok.case.number); loaders.notes(); }
+      const ok = await newCaseModal({ note: n, services });
+      if (ok?.case) { sessionStorage.setItem('notes_sel', ok.case.number); loaders.notes(); }
     }
     async function history(id) {
       const { versions } = await api(`/lawyer/notes/${id}/versions`);
@@ -473,7 +461,7 @@ const loaders = {
       <p class="muted" style="max-width:70ch">Vos clients restent avec vous : leurs nouveaux dossiers vous sont confiés automatiquement et ils ne peuvent prendre rendez-vous qu’avec vous. Seule l’administration peut transférer un client à un autre avocat.</p>
       ${clients.length ? clients.map(c => `<div class="portfolio-client">
         <div class="head"><div><h3>${esc(c.name)}</h3><span class="muted" style="font-size:.85rem">@${esc(c.username)}${c.phone ? ` · 📞 <a href="tel:${esc(c.phone.replace(/[^\d+]/g, ''))}">${esc(c.phone)}</a>` : ' · numéro non renseigné'}</span>
-          <div style="margin-top:6px"><button type="button" class="btn btn-ghost btn-sm" data-fiche-client="${c.id}">Fiche de renseignement</button></div></div>
+          <div style="margin-top:6px;display:flex;gap:6px;flex-wrap:wrap"><button type="button" class="btn btn-ghost btn-sm" data-fiche-client="${c.id}">Fiche client</button><button type="button" class="btn btn-ghost btn-sm" data-nc-client="${c.id}">Ouvrir un dossier</button></div></div>
           <div class="muted" style="font-size:.88rem;text-align:right">${c.cases_open} dossier${c.cases_open > 1 ? 's' : ''} ouvert${c.cases_open > 1 ? 's' : ''} · ${c.cases_total} au total<br>${c.next_appointment ? `Prochain RDV : ${esc(fmtDay(c.next_appointment.slice(0, 10)))} à ${esc(c.next_appointment.slice(11))}` : 'Aucun rendez-vous prévu'}</div></div>
         ${c.cases.length ? `<ul>${c.cases.map(k => `<li><a class="num" href="/dossier.html?n=${encodeURIComponent(k.number)}">${esc(k.number)}</a><span style="flex:1;min-width:140px">${esc(k.title)}</span>${statusPill(k.status)}</li>`).join('')}</ul>` : ''}
       </div>`).join('') : '<div class="empty"><h3>Aucun client pour le moment</h3><p>Un citoyen rejoint votre portefeuille à son premier rendez-vous avec vous ou à la première attribution d’un de ses dossiers.</p></div>'}`;
@@ -494,10 +482,12 @@ const loaders = {
         ${kpiCard('clock', active.filter(c => c.status === 'attente_docs').length, 'En attente de documents')}
         ${kpiCard('check', profile.closed, 'Dossiers clôturés')}
       </div>
+      <div class="card-head" style="margin:6px 0 18px"><p class="muted" style="margin:0">Un client vous expose son affaire en jeu ? Ouvrez son dossier vous-même, il est prévenu sur Discord.</p><button class="btn btn-sm" id="nc-open">Ouvrir un dossier</button></div>
       ${pending.length ? `<h2 style="font-size:1.6rem">Nouvelles attributions</h2><p class="muted">Ouvrez le dossier pour accepter ou refuser la prise en charge.</p>${table(pending)}<div style="height:40px"></div>` : ''}
       <h2 style="font-size:1.6rem">Affaires en cours</h2>
       ${affaires.length ? table(affaires) : '<div class="empty"><h3>Aucune affaire en cours</h3><p>Les dossiers qui vous sont attribués apparaissent ici.</p></div>'}
       ${suivis.length ? `<h2 style="font-size:1.6rem;margin-top:40px">Contrats de suivi</h2><p class="muted" style="margin-top:-6px">Entreprises clientes accompagnées en continu (contrats, documents) : ces dossiers restent ouverts.</p>${table(suivis)}` : ''}`;
+    $('#nc-open', p).onclick = async () => { const r = await newCaseModal(); if (r?.case) location.href = `/dossier.html?n=${r.case.number}`; };
   },
 
   async calendrier() {
@@ -609,3 +599,5 @@ const loaders = {
     };
   }
 };
+
+document.addEventListener('click', e => { const b = e.target.closest?.('[data-nc-client]'); if (b) newCaseModal({ clientId: +b.dataset.ncClient }).then(r => { if (r?.case) location.href = `/dossier.html?n=${r.case.number}`; }); });

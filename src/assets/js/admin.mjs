@@ -1,6 +1,6 @@
 // Administration du cabinet (responsable juridique et direction)
 import './print-gta.mjs';
-import { ficheClient, ficheCompany } from './fiche.mjs';
+import { ficheClientInline, ficheValues, ficheCompany } from './fiche.mjs';
 import { api, $, $$, esc, toast, resizeImage, tabs, requireRole, roleName, statusPill, domainName, fmtDate, fmtDateTime, fmtDay, fmtShort, withLoading, modal, confirmModal, dashShell, discordBadge, kpiCard, initials, ICONS, sendToEmployee, dollars, bindMoney, fmtDots } from './app.mjs';
 import { offlineSign, offlineLabel, offlineParty } from './offline-sign.mjs';
 import { conventionModal, conventionParticulierModal } from './convention.mjs';
@@ -861,7 +861,8 @@ async function clientModal(id) {
       const link = async (company_id, action) => { try { const r = await api(`/admin/clients/${c.id}/companies`, { method: 'POST', body: { company_id, action } }); toast(action === 'remove' ? `Détaché de ${r.company.name}.` : `Rattaché à ${r.company.name} : il la représente maintenant.`); d.close(); d.remove(); clientModal(c.id); loadClients(); } catch (e) { toast(e.message, 'error'); } };
       $$('[data-unlink]', d).forEach(x => x.onclick = () => link(+x.dataset.unlink, 'remove'));
       const cb = $('#cl-channel', d); if (cb) cb.onclick = async () => { try { await api(`/admin/clients/${c.id}/channel`, { method: 'POST' }); toast('Salon Discord du client créé.'); d.close(); d.remove(); clientModal(c.id); } catch (e) { toast(e.message, 'error'); } };
-      $('#cl-fiche', d).onclick = () => ficheClient(c.id);
+      ficheClientInline($('#cl-fiche-box', d), c.id, { saveButton: false }).catch(e => { $('#cl-fiche-box', d).innerHTML = `<p class="muted">${esc(e.message)}</p>`; });
+      $('#cl-nc', d).onclick = () => import('./case-new.mjs').then(m => m.newCaseModal({ clientId: c.id })).then(r => { if (r?.case) location.href = `/dossier.html?n=${r.case.number}`; });
       const cv = $('#cl-conv', d); if (cv) cv.onclick = () => conventionParticulierModal({ clientId: c.id });
       const chs = $('#cl-ch-save', d); if (chs) chs.onclick = async () => { try { const r = await api(`/admin/clients/${c.id}/channel`, { method: 'PUT', body: { channel_id: $('#cl-ch', d).value } });
         toast(!r.channel_id ? 'Salon détaché : le client reçoit ses documents en message privé.' : r.test?.ok ? 'Salon lié : un message de confirmation y a été publié.' : `Salon enregistré, mais le bot ne peut pas y écrire : ${r.test?.reason || ''}`, r.channel_id && !r.test?.ok ? 'error' : undefined);
@@ -874,7 +875,9 @@ async function clientModal(id) {
       if (await subscriptionModal({ title: `Abonnement — ${name}`, who: name, url: `/admin/users/${c.id}/subscription`, companies: companies.filter(x => x.reps.some(r => r.id === c.id)).map(x => x.name) })) {
         toast(`Abonnement enregistré pour ${name}.`); d.close(); d.remove(); clientModal(c.id); } }; },
     body: `<p class="muted" style="margin-top:0">@${esc(c.username)} · Discord ${esc(c.discord_id)}${c.phone ? ` · Tél. ${esc(c.phone)}` : ''}<br>Inscrit le ${fmtDate(c.created_at)}</p>
-      <p style="margin:-4px 0 18px;display:flex;gap:8px;flex-wrap:wrap"><button type="button" class="btn btn-sm" id="cl-fiche">Fiche de renseignement</button>${c.role >= 1 ? '' : '<button type="button" class="btn btn-ghost btn-sm" id="cl-conv">Convention d’honoraires</button>'}</p>
+      <p style="margin:-4px 0 18px;display:flex;gap:8px;flex-wrap:wrap"><button type="button" class="btn btn-ghost btn-sm" id="cl-nc">Ouvrir un dossier</button>${c.role >= 1 ? '' : '<button type="button" class="btn btn-ghost btn-sm" id="cl-conv">Convention d’honoraires</button>'}</p>
+      <h3 class="nd-h" style="margin:4px 0 10px">Renseignements</h3><div id="cl-fiche-box" style="margin-bottom:24px"><span class="loader">Chargement de la fiche</span></div>
+      <h3 class="nd-h" style="margin:4px 0 10px">Suivi au cabinet</h3>
       <div class="form" style="gap:12px;padding:16px;border:1px solid var(--bronze-lo);margin-bottom:22px">
         <div class="field"><label for="cl-ref">Avocat référent (portefeuille)</label>
           <select class="input" id="cl-ref" name="referent"><option value="">Aucun</option>${lawyers.filter(l => l.active || l.user_id === c.referent_lawyer_id).map(l => `<option value="${l.user_id}" ${l.user_id === c.referent_lawyer_id ? 'selected' : ''}>${esc(l.display_name)}${l.active ? '' : ' (inactif)'}</option>`).join('')}</select>
@@ -910,6 +913,9 @@ async function clientModal(id) {
       ${contracts.length ? `<ul class="list-plain">${contracts.map(k => `<li><a href="/api/admin/contracts/${k.id}/pdf" target="_blank" rel="noopener">${esc(k.ref)}</a><span style="flex:1;margin:0 10px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(k.type_label)} · ${esc(k.company || '')}${k.employee_name ? ` · ${esc(k.employee_name)}` : ''}</span><span class="muted" style="font-size:.82rem">${esc(k.status_label)}</span></li>`).join('')}</ul>` : '<p class="muted">Aucun. Attribuez un contrat depuis l’onglet Contrats (bouton « Attribuer à un client »).</p>'}
       <label class="check" style="margin-top:16px"><input type="checkbox" name="documents_access" ${c.documents_access ? 'checked' : ''}> Accès offert au service de rédaction (sans paiement) : tous les contrats, sur le site et avec /contrat. Sinon, le client paie son abonnement et un avocat valide le paiement.</label>`,
     onSubmit: async (d, form) => {
+      // Renseignements (fiche client) : enregistrés avec le reste
+      const fb = form.querySelector('#cl-fiche-box .fiche-inline');
+      if (fb) await api(`/fiches/client/${c.id}`, { method: 'PUT', body: ficheValues(fb) });
       const newRef = d.referent ? +d.referent : null;
       if (newRef !== (c.referent_lawyer_id ?? null)) {
         const res = await api(`/admin/clients/${c.id}/referent`, { method: 'PUT', body: { lawyer_id: newRef, transfer: !!form.querySelector('[name=transfer]')?.checked } });

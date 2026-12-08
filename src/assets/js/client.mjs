@@ -240,7 +240,7 @@ const loaders = {
         <div><button class="btn" type="submit">Enregistrer</button></div></form></div>
       <div class="card" style="margin-top:22px"><h2 style="margin:0 0 6px">Fiche de renseignement</h2>
         <p class="muted" style="margin:0 0 14px">Vos informations et vos numéros, pour que votre avocat puisse vous joindre rapidement. Elles ne sont visibles que par vous et le cabinet.</p>
-        <div style="display:flex;gap:8px;flex-wrap:wrap"><button type="button" class="btn btn-sm" data-fiche-client="me">Ma fiche de renseignement</button>${(companyData.companies || []).map(x => `<button type="button" class="btn btn-ghost btn-sm" data-fiche-co="${x.id}">Fiche de ${esc(x.name)}</button>`).join('')}</div></div>`;
+        <div style="display:flex;gap:8px;flex-wrap:wrap"><button type="button" class="btn btn-sm" data-fiche-client="me">Ma fiche client</button>${(companyData.companies || []).map(x => `<button type="button" class="btn btn-ghost btn-sm" data-fiche-co="${x.id}">Fiche de ${esc(x.name)}</button>`).join('')}</div></div>`;
     $('#profile-form').onsubmit = async e => {
       e.preventDefault();
       await withLoading($('button', e.target), async () => {

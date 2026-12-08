@@ -1987,6 +1987,38 @@ with sync_playwright() as p:
         if x_.get('kind') == 'convocation':
             if x_['status'] in ('confirme', 'convocation', 'report_demande'): api(a1, f"/appointments/{x_['id']}/cancel", 'POST')
             api(d, f"/appointments/{x_['id']}", 'DELETE')
+    # L'avocat ouvre lui-même un dossier pour un client ; choix des prestations par droit + recherche
+    print('\n[Ouvrir un dossier] Par l’avocat')
+    check('Ouvrir un dossier : faits trop courts refusés', api(a1, '/lawyer/new-case', 'POST', {'client_id': cu_['id'], 'domain': 'civil', 'title': 'Mise en demeure de payer', 'description': 'court'})[0] == 400)
+    check('… droit obligatoire', api(a1, '/lawyer/new-case', 'POST', {'client_id': cu_['id'], 'title': 'Mise en demeure de payer', 'description': 'Le client attend le paiement de 3 factures depuis un mois.'})[0] == 400)
+    check('… client suivi par un autre avocat : refusé, avec son nom', (lambda r: r[0] == 409 and 'référent' in r[1].get('error', ''))(api(a2, '/lawyer/new-case', 'POST', {'client_id': cu_['id'], 'domain': 'civil', 'title': 'Mise en demeure de payer', 'description': 'Le client attend le paiement de 3 factures depuis un mois.'})))
+    mock('/mock/messages', 'DELETE')
+    st, nc_ = api(a1, '/lawyer/new-case', 'POST', {'client_id': cu_['id'], 'domain': 'civil', 'title': 'Mise en demeure de payer', 'description': 'Le client attend le paiement de 3 factures depuis un mois.'})
+    kv_ = api(a1, f"/cases/{nc_['case']['number']}")[1]['case'] if st == 201 else {}
+    check('… dossier ouvert au nom du client, pris en charge par l’avocat, client prévenu sur Discord', st == 201 and kv_.get('status') == 'en_cours' and api(c, f"/cases/{nc_['case']['number']}")[0] == 200
+          and any(nc_['case']['number'] in json.dumps(m, ensure_ascii=False) and 'Dossier ouvert' in json.dumps(m, ensure_ascii=False) for m in mock('/mock/messages')), (st, nc_, kv_.get('status')))
+    a1.goto(BASE + '/espace-avocat.html#dossiers'); a1.reload(); a1.wait_for_selector('#nc-open'); a1.click('#nc-open'); a1.wait_for_selector('#nc-sp .sp-item')
+    tot_ = a1.locator('#nc-sp .sp-item:visible').count()
+    a1.select_option('#nc-dom', 'penal'); a1.wait_for_timeout(150)
+    pen_ = a1.locator('#nc-sp .sp-item:visible').count()
+    a1.fill('#nc-sp .sp-q', 'garde vue'); a1.wait_for_timeout(150)
+    aud_ = a1.locator('#nc-sp .sp-item:visible').all_inner_texts()
+    check('Formulaire : menu des droits et recherche filtrent les prestations', 0 < pen_ < tot_ and aud_ and all('garde' in x.lower() for x in aud_), (tot_, pen_, aud_[:3]))
+    a1.locator('dialog').screenshot(path=f'{SHOTS}/93-ouvrir-dossier.png'); a1.click('dialog [data-cancel]')
+    a1.goto(BASE + '/espace-avocat.html#notes'); a1.reload(); a1.wait_for_selector('#nt-new'); a1.click('#nt-new'); a1.wait_for_selector('#nt-sp .sp-item')
+    a1.select_option('#nt-sp .sp-dom', 'penal'); a1.fill('#nt-sp .sp-q', 'garde vue'); a1.wait_for_timeout(150)
+    a1.locator('#nt-sp .sp-item:visible').first.click(); a1.wait_for_timeout(100)
+    check('Nouvelle note : prestations par droit + recherche, choix affichés', a1.locator('#nt-sp .sp-chip').count() == 1)
+    a1.fill('#nt-sp .sp-q', ''); a1.select_option('#nt-sp .sp-dom', ''); a1.wait_for_timeout(100)
+    a1.locator('#nt-sp .sp-item:visible:not(.on)').first.click(); a1.wait_for_timeout(100)
+    check('… plusieurs prestations : liste des choix et total', a1.locator('#nt-sp .sp-chip').count() == 2 and 'Total' in a1.inner_text('#nt-sp .sp-sel'), a1.inner_text('#nt-sp .sp-sel'))
+    a1.locator('dialog').screenshot(path=f'{SHOTS}/94-note-prestations.png'); a1.click('dialog [data-cancel]')
+    # Fiche client : renseignements intégrés à la fiche de l'administration, un seul bouton Enregistrer
+    r.goto(BASE + '/administration.html#clients'); r.reload(); r.wait_for_selector('#client-q'); r.fill('#client-q', cu_['username']); r.press('#client-q', 'Enter'); r.wait_for_selector(f'[data-client="{cu_["id"]}"]'); r.click(f'[data-client="{cu_["id"]}"]')
+    r.wait_for_selector('#cl-fiche-box .fiche-inline #fc-ph')
+    check('Administration › Clients : la fiche client contient les renseignements (plus de fenêtre à part)', r.input_value('#cl-fiche-box #fc-ph') == '555-0142' and r.locator('#cl-fiche').count() == 0 and r.locator('[data-fiche-save]').count() == 0)
+    r.fill('#cl-fiche-box #fc-av', 'Tous les soirs après 22 h'); r.click('dialog button[type=submit]'); r.wait_for_timeout(900)
+    check('… « Enregistrer » enregistre aussi les renseignements', api(a1, f"/fiches/client/{cu_['id']}")[1]['client']['fiche']['availability'] == 'Tous les soirs après 22 h')
     # Visite du site : sommaire interactif selon le rôle
     print('\n[Visite du site] Sommaire interactif selon le rôle')
     v_ = browser.new_context(viewport={'width': 1440, 'height': 900}).new_page()
