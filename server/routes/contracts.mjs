@@ -350,6 +350,38 @@ route('GET', '/api/contracts/:id/pdf', async ({ params, user }) => {
   return pdfResponse(c);
 }, { auth: 'user' });
 
+// ── Impression en jeu : une image PNG par page, à une adresse publique (jeton secret par document)
+const printBase = () => SITE_URL() || '';
+async function printLinks(c, reset = false) {
+  const { newPrintToken, versionOf, pageCount } = await import('../print-pages.mjs');
+  let token = c.print_token;
+  if (!token || reset) { token = newPrintToken(); await update('contracts', c.id, { print_token: token }); c = { ...c, print_token: token }; }
+  const v = versionOf(c), n = await pageCount(`${c.id}.${v}`, () => contractPdf(c));
+  return { ref: c.ref, title: c.doc ? titleOf(c) : c.type, version: v, pages: Array.from({ length: n }, (_, i) => `${printBase()}/api/print/${token}.${v}/${i + 1}.png`) };
+}
+route('POST', '/api/contracts/:id/print', async ({ req, params, user }) => {
+  const c = await getContract(int(params.id, 'id'));
+  if (!c || !await mayRead(c, user)) fail(404, 'Document introuvable.');
+  const b = await readJson(req).catch(() => ({}));
+  if (b.reset && !(user.role >= 1 || c.employer_user_id === user.id)) fail(403, 'Seuls le cabinet et l’auteur du document peuvent changer les adresses.');
+  await logAccess(c, user, null);
+  return json(await printLinks(c, !!b.reset));
+}, { auth: 'user' });
+route('GET', '/api/print/:key/:page', async ({ params }) => {
+  const [token, v] = String(params.key).split('.');
+  const n = parseInt(String(params.page), 10);
+  if (!token || token.length < 16 || !/^\d+(\.png)?$/.test(params.page)) fail(404, 'Page introuvable.');
+  const c = (await listContracts()).find(k => k.print_token === token);
+  if (!c) fail(404, 'Adresse d’impression invalide ou révoquée.');
+  const { pagePng, versionOf } = await import('../print-pages.mjs');
+  const cur = versionOf(c);
+  const png = await pagePng(`${c.id}.${cur}`, () => contractPdf(c), n);
+  if (!png) fail(404, 'Cette page n’existe pas.');
+  // Adresse d'une version dépassée : on sert la version actuelle, sans mise en cache longue
+  return new Response(png, { headers: { 'content-type': 'image/png', 'cache-control': v === cur ? 'public, max-age=3600, s-maxage=604800' : 'public, max-age=60',
+    'access-control-allow-origin': '*', 'x-robots-tag': 'noindex', 'content-disposition': `inline; filename="${c.ref}-p${n}.png"` } });
+});
+
 // ── Signature du salarié par lien
 async function byToken(token) {
   const t = String(token || '');

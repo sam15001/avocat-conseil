@@ -6,7 +6,7 @@
   "functions": {
     "api/index.mjs": {
       "maxDuration": 60,
-      "includeFiles": "{server,shared}/**"
+      "includeFiles": "{server,shared,node_modules/mupdf/dist}/**"
     }
   },
   "rewrites": [

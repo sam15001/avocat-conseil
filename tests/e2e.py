@@ -1922,8 +1922,30 @@ with sync_playwright() as p:
     tokp_ = cp_['sign_link'].split('t=')[1]
     st, sgp_ = api(c, f'/contracts/sign/{tokp_}', 'POST', {'action': 'sign', 'name': 'Travis Miller'})
     check('Le client signe en ligne : convention définitive, version finale dans son salon', st == 200 and sgp_['status'] == 'valide' and any('Convention signée' in json.dumps(m, ensure_ascii=False) and m.get('file') for m in messages('599999999999999401')), (st, sgp_))
+    # Impression en jeu : une image PNG par page, adresse publique, absente du PDF
+    print('\n[Impression GTA] Une adresse d’image par page')
+    def fetch_(u):
+        try:
+            r_ = urllib.request.urlopen(u if u.startswith('http') else BASE + u); return r_.status, r_.headers.get('content-type'), r_.read()
+        except urllib.error.HTTPError as e: return e.code, None, b''
+    st, pr_ = api(a1, f"/contracts/{cp_['contract']['id']}/print", 'POST', {})
+    check('Impression GTA : une adresse par page du PDF, finissant par .png', st == 200 and len(pr_['pages']) >= 2 and all(u.endswith(f'/{i + 1}.png') for i, u in enumerate(pr_['pages'])), (st, pr_))
+    s1_, ct1_, b1_ = fetch_(pr_['pages'][0])
+    check('… page 1 servie sans connexion, en image PNG (A4, lisible)', s1_ == 200 and ct1_ == 'image/png' and b1_[:8] == b'\x89PNG\r\n\x1a\n' and int.from_bytes(b1_[16:20], 'big') >= 1100, (s1_, ct1_, len(b1_)))
+    check('… page inexistante → 404', fetch_(pr_['pages'][0].rsplit('/', 1)[0] + '/99.png')[0] == 404)
+    check('… jeton inventé → 404', fetch_('/api/print/AAAAAAAAAAAAAAAAAAAAAAAA.abcd1234/1.png')[0] == 404)
+    check('… l’adresse n’apparaît pas sur le PDF', '/api/print/' not in flat(pdf_text(a1, f"/contracts/{cp_['contract']['id']}/pdf")))
+    st, pr2_ = api(c, f"/contracts/{cp_['contract']['id']}/print", 'POST', {})
+    check('… le client du document obtient les mêmes adresses', st == 200 and pr2_['pages'] == pr_['pages'], (st, pr2_))
+    st, pr3_ = api(a1, f"/contracts/{cp_['contract']['id']}/print", 'POST', {'reset': True})
+    check('… « Changer les adresses » : nouvelles adresses, les anciennes ne marchent plus', st == 200 and pr3_['pages'][0] != pr_['pages'][0] and fetch_(pr_['pages'][0])[0] == 404 and fetch_(pr3_['pages'][0])[0] == 200)
+    check('… le client ne peut pas révoquer les adresses', api(c, f"/contracts/{cp_['contract']['id']}/print", 'POST', {'reset': True})[0] == 403)
     c.goto(BASE + f'/signer-contrat.html?t={tokp_}'); c.wait_for_selector('dl')
     check('Page de signature : « Signé pour le cabinet », pas « pour l’entreprise »', 'Signé pour le cabinet par' in c.inner_text('main') and 'Signé pour l’entreprise' not in c.inner_text('main'))
+    a1.goto(BASE + '/espace-avocat.html#contrats'); a1.reload(); a1.wait_for_selector(f"[data-print-gta='{cp_['contract']['id']}']"); a1.click(f"[data-print-gta='{cp_['contract']['id']}']"); a1.wait_for_selector('.pg-row img')
+    a1.wait_for_function("() => [...document.querySelectorAll('.pg-row img')].slice(0, 2).every(i => i.complete && i.naturalWidth > 0)")
+    check('Espace avocat › Contrats : bouton « Impression GTA », miniatures et adresses à copier', a1.locator('.pg-row').count() >= 2 and '/api/print/' in a1.input_value('.pg-row input'))
+    a1.locator('dialog').screenshot(path=f'{SHOTS}/87-impression-gta.png'); a1.click('dialog [data-cancel]')
     a1.goto(BASE + '/espace-avocat.html#contrats'); a1.reload(); a1.wait_for_selector('#new-conv-p'); a1.click('#new-conv-p'); a1.wait_for_selector('#cp-q')
     a1.fill('#cp-q', cu_['username'][:5]); a1.wait_for_selector('[data-pick]'); a1.click('[data-pick]'); a1.wait_for_timeout(400)
     check('Formulaire : client choisi → identité préremplie depuis sa fiche, dossiers proposés', a1.input_value('#cp-t') == '555-0142' and a1.input_value('#cp-a') == '12 Grove Street, Davis' and cn_ in a1.inner_html('#cp-dossier'))

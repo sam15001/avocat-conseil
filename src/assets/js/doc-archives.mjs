@@ -1,5 +1,6 @@
 // Archives documentaires (espace client et espace avocat) : tous les actes d'une entreprise, classés par catégorie,
 // avec statut, dates, versions, PDF et archivage. Le serveur ne renvoie que ce que l'utilisateur a le droit de voir.
+import './print-gta.mjs';
 import { api, $, $$, esc, toast, modal } from './app.mjs';
 
 const PILL = { attente: 's-attente_docs', signe: 's-cloture', refuse: 's-refuse', expire: 's-refuse', archive: 's-recue' };
@@ -53,7 +54,7 @@ export async function archivesPanel(p, { staff = false } = {}) {
         <h4>${esc(d.title)} <span class="muted">${esc(d.ref)}</span></h4>
         <p class="muted">${d.party ? `${esc(d.party)} · ` : ''}créé le ${dt(d.created_at)} · modifié le ${dt(d.updated_at)} · version ${d.version}${d.tier === 'premium' ? ' · Premium' : ''}</p></div>
       <div class="arch-doc-side"><span class="pill ${PILL[d.state] || ''}">${esc(d.state_label)}</span>
-        <div class="arch-doc-actions"><a class="btn btn-ghost btn-sm" href="/api/contracts/${d.id}/pdf" target="_blank" rel="noopener">PDF</a>
+        <div class="arch-doc-actions"><a class="btn btn-ghost btn-sm" href="/api/contracts/${d.id}/pdf" target="_blank" rel="noopener">PDF</a><button type="button" class="btn btn-ghost btn-sm" data-print-gta="${d.id}" title="Une image par page, à coller dans l’imprimante du jeu">Impression GTA</button>
           <button class="btn btn-quiet btn-sm" data-hist="${d.id}">Historique</button>
           <button class="btn btn-quiet btn-sm" data-arch="${d.id}" data-on="${d.archived ? '0' : '1'}">${d.archived ? 'Désarchiver' : 'Archiver'}</button></div></div>
     </article>`;

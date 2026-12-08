@@ -13,7 +13,10 @@
     "node": "24.x"
   },
   "dependencies": {
+    "@napi-rs/canvas": "^1.2.1",
     "@vercel/functions": "^2.2.13",
-    "pdf-lib": "^1.17.1"
+    "mupdf": "^1.28.6",
+    "pdf-lib": "^1.17.1",
+    "pdfjs-dist": "^5.7.284"
   }
 }

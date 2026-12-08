@@ -1585,3 +1585,9 @@ table.compta td:not(:first-child), table.compta th:not(:first-child) { text-alig
 .fiche-contact { border-top: 1px dashed var(--line); padding: 12px 0 4px; }
 .fiche-contact:first-child { border-top: 0; padding-top: 0; }
 .fiche-contact-foot { display: flex; justify-content: space-between; align-items: center; margin-top: 6px; }
+
+/* Impression GTA : une ligne par page */
+.pg-row { display: flex; gap: 14px; align-items: center; padding: 10px 0; border-top: 1px solid var(--line); }
+.pg-row:first-child { border-top: 0; }
+.pg-thumb img { width: 64px; height: 90px; object-fit: cover; border: 1px solid var(--line); background: #fff; display: block; }
+.pg-main { flex: 1; min-width: 0; }

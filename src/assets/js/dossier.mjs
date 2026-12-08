@@ -1,4 +1,5 @@
 // Page dossier : vue citoyen et vue équipe (avocat, responsable, direction)
+import './print-gta.mjs';
 import { ficheClient, ficheCompany } from './fiche.mjs';
 import { conventionParticulierModal } from './convention.mjs';
 document.addEventListener('click', e => { const b = e.target.closest?.('[data-conv-p]'); if (b) conventionParticulierModal({ clientId: +b.dataset.convP, dossier: new URLSearchParams(location.search).get('n') }).then(r => { if (r?.contract) location.reload(); }); });
@@ -42,7 +43,7 @@ const SIGN = { employer: 'Entreprise', employee: 'Salarié', cabinet: 'Cabinet' 
 function contractsCard(c, contracts, staff) {
   if (!contracts.length && !staff) return '';
   return `<div class="card" id="contracts"><div class="card-head"><h2>Contrats de travail</h2>${staff ? '<button class="btn btn-ghost btn-sm" id="attach-contract">Joindre un contrat</button>' : `<span class="muted">${contracts.length} contrat${contracts.length > 1 ? 's' : ''}</span>`}</div>
-    ${contracts.length ? `<ul class="list-plain">${contracts.map(k => `<li style="flex-direction:column;align-items:flex-start;gap:8px"><a class="doc-link" href="/api/cases/${encodeURIComponent(c.number)}/contracts/${k.id}/pdf" target="_blank" rel="noopener">${ICON_DOC}<span><b>${esc(k.ref)}</b> · ${esc(k.type)} — ${esc(k.employee_name)}, ${esc(k.position)}</span></a>
+    ${contracts.length ? `<ul class="list-plain">${contracts.map(k => `<li style="flex-direction:column;align-items:flex-start;gap:8px"><a class="doc-link" href="/api/cases/${encodeURIComponent(c.number)}/contracts/${k.id}/pdf" target="_blank" rel="noopener">${ICON_DOC}<span><b>${esc(k.ref)}</b> · ${esc(k.type)} — ${esc(k.employee_name)}, ${esc(k.position)}</span></a><button type="button" class="btn btn-quiet btn-sm" data-print-gta="${k.id}">Impression GTA</button>
       <span class="muted" style="font-size:.82rem;display:flex;flex-wrap:wrap;gap:8px;align-items:center"><span class="pill s-${C_PILL[k.status] || 'recue'}">${esc(k.status_label)}</span> ${Object.keys(SIGN).map(s => `${k.signatures[s] ? '✔' : '○'} ${SIGN[s]}`).join(' · ')}${staff ? ` <button class="btn btn-quiet btn-sm" data-detach="${k.id}">Retirer</button>` : ''}</span></li>`).join('')}</ul>`
       : `<p class="muted">Aucun contrat. Le client peut indiquer <b>${esc(c.number)}</b> à la ligne « Dossier du cabinet » de /contrat sur Discord${c.client_kind === 'entreprise' ? ', ou utiliser le nom d’entreprise du dossier' : ''}.</p>`}</div>`;
 }
