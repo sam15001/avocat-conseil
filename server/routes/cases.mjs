@@ -3,7 +3,8 @@ import { feesOfCase } from './accounting.mjs';
 import { archiveView, JURISDICTIONS, OUTCOMES } from '../archives.mjs';
 import { isCompanyRep, companyDossiers, companiesOfRep, caseToCompany } from '../company-cases.mjs';
 import { json, readJson, str, int, fail } from '../http.mjs';
-import { all, get, insert, update, now, children, addChild, addEvent, nextId, putBlob, getBlob } from '../store.mjs';
+import { all, get, insert, update, now, children, addChild, addEvent, nextId, putBlob, getBlob, delBlob, updateChild, removeChild } from '../store.mjs';
+import { letterPdf } from '../letters.mjs';
 import { notify, dm, embeds } from '../discord.mjs';
 import { getCase, canManageCase, changeStatus, assignCase, displayName, isClosed, convoke } from '../services.mjs';
 import { caseButtons } from '../interactions.mjs';
@@ -13,6 +14,17 @@ import { contractsOfCase, contractSummary, getContract, contractPdf, attachToCas
 
 const MAX_FILE = 3 * 1024 * 1024; // Vercel : 4,5 Mo par requête, base64 compris
 const ALLOWED = ['image/png', 'image/jpeg', 'image/webp', 'image/gif', 'application/pdf', 'text/plain'];
+// Pièces du dossier : nature, intitulé, date du fait, numéro d'ordre (pièce n° 1, 2…)
+export const PIECE_NATURES = ['Preuve', 'Capture d’écran', 'Contrat', 'Relevé / facture', 'Témoignage', 'Courrier', 'Décision', 'Photo / vidéo', 'Autre'];
+const pieceFields = (b, partial = false) => {
+  const out = {};
+  if (!partial || b.nature !== undefined) out.nature = PIECE_NATURES.includes(b.nature) ? b.nature : 'Autre';
+  if (!partial || b.label !== undefined) out.label = str(b.label, 'Intitulé de la pièce', { max: 160, optional: true }) || null;
+  if (!partial || b.fact_date !== undefined) { const d = String(b.fact_date || '').slice(0, 10); out.fact_date = /^\d{4}-\d{2}-\d{2}$/.test(d) ? d : null; }
+  return out;
+};
+// Numéro d'ordre : celui donné à l'ajout, sinon l'ordre d'arrivée (pièces ajoutées avant la numérotation)
+const numbered = docs => docs.map((d, i) => ({ ...d, num: d.num || i + 1 }));
 
 // Client représenté : le citoyen lui-même, ou une entreprise qu'il représente
 export function clientKind(b) {
@@ -81,8 +93,8 @@ route('GET', '/api/cases/:number', async ({ params, user }) => {
   const who = id => L.get(id)?.display_name || (U.get(id) ? (U.get(id).rp_name || U.get(id).global_name || U.get(id).username) : null);
   const events = (await children('events', c.id)).filter(e => staff || !e.internal)
     .map(e => ({ type: e.type, from_status: e.from_status ?? null, to_status: e.to_status ?? null, message: e.message ?? null, internal: !!e.internal, created_at: e.created_at, actor: who(e.actor_id) }));
-  const documents = (await children('documents', c.id)).filter(d => staff || !d.internal)
-    .map(d => ({ id: d.id, filename: d.filename, mime: d.mime, size: d.size, internal: !!d.internal, created_at: d.created_at, uploader: who(d.uploader_id) }));
+  const documents = numbered(await children('documents', c.id)).filter(d => staff || !d.internal)
+    .map(d => ({ id: d.id, num: d.num, nature: d.nature || 'Autre', label: d.label || null, fact_date: d.fact_date || null, filename: d.filename, mime: d.mime, size: d.size, internal: !!d.internal, created_at: d.created_at, uploader: who(d.uploader_id), uploader_id: d.uploader_id }));
   const appointments = (await all('appointments')).filter(a => a.case_id === c.id).sort((a, b) => (a.date + a.time).localeCompare(b.date + b.time))
     .map(a => ({ id: a.id, date: a.date, time: a.time, reason: a.reason, service: a.service, status: a.status, lawyer_name: L.get(a.lawyer_id)?.display_name ?? null }));
   const contracts = (await contractsOfCase(c.id)).map(contractSummary);
@@ -97,7 +109,7 @@ route('GET', '/api/cases/:number', async ({ params, user }) => {
   if (staff) Object.assign(out, { archived: c.archived, client_id: c.client_id, client_discord_id: c.client_discord_id, notes, prep_notes,
     client_phone: U.get(c.client_id)?.phone || null, company_phone: c.company_id ? (await get('companies', c.company_id))?.fiche?.phone || null : null,
     client_referent_id: c.client_referent_id, client_referent_name: c.client_referent_name });
-  return json({ viewer: staff ? 'staff' : rep ? 'company' : 'client', case: out, events, documents, appointments, contracts, fees: staff ? await feesOfCase(c.id) : undefined,
+  return json({ viewer: staff ? 'staff' : rep ? 'company' : 'client', case: out, events, documents, piece_natures: PIECE_NATURES, appointments, contracts, fees: staff ? await feesOfCase(c.id) : undefined,
     archive: staff ? await (async () => { const a = (await all('archives')).find(x => x.case_id === c.id); return a ? archiveView(a, true) : null; })() : undefined,
     archive_options: staff ? { jurisdictions: JURISDICTIONS, outcomes: OUTCOMES } : undefined });
 }, { auth: 'user' });
@@ -109,23 +121,68 @@ route('POST', '/api/cases/:number/documents', async ({ req, params, user }) => {
   if (!c || (c.client_id !== user.id && !staff && !(await isCompanyRep(user, c)))) fail(404, 'Dossier introuvable.');
   if (isClosed(c.status) && !staff) fail(400, 'Ce dossier est clôturé.');
   const b = await readJson(req, 6 * 1024 * 1024);
-  const filename = str(b.filename, 'Nom du fichier', { max: 160 }).replace(/[^\w.\-() àâäéèêëîïôöùûüç]/gi, '_');
-  const mime = str(b.mime, 'Type', { max: 80 });
+  const piece = pieceFields(b);
+  // Pièce sans fichier (témoignage, lien, déclaration) : son texte est conservé comme un fichier .txt
+  const textOnly = !b.data && b.text != null;
+  if (textOnly && !piece.label) fail(400, 'Donnez un intitulé à la pièce.');
+  const filename = (textOnly ? `${piece.label}.txt` : str(b.filename, 'Nom du fichier', { max: 160 })).replace(/[^\w.\-() àâäéèêëîïôöùûüç]/gi, '_');
+  const mime = textOnly ? 'text/plain' : str(b.mime, 'Type', { max: 80 });
   if (!ALLOWED.includes(mime)) fail(400, 'Format non accepté. Formats acceptés : PNG, JPG, WEBP, GIF, PDF, TXT.');
-  const data = Buffer.from(str(b.data, 'Fichier', { max: 6 * 1024 * 1024 }), 'base64');
+  const data = textOnly ? Buffer.from(str(b.text, 'Contenu de la pièce', { max: 20000 }), 'utf8') : Buffer.from(str(b.data, 'Fichier', { max: 6 * 1024 * 1024 }), 'base64');
   if (!data.length) fail(400, 'Fichier vide.');
   if (data.length > MAX_FILE) fail(413, 'Fichier trop lourd (3 Mo maximum).');
   const internal = staff && b.internal === true;
-  const count = (await children('documents', c.id)).length;
-  if (count >= 30) fail(400, 'Limite de 30 documents par dossier atteinte.');
-  const meta = await addChild('documents', c.id, { uploader_id: user.id, filename, mime, size: data.length, internal });
+  const existing = numbered(await children('documents', c.id));
+  if (existing.length >= 60) fail(400, 'Limite de 60 pièces par dossier atteinte.');
+  const num = existing.reduce((m, d) => Math.max(m, d.num || 0), 0) + 1;
+  const meta = await addChild('documents', c.id, { uploader_id: user.id, filename, mime, size: data.length, internal, num, ...piece });
   await putBlob(`documents/${meta.id}`, data.toString('base64'));
   await update('documents_index', meta.id, { case_id: c.id });
-  await addEvent(c.id, { actor_id: user.id, type: 'document', message: `Document ajouté : ${filename}`, internal });
+  await addEvent(c.id, { actor_id: user.id, type: 'document', message: `Pièce n° ${num} ajoutée : ${piece.label || filename}`, internal });
   await update('cases', c.id, { updated_at: now() });
-  const doc = { id: meta.id, filename };
+  const doc = { id: meta.id, num, filename };
   return json({ document: doc }, 201);
 }, { auth: 'user' });
+
+// Pièce : l'équipe du dossier corrige sa nature, son intitulé, sa date, sa visibilité, ou la retire
+async function pieceOf(params, user) {
+  const c = await getCase(params.number);
+  if (!c || !canManageCase(user, c)) fail(404, 'Dossier introuvable.');
+  const d = (await children('documents', c.id)).find(x => x.id === int(params.id, 'id'));
+  if (!d) fail(404, 'Pièce introuvable.');
+  return { c, d };
+}
+route('PATCH', '/api/cases/:number/documents/:id', async ({ req, params, user }) => {
+  const { c, d } = await pieceOf(params, user);
+  const b = await readJson(req, 10000);
+  const f = { ...pieceFields(b, true), ...(b.internal !== undefined ? { internal: b.internal === true } : {}) };
+  await updateChild('documents', c.id, d.id, f);
+  await addEvent(c.id, { actor_id: user.id, type: 'document', message: `Pièce n° ${d.num || '?'} modifiée : ${f.label || d.label || d.filename}`, internal: true });
+  return json({ ok: true });
+}, { auth: 1 });
+route('DELETE', '/api/cases/:number/documents/:id', async ({ params, user }) => {
+  const { c, d } = await pieceOf(params, user);
+  if (isClosed(c.status) && user.role < 3) fail(400, 'Dossier clôturé : seule la direction peut retirer une pièce.');
+  await removeChild('documents', c.id, d.id);
+  await delBlob(`documents/${d.id}`);
+  await update('documents_index', d.id, { case_id: null });
+  await addEvent(c.id, { actor_id: user.id, type: 'document', message: `Pièce n° ${d.num || '?'} retirée : ${d.label || d.filename}`, internal: true });
+  return json({ ok: true });
+}, { auth: 1 });
+
+// Bordereau des pièces communiquées (sans les pièces internes), à joindre à un courrier ou à des conclusions
+route('GET', '/api/cases/:number/bordereau', async ({ params, user }) => {
+  const c = await getCase(params.number);
+  if (!c || !canManageCase(user, c)) fail(404, 'Dossier introuvable.');
+  const docs = numbered(await children('documents', c.id)).filter(d => !d.internal).sort((a, b) => a.num - b.num);
+  if (!docs.length) fail(400, 'Aucune pièce communicable dans ce dossier.');
+  const fr = iso => iso ? iso.split('-').reverse().join('/') : null;
+  const pdf = await letterPdf({ kind: 'Bordereau de pièces', title: 'Bordereau de pièces communiquées', ref: c.number, case_number: c.number,
+    object: `${c.title || 'Dossier'}${c.client_name ? ` — ${c.client_name}` : ''}`, place: 'Los Santos', date: now().slice(0, 10),
+    sections: docs.map(d => ({ title: `Pièce n° ${d.num} — ${d.nature || 'Autre'}`, text: [d.label || d.filename, d.fact_date && `Date : ${fr(d.fact_date)}`, `Fichier : ${d.filename}`].filter(Boolean).join('\n') })),
+    signer: user.rp_name || displayName(user), signer_title: 'Avocat' });
+  return new Response(pdf, { headers: { 'content-type': 'application/pdf', 'content-disposition': `inline; filename="bordereau-${c.number}.pdf"`, 'cache-control': 'private, no-store', 'x-content-type-options': 'nosniff' } });
+}, { auth: 1 });
 
 route('GET', '/api/documents/:id', async ({ params, user, query }) => {
   const docId = int(params.id, 'id');

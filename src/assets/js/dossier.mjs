@@ -49,7 +49,7 @@ function contractsCard(c, contracts, staff) {
       : `<p class="muted">Aucun contrat. Le client peut indiquer <b>${esc(c.number)}</b> à la ligne « Dossier du cabinet » de /contrat sur Discord${c.client_kind === 'entreprise' ? ', ou utiliser le nom d’entreprise du dossier' : ''}.</p>`}</div>`;
 }
 
-function render({ case: c, events, documents, appointments, contracts = [], fees, archive, archive_options }) {
+function render({ case: c, events, documents, piece_natures: NATURES = ['Autre'], appointments, contracts = [], fees, archive, archive_options }) {
   window.__archOpts = archive_options;
   document.title = `${c.number} — Dominion Law Firm - Avocat & Conseil`;
   const closed = ['cloture', 'refuse'].includes(c.status);
@@ -72,12 +72,19 @@ function render({ case: c, events, documents, appointments, contracts = [], fees
     <div class="grid-main">
       <div>
         <div class="card"><h2>Exposé de la situation</h2><p style="white-space:pre-wrap;max-width:none;color:var(--paper-dim)">${esc(c.description)}</p></div>
-        <div class="card"><div class="card-head"><h2>Documents</h2><span class="muted">${documents.length} pièce${documents.length > 1 ? 's' : ''}</span></div>
-          ${documents.length ? `<ul class="list-plain">${documents.map(d => `<li><a class="doc-link" href="/api/documents/${d.id}?inline=1" target="_blank" rel="noopener">${ICON_DOC}<span>${esc(d.filename)}</span></a>
-            <span class="muted" style="font-size:.82rem;white-space:nowrap">${d.internal ? '<span class="badge-internal">Interne</span> ' : ''}${esc(d.uploader)} · ${fmtSize(d.size)} · ${fmtDate(d.created_at)}</span></li>`).join('')}</ul>` : '<p class="muted">Aucun document pour le moment.</p>'}
-          ${!closed || staff ? `<div style="margin-top:20px"><div id="upload"></div>
-            ${staff ? '<label class="check" style="margin-top:12px"><input type="checkbox" id="up-internal"> Document interne (invisible pour le client)</label>' : ''}
-            <button class="btn btn-sm" id="up-send" style="margin-top:14px">Ajouter les documents</button></div>` : ''}
+        <div class="card" id="pieces"><div class="card-head"><h2>Pièces du dossier</h2><span style="display:flex;gap:8px;align-items:center;flex-wrap:wrap"><span class="muted">${documents.length} pièce${documents.length > 1 ? 's' : ''}</span>${staff && documents.some(d => !d.internal) ? `<a class="btn btn-ghost btn-sm" href="/api/cases/${encodeURIComponent(c.number)}/bordereau" target="_blank" rel="noopener">Bordereau PDF</a>` : ''}</span></div>
+          ${documents.length ? `<ul class="list-plain pc-list">${[...documents].sort((a, b) => a.num - b.num).map(d => `<li class="pc-item">
+            <span class="pc-num">${d.num}</span>
+            <div class="pc-main"><a class="doc-link" href="/api/documents/${d.id}?inline=1" target="_blank" rel="noopener">${ICON_DOC}<span>${esc(d.label || d.filename)}</span></a>
+              <span class="muted pc-meta"><span class="pill pill-muted">${esc(d.nature)}</span>${d.internal ? ' <span class="badge-internal">Interne</span>' : ''}${d.fact_date ? ` · fait du ${esc(d.fact_date.split('-').reverse().join('/'))}` : ''} · ${esc(d.uploader)} · ${fmtSize(d.size)} · ajoutée le ${fmtDate(d.created_at)}${d.label ? ` · ${esc(d.filename)}` : ''}</span></div>
+            ${staff ? `<span class="pc-tools"><button class="btn btn-quiet btn-sm" data-pc-edit="${d.id}">Modifier</button><button class="btn btn-quiet btn-sm" data-pc-del="${d.id}">Retirer</button></span>` : ''}</li>`).join('')}</ul>` : '<p class="muted">Aucune pièce pour le moment.</p>'}
+          ${!closed || staff ? `<div class="pc-add"><h3 style="font-size:1.05rem;margin:22px 0 10px">Ajouter des pièces</h3>
+            <div class="form-row" style="gap:12px"><div class="field"><label for="pc-nature">Nature</label><select class="input" id="pc-nature">${NATURES.map(n => `<option>${esc(n)}</option>`).join('')}</select></div>
+              <div class="field"><label for="pc-date">Date du fait (facultatif)</label><input class="input" type="date" id="pc-date"></div></div>
+            <div class="field" style="margin-top:12px"><label for="pc-label">Intitulé (facultatif)</label><input class="input" id="pc-label" maxlength="160" placeholder="Ex. : Relevé de paie PAIE-0001 — virement de 0 $"><p class="hint">Avec plusieurs fichiers, chacun reçoit cet intitulé suivi de son numéro ; vide, le nom du fichier sert d’intitulé.</p></div>
+            <div id="upload" style="margin-top:12px"></div>
+            ${staff ? '<label class="check" style="margin-top:12px"><input type="checkbox" id="up-internal"> Pièce interne (invisible pour le client, hors bordereau)</label>' : ''}
+            <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:14px"><button class="btn btn-sm" id="up-send">Ajouter les pièces</button><button class="btn btn-ghost btn-sm" id="pc-text">Pièce sans fichier (témoignage, lien…)</button></div></div>` : ''}
         </div>
         ${contractsCard(c, contracts, staff)}
         <div class="card"><h2>Historique</h2>
@@ -108,7 +115,7 @@ function render({ case: c, events, documents, appointments, contracts = [], fees
       </div>
     </div>
   </div>`;
-  bind(c);
+  bind(c, { documents, NATURES, staff });
 }
 
 // Honoraires encaissés : alimentent la comptabilité du cabinet et la commission de l'avocat du dossier (invisible pour le client)
@@ -214,7 +221,7 @@ async function convokeModal(c, done) {
   if (r) { toast(r.dm === false ? 'Convocation enregistrée. Message privé impossible : le client est mentionné dans le salon.' : 'Convocation envoyée au client.'); done(); }
 }
 
-function bind(c) {
+function bind(c, { documents = [], NATURES = ["Autre"], staff = false } = {}) {
   const reload = () => load();
   $('#arch-new')?.addEventListener('click', () => archiveModal(c, window.__archOpts, reload));
   const ff = $('#fee-form');
@@ -232,9 +239,34 @@ function bind(c) {
   const dz = $('#upload') ? dropzone($('#upload')) : null;
   $('#up-send')?.addEventListener('click', e => withLoading(e.currentTarget, async () => {
     if (!dz.files.length) return toast('Ajoutez au moins un fichier.', 'error');
-    try { await uploadFiles(c.number, dz.files, { internal: $('#up-internal')?.checked }); toast('Documents ajoutés.'); reload(); }
-    catch (err) { toast(err.message, 'error'); }
+    const label = $('#pc-label').value.trim(), base = { nature: $('#pc-nature').value, fact_date: $('#pc-date').value || null, internal: $('#up-internal')?.checked };
+    try {
+      for (const [i, f] of dz.files.entries()) await uploadFiles(c.number, [f], { ...base, label: label ? (dz.files.length > 1 ? `${label} (${i + 1})` : label) : null });
+      toast(dz.files.length > 1 ? 'Pièces ajoutées.' : 'Pièce ajoutée.'); reload();
+    } catch (err) { toast(err.message, 'error'); }
   }));
+  const pieceForm = (d = {}, text = false) => `<div class="form" style="gap:14px">
+      <div class="form-row" style="gap:12px"><div class="field"><label for="pm-n">Nature</label><select class="input" id="pm-n" name="nature">${NATURES.map(n => `<option ${n === (d.nature || $('#pc-nature')?.value) ? 'selected' : ''}>${esc(n)}</option>`).join('')}</select></div>
+        <div class="field"><label for="pm-d">Date du fait</label><input class="input" type="date" id="pm-d" name="fact_date" value="${esc(d.fact_date || '')}"></div></div>
+      <div class="field"><label for="pm-l">Intitulé</label><input class="input" id="pm-l" name="label" maxlength="160" ${text ? 'required' : ''} value="${esc(d.label || '')}" placeholder="Ex. : Témoignage de William Cortez"></div>
+      ${text ? '<div class="field"><label for="pm-t">Contenu</label><textarea class="input" id="pm-t" name="text" rows="10" maxlength="20000" required placeholder="Texte du témoignage, lien vers une vidéo, déclaration…"></textarea></div>' : ''}
+      ${staff ? `<label class="check"><input type="checkbox" name="internal" ${d.internal ? 'checked' : ''}> Pièce interne (invisible pour le client, hors bordereau)</label>` : ''}</div>`;
+  $('#pc-text')?.addEventListener('click', async () => {
+    const ok = await modal({ title: 'Pièce sans fichier', confirm: 'Ajouter la pièce', wide: true, body: pieceForm({}, true),
+      onSubmit: (x, f) => api(`/cases/${encodeURIComponent(c.number)}/documents`, { method: 'POST', body: { nature: x.nature, fact_date: x.fact_date || null, label: x.label, text: x.text, internal: !!f.elements.internal?.checked } }) });
+    if (ok) { toast('Pièce ajoutée.'); reload(); }
+  });
+  $$('[data-pc-edit]').forEach(b => b.onclick = async () => {
+    const d = documents.find(x => String(x.id) === b.dataset.pcEdit);
+    const ok = await modal({ title: `Pièce n° ${d.num}`, confirm: 'Enregistrer', body: pieceForm(d),
+      onSubmit: (x, f) => api(`/cases/${encodeURIComponent(c.number)}/documents/${d.id}`, { method: 'PATCH', body: { nature: x.nature, fact_date: x.fact_date || null, label: x.label, internal: !!f.elements.internal?.checked } }) });
+    if (ok) { toast('Pièce modifiée.'); reload(); }
+  });
+  $$('[data-pc-del]').forEach(b => b.onclick = async () => {
+    const d = documents.find(x => String(x.id) === b.dataset.pcDel);
+    if (!(await confirmModal(`Retirer la pièce n° ${d.num} ?`, `« ${d.label || d.filename} » sera supprimée définitivement du dossier. Les autres pièces gardent leur numéro.`, { confirm: 'Retirer', danger: true }))) return;
+    try { await api(`/cases/${encodeURIComponent(c.number)}/documents/${d.id}`, { method: 'DELETE' }); toast('Pièce retirée.'); reload(); } catch (err) { toast(err.message, 'error'); }
+  });
 
   $('#accept')?.addEventListener('click', e => withLoading(e.currentTarget, async () => {
     try { await api(`/cases/${c.number}/accept`, { method: 'POST' }); toast('Dossier accepté.'); reload(); } catch (err) { toast(err.message, 'error'); }

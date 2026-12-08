@@ -164,6 +164,17 @@ export async function addChild(kind, caseId, row) {
   forget(`${kind}/${caseId}`);
   return full;
 }
+// Modifie ou retire un élément d'une sous-collection (ex. une pièce du dossier)
+export async function updateChild(kind, caseId, id, fields) {
+  const body = {};
+  for (const [k, v] of Object.entries(fields)) body[k] = v === undefined ? null : v;
+  await rtdb.patch(`${kind}/${caseId}/${id}`, body);
+  forget(`${kind}/${caseId}`);
+}
+export async function removeChild(kind, caseId, id) {
+  await rtdb.del(`${kind}/${caseId}/${id}`);
+  forget(`${kind}/${caseId}`);
+}
 export const addEvent = (caseId, e) => addChild('events', caseId, { internal: false, ...e });
 
 // ── Disponibilités

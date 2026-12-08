@@ -1671,3 +1671,12 @@ table.compta td:not(:first-child), table.compta th:not(:first-child) { text-alig
   .rl-tools { margin-left: auto; }
   .rl-bar .rl-actions { margin-left: 0; width: 100%; }
 }
+
+/* Pièces du dossier : numéro d'ordre, nature, actions de l'équipe */
+.pc-list { display: grid; gap: 0; }
+.pc-item { display: flex; align-items: flex-start; gap: 12px; padding: 12px 0; border-bottom: 1px solid var(--line-soft); }
+.pc-num { flex: none; min-width: 30px; height: 30px; padding: 0 6px; display: grid; place-items: center; border: 1px solid var(--bronze-lo); color: var(--bronze); font-weight: 600; font-size: .85rem; }
+.pc-main { flex: 1; min-width: 0; display: grid; gap: 4px; }
+.pc-meta { font-size: .8rem; line-height: 1.6; }
+.pc-tools { flex: none; display: flex; gap: 2px; }
+@media (max-width: 640px) { .pc-item { flex-wrap: wrap; } .pc-tools { width: 100%; justify-content: flex-end; } }
