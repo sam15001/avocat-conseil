@@ -138,11 +138,12 @@ async function show() {
     const box = big ? { top: Math.max(r.top, 70), left: r.left, width: r.width, height: Math.min(r.height, innerHeight - Math.max(r.top, 70) - 10) } : r;
     Object.assign(hl.style, { top: `${box.top - 6}px`, left: `${box.left - 6}px`, width: `${box.width + 12}px`, height: `${box.height + 12}px` });
     const w = Math.min(360, innerWidth - 24);
+    tip.style.width = `${w}px`;
     let top = big ? innerHeight - tip.offsetHeight - 20 : r.bottom + 14, left = Math.min(Math.max(12, r.left), innerWidth - w - 12);
     if (!big && top + tip.offsetHeight > innerHeight - 10) top = Math.max(12, r.top - tip.offsetHeight - 14);
     Object.assign(tip.style, { top: `${top}px`, left: `${left}px`, width: `${w}px` });
   };
-  setTimeout(place, 350); place();
+  place(); setTimeout(place, 350); setTimeout(place, 900);
   const onMove = () => place();
   addEventListener('scroll', onMove, { passive: true }); addEventListener('resize', onMove);
   const cleanup = () => { removeEventListener('scroll', onMove); removeEventListener('resize', onMove); };
