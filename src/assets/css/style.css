@@ -1591,3 +1591,27 @@ table.compta td:not(:first-child), table.compta th:not(:first-child) { text-alig
 .pg-row:first-child { border-top: 0; }
 .pg-thumb img { width: 64px; height: 90px; object-fit: cover; border: 1px solid var(--line); background: #fff; display: block; }
 .pg-main { flex: 1; min-width: 0; }
+
+/* Mes notes : classement par dossier */
+.nd-layout { display: grid; grid-template-columns: 290px 1fr; gap: 20px; align-items: start; }
+.nd-side { position: sticky; top: 90px; max-height: calc(100vh - 120px); overflow: auto; padding: 14px; }
+.nd-item { display: flex; flex-direction: column; gap: 2px; width: 100%; text-align: left; background: none; border: 1px solid transparent; border-left: 2px solid transparent; padding: 10px 12px; color: var(--paper); cursor: pointer; font: inherit; }
+.nd-item:hover { background: rgba(176, 141, 87, .06); }
+.nd-item.is-on { border-left-color: var(--bronze); background: rgba(176, 141, 87, .1); }
+.nd-item.is-closed { opacity: .65; }
+.nd-top { display: flex; justify-content: space-between; align-items: center; font-size: .86rem; }
+.nd-count { min-width: 22px; text-align: center; font-size: .72rem; padding: 1px 6px; border: 1px solid var(--bronze-lo); color: var(--bronze-hi); }
+.nd-title { font-size: .9rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.nd-sub { font-size: .76rem; color: var(--paper-dim); }
+.nd-head { margin-bottom: 18px; }
+.nd-kpis { display: flex; gap: 18px; flex-wrap: wrap; margin-top: 14px; font-size: .85rem; color: var(--paper-dim); }
+.nd-kpis b { color: var(--paper); font-size: 1.05rem; }
+.nd-cols { display: grid; grid-template-columns: minmax(0, 1fr) 320px; gap: 20px; align-items: start; }
+.nd-h { font-family: var(--sans); font-size: .78rem; letter-spacing: .14em; text-transform: uppercase; color: var(--bronze); margin: 0 0 10px; }
+.nd-box { padding: 12px 14px; margin-bottom: 12px; font-size: .88rem; }
+.nd-timeline { list-style: none; margin: 0; padding: 0 0 0 4px; border-left: 1px solid var(--line); }
+.nd-timeline li { display: flex; gap: 10px; padding: 0 0 14px 12px; position: relative; font-size: .88rem; }
+.nd-timeline li.is-internal p { color: var(--paper-dim); }
+.nd-ic { width: 20px; flex: none; }
+@media (max-width: 1100px) { .nd-cols { grid-template-columns: 1fr; } }
+@media (max-width: 820px) { .nd-layout { grid-template-columns: 1fr; } .nd-side { position: static; max-height: 320px; } }
