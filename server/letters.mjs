@@ -2,6 +2,7 @@
 // sans prix ni circuit de signature. L'avocat compose son document en sections (un titre + un texte) ; le PDF reprend
 // la charte des actes du cabinet (bandeau, filigrane, pied de page numéroté) et se termine par sa signature.
 import site from '../site.config.mjs';
+import { SITE_URL } from './config.mjs';
 
 const MONTHS = ['janvier', 'février', 'mars', 'avril', 'mai', 'juin', 'juillet', 'août', 'septembre', 'octobre', 'novembre', 'décembre'];
 const dateFr = iso => { const [y, m, d] = String(iso).slice(0, 10).split('-'); return `${Number(d) === 1 ? '1er' : Number(d)} ${MONTHS[Number(m) - 1]} ${y}`; };
@@ -9,6 +10,9 @@ const dateFr = iso => { const [y, m, d] = String(iso).slice(0, 10).split('-'); r
 const clean = s => String(s ?? '').replace(/[  ]/g, ' ').replace(/[^\x20-\x7E¡-ÿ€‘’“”«»–—…•œŒŠšŽžŸ]/g, '').trim();
 
 export const LETTER_KINDS = ['Courrier', 'Mise en demeure', 'Note', 'Attestation', 'Conclusions', 'Requête', 'Compte rendu', 'Contrat', 'Convention', 'Autre document'];
+
+// Mention officielle (pied de chaque page) : document émis par le cabinet, authenticité vérifiable en ligne
+export const officialMention = ref => `Document officiel émis par ${site.name || 'Dominion Law Firm'} — authenticité vérifiable sur ${SITE_URL().replace(/^https?:\/\//, '')}/verifier.html avec la référence ${ref}`;
 
 export async function letterPdf(l) {
   const { PDFDocument, StandardFonts, rgb } = await import('pdf-lib');
@@ -152,6 +156,8 @@ export async function letterPdf(l) {
     const t = `${clean(site.name)}  ·  ${ref}  ·  Page ${i + 1} / ${pages.length}`;
     p.drawRectangle({ x: M, y: 42, width: CW, height: 0.6, color: GOLD });
     p.drawText(t, { x: W / 2 - F.r.widthOfTextAtSize(t, 7) / 2, y: 28, size: 7, font: F.r, color: MUTED });
+    const o = clean(officialMention(ref));
+    p.drawText(o, { x: W / 2 - F.i.widthOfTextAtSize(o, 6.5) / 2, y: 17, size: 6.5, font: F.i, color: MUTED });
   });
   return Buffer.from(await pdf.save());
 }

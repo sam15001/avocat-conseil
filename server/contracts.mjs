@@ -285,7 +285,10 @@ export async function contractPdf(c) {
   page.drawText(foot, { x: W / 2 - F.r.widthOfTextAtSize(foot, 7.5) / 2, y, size: 7.5, font: F.r, color: MUTED });
 
   const pages = pdf.getPages();
-  pages.forEach((p, i) => { const t = `${c.ref}  ·  Page ${i + 1} / ${pages.length}`; p.drawText(t, { x: W - M - F.r.widthOfTextAtSize(t, 7), y: 28, size: 7, font: F.r, color: MUTED }); });
+  const { officialMention } = await import('./letters.mjs');
+  const om = clean(officialMention(c.ref));
+  pages.forEach((p, i) => { const t = `${c.ref}  ·  Page ${i + 1} / ${pages.length}`; p.drawText(t, { x: W - M - F.r.widthOfTextAtSize(t, 7), y: 28, size: 7, font: F.r, color: MUTED });
+    p.drawText(om, { x: M, y: 16, size: 6.5, font: F.i || F.r, color: MUTED }); });
   return Buffer.from(await pdf.save());
 }
 

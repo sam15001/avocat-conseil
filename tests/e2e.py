@@ -2,6 +2,7 @@
 Prérequis : npm run dev (port 8888) + node tests/mock-discord.mjs (port 9999), base vide.
 Usage : python3 tests/e2e.py <dossier_captures> <clé_privée_ed25519_hex>
 """
+import re
 import json, sys, time, urllib.request, os
 from datetime import date, timedelta, datetime
 from playwright.sync_api import sync_playwright
@@ -1989,6 +1990,10 @@ with sync_playwright() as p:
     st, pv_ = api(c, f"/appointments/{cvx_['id']}/print", 'POST', {})
     check('… impression GTA de la convocation (image PNG par page)', st == 200 and urllib.request.urlopen(pv_['pages'][0] if pv_['pages'][0].startswith('http') else BASE + pv_['pages'][0]).headers.get('content-type') == 'image/png', (st, pv_))
     check('… boutons « PDF » et « Impression GTA » dans l’espace client', c.locator(f"[data-print-gta='A{cvx_['id']}']").count() == 1)
+    check('Mention officielle en pied de page : document émis par le cabinet, vérifiable avec sa référence', 'Document officiel émis par' in tpdf_ and 'verifier.html' in tpdf_ and 'AC-CV-' in tpdf_, tpdf_[-300:])
+    vr_ = urllib.request.urlopen(BASE + f"/api/verify?code=AC-CV-{cvx_['id']:04d}")
+    vj_ = json.loads(vr_.read())
+    check('… la page « Vérifier un acte » reconnaît la convocation', vj_.get('kind') == 'convocation' and vj_.get('valid'), vj_)
     for x_ in api(a1, '/lawyer/appointments')[1]['appointments']:
         if x_.get('kind') == 'convocation':
             if x_['status'] in ('confirme', 'convocation', 'report_demande'): api(a1, f"/appointments/{x_['id']}/cancel", 'POST')
@@ -2028,6 +2033,8 @@ with sync_playwright() as p:
     rl_ = next((x for x in (gl_ or {}).get('docs', []) if x.get('letter_id') == lt_['letter']['id']), {})
     check('Archives : la rédaction libre est rangée chez le client de son dossier, avec le n° et le nom du dossier', st == 201 and gl_ and gl_['id'] == f"p{cu_['id']}" and rl_.get('case_number') == cn_ and rl_.get('case_client') and rl_.get('category') == 'Rédaction libre', (st, gl_ and gl_['id'], rl_))
     check('… sans dossier : « Archive générale du cabinet »', any(g['kind'] == 'cabinet' and any(x.get('letter_id') == lt2_['letter']['id'] for x in g['docs']) for g in ga2_))
+    vj2_ = json.loads(urllib.request.urlopen(BASE + f"/api/verify?code={lt_['letter']['ref']}").read())
+    check('« Vérifier un acte » reconnaît les documents de rédaction libre', vj2_.get('kind') == 'letter' and vj2_.get('valid'), vj2_)
     check('… les contrats rattachés à un dossier affichent aussi le dossier', any(x.get('case_number') == cn_ and not x.get('letter_id') for g in ga2_ for x in g['docs']))
     check('… le client ne voit pas les rédactions libres du cabinet', not any(x.get('letter_id') for g in api(c, '/doc-archives')[1]['groups'] for x in g['docs']))
     st, pl_ = api(a1, f"/lawyer/letters/{lt_['letter']['id']}/print", 'POST', {})
@@ -2235,7 +2242,7 @@ with sync_playwright() as p:
     api(a1, f"/admin/contracts/{ke['contract']['id']}/validate", 'POST')
     check('Contrat validé : l’auteur ne peut plus le modifier, la direction oui', api(c, f"/contracts/{ke['contract']['id']}/edit")[0] == 404 and api(d, f"/contracts/{ke['contract']['id']}/edit")[0] == 200)
     st, kt = api(d, '/contracts', 'POST', {**base, 'employer_name': 'Tony Castellano', 'employer_title': 'Gérant', 'employee': {**base['employee'], 'discord_id': ''}})
-    tkt = flat(pdf_text(d, f"/contracts/{kt['contract']['id']}/pdf"))
+    tkt = re.sub(r'(?<= )[A-Z&] (?=[A-Za-zÀ-ÿ])', '', flat(pdf_text(d, f"/contracts/{kt['contract']['id']}/pdf")))  # lettres du filigrane intercalées
     check('Signataire pour l’entreprise choisi (Tony Castellano, gérant) : dans le contrat et la signature', st == 201 and 'représentée par Tony Castellano' in tkt and tkt.count('Tony Castellano') >= 2, tkt[:500])
     check('… repris dans le formulaire de modification', api(d, f"/contracts/{kt['contract']['id']}/edit")[1]['contract']['employer_name'] == 'Tony Castellano')
     c.goto(BASE + '/espace-client.html#contrats'); c.reload(); c.wait_for_selector('[data-edit-ct]')

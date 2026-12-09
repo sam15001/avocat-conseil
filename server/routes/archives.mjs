@@ -90,5 +90,12 @@ route('GET', '/api/verify', async ({ query }) => {
   const c = (await all('contracts')).find(x => String(x.ref || '').toUpperCase() === code);
   if (c) return json({ valid: c.status === 'valide', kind: 'contract', code: c.ref, title: titleOf(c), company: c.company, date: c.created_at?.slice(0, 10),
     status: { valide: 'Signé et validé par le cabinet', signature: 'En attente de signature', validation: 'En attente de validation du cabinet', refuse: 'Refusé' }[c.status] || c.status });
+  // Rédaction libre (AC-RL-…) et convocations (AC-CV-…)
+  const l = (await all('lawyer_letters')).find(x => String(x.ref || '').toUpperCase() === code);
+  if (l) return json({ valid: true, kind: 'letter', code: l.ref, title: `${l.kind || 'Document'} — ${l.title}`, date: l.date || l.created_at?.slice(0, 10), lawyer: l.signer || l.author || null, status: 'Document émis par le cabinet' });
+  const m = code.match(/^AC-CV-0*(\d+)$/);
+  const ap = m ? await get('appointments', Number(m[1])) : null;
+  if (ap && ap.kind === 'convocation') return json({ valid: !['annule', 'refuse'].includes(ap.status), kind: 'convocation', code, title: 'Convocation à un rendez-vous', date: ap.date,
+    status: { convocation: 'Convocation envoyée, réponse attendue', report_demande: 'Report demandé', confirme: 'Rendez-vous confirmé', refuse: 'Refusée par le client', annule: 'Annulée', termine: 'Rendez-vous tenu' }[ap.status] || ap.status });
   return json({ valid: false, kind: null });
 });
