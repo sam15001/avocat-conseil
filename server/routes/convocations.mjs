@@ -175,3 +175,57 @@ export async function convocationComponent(interaction) {
     return { type: 7, data: { content: msg, components: [] } };
   } catch (e) { return eph(e.message || 'Action impossible.'); }
 }
+
+// ── Convocation en PDF (lettre au nom du cabinet) et impression en jeu (une image par page)
+export async function convocationLetter(a) {
+  const [client, lawyer, k] = await Promise.all([get('users', a.client_id), get('lawyers', a.lawyer_id), a.case_id ? get('cases', a.case_id) : null]);
+  const fiche = client?.fiche || {};
+  const name = [fiche.first_name, fiche.last_name].filter(Boolean).join(' ') || who(client);
+  const confirmed = a.status === 'confirme';
+  return {
+    kind: 'Convocation', ref: `AC-CV-${String(a.id).padStart(4, '0')}`, title: 'Convocation à un rendez-vous',
+    object: a.reason, case_number: k?.number || '',
+    recipient: [name, fiche.address || null, client?.phone ? `Tél. ${client.phone}` : null].filter(Boolean).join('\n'),
+    place: 'Los Santos', date: String(a.created_at || now()).slice(0, 10),
+    intro: `Madame, Monsieur,\n\nNous vous prions de bien vouloir vous présenter au rendez-vous ci-dessous${k ? `, dans le cadre de votre dossier ${k.number}` : ''}.`,
+    sections: [
+      { title: 'Date et heure', text: `${formatDateFr(a.date, a.time)}${a.duration ? ` (durée prévue : ${a.duration} minutes)` : ''}` },
+      { title: 'Lieu', text: placeOf(a) },
+      { title: 'Objet', text: a.reason },
+      { title: 'Votre réponse', text: confirmed ? 'Vous avez confirmé votre présence. En cas d’empêchement, demandez un report depuis votre espace client ou sur Discord dès que possible.'
+        : 'Merci de confirmer votre présence, de demander un report ou de refuser depuis votre espace client sur le site du cabinet (rubrique Rendez-vous) ou avec les boutons reçus sur Discord.' }
+    ],
+    closing: 'Nous vous prions d’agréer, Madame, Monsieur, l’expression de nos salutations distinguées.',
+    signer: lawyer?.display_name || 'Dominion Law Firm', signer_title: 'Avocat', annexes: [], pieces: []
+  };
+}
+async function apptFor(id, user) {
+  const a = await get('appointments', int(id, 'id'));
+  if (!a || !(a.client_id === user.id || a.lawyer_id === user.id || user.role >= 2)) fail(404, 'Rendez-vous introuvable.');
+  return a;
+}
+route('GET', '/api/appointments/:id/pdf', async ({ params, user }) => {
+  const a = await apptFor(params.id, user);
+  const { letterPdf } = await import('../letters.mjs');
+  const pdf = await letterPdf(await convocationLetter(a));
+  return new Response(pdf, { headers: { 'content-type': 'application/pdf', 'content-disposition': `inline; filename="convocation-${a.id}.pdf"`, 'cache-control': 'private, no-store' } });
+}, { auth: 'user' });
+route('POST', '/api/appointments/:id/print', async ({ req, params, user }) => {
+  const a = await apptFor(params.id, user);
+  const b = await readJson(req).catch(() => ({}));
+  const { newPrintToken, versionOf, pageCount } = await import('../print-pages.mjs');
+  const { letterPdf } = await import('../letters.mjs');
+  let token = a.print_token;
+  if (!token || (b.reset && (a.lawyer_id === user.id || user.role >= 2))) { token = newPrintToken(); await update('appointments', a.id, { print_token: token }); }
+  const cur = { ...a, print_token: token, updated_at: `${a.date}${a.time}${a.status}` }, v = versionOf(cur);
+  const L = await convocationLetter(a);
+  const n = await pageCount(`A${a.id}.${v}`, () => letterPdf(L));
+  const { SITE_URL } = await import('../config.mjs');
+  return json({ ref: L.ref, title: `Convocation du ${formatDateFr(a.date, a.time)}`, version: v, pages: Array.from({ length: n }, (_, i) => `${SITE_URL() || ''}/api/print/${token}.${v}/${i + 1}.png`) });
+}, { auth: 'user' });
+export async function convocationForPrint(token) {
+  const a = (await all('appointments')).find(x => x.print_token === token);
+  if (!a) return null;
+  const { letterPdf } = await import('../letters.mjs');
+  return { key: `A${a.id}`, item: { ...a, updated_at: `${a.date}${a.time}${a.status}` }, pdf: async () => letterPdf(await convocationLetter(a)) };
+}

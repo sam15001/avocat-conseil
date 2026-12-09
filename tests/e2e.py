@@ -1983,6 +1983,12 @@ with sync_playwright() as p:
     c.goto(BASE + '/espace-client.html#rendez-vous'); c.reload(); c.wait_for_selector('[data-r^="accept:"]')
     check('Espace client : convocation à accepter, reporter ou refuser', 'convocation' in c.inner_text('#panel-rendez-vous' if c.locator('#panel-rendez-vous').count() else 'main').lower() and c.locator('[data-r^="report:"]').count() >= 1)
     c.screenshot(path=f'{SHOTS}/89-client-convocation.png')
+    cvx_ = next(x for x in api(c, '/appointments')[1]['appointments'] if x.get('kind') == 'convocation')
+    tpdf_ = flat(pdf_text(c, f"/api/appointments/{cvx_['id']}/pdf".replace('/api', '', 1)))
+    check('Convocation en PDF : date, lieu, objet, signée par l’avocat', 'CONVOCATION' in tpdf_.upper() and 'DATE ET HEURE' in tpdf_.upper() and 'LIEU' in tpdf_.upper() and cvx_['reason'][:15] in tpdf_, tpdf_[:400])
+    st, pv_ = api(c, f"/appointments/{cvx_['id']}/print", 'POST', {})
+    check('… impression GTA de la convocation (image PNG par page)', st == 200 and urllib.request.urlopen(pv_['pages'][0] if pv_['pages'][0].startswith('http') else BASE + pv_['pages'][0]).headers.get('content-type') == 'image/png', (st, pv_))
+    check('… boutons « PDF » et « Impression GTA » dans l’espace client', c.locator(f"[data-print-gta='A{cvx_['id']}']").count() == 1)
     for x_ in api(a1, '/lawyer/appointments')[1]['appointments']:
         if x_.get('kind') == 'convocation':
             if x_['status'] in ('confirme', 'convocation', 'report_demande'): api(a1, f"/appointments/{x_['id']}/cancel", 'POST')

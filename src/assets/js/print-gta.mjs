@@ -9,7 +9,7 @@ const copy = async (text, msg) => {
 };
 
 export async function printGta(id) {
-  const ep = String(id).startsWith('L') ? `/lawyer/letters/${String(id).slice(1)}/print` : `/contracts/${id}/print`; // L… : rédaction libre
+  const ep = String(id).startsWith('L') ? `/lawyer/letters/${String(id).slice(1)}/print` : String(id).startsWith('A') ? `/appointments/${String(id).slice(1)}/print` : `/contracts/${id}/print`; // L… : rédaction libre, A… : convocation
   let r = await api(ep, { method: 'POST', body: {} });
   const list = () => r.pages.map((u, i) => `<div class="pg-row">
       <a href="${esc(abs(u))}" target="_blank" rel="noopener" class="pg-thumb"><img src="${esc(abs(u))}" alt="Page ${i + 1}" loading="lazy"></a>

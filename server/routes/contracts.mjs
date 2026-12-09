@@ -393,7 +393,7 @@ route('GET', '/api/print/:key/:page', async ({ params }) => {
   let c = (await listContracts()).find(k => k.print_token === token), key, pdf;
   if (c) { key = String(c.id); pdf = () => contractPdf(c); }
   else {
-    const L = await (await import('./letters.mjs')).letterForPrint(token);
+    const L = await (await import('./letters.mjs')).letterForPrint(token) || await (await import('./convocations.mjs')).convocationForPrint(token);
     if (!L) fail(404, 'Adresse d’impression invalide ou révoquée.');
     c = { ...L.item, ref: L.item.ref }; key = L.key; pdf = L.pdf;
   }

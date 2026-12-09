@@ -1,3 +1,4 @@
+import './print-gta.mjs';
 // Espace client (citoyen)
 import './fiche.mjs';
 import { respondModal, rdvPill, placeOf } from './convocation.mjs';
@@ -208,7 +209,7 @@ const loaders = {
     const row = (a, live) => `<div class="appt${a.status === 'convocation' ? ' is-ask' : ''}"><div class="t">${esc(a.time)}</div>
       <div class="w"><b>${esc(fmtDay(a.date))}</b> avec ${esc(a.lawyer_name)}${a.case_number ? ` · <a href="/dossier.html?n=${a.case_number}">${esc(a.case_number)}</a>` : ''}${a.kind === 'convocation' ? ' <span class="pill s-attente_docs">Convocation</span>' : ''}
         <small>${placeOf(a) ? `📍 ${esc(placeOf(a))} — ` : ''}${esc(a.reason || '')}${a.status === 'report_demande' ? '<br>Votre demande de report est transmise : votre avocat va vous proposer une autre date.' : ''}</small></div>
-      <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center">${live ? acts(a) : `<span class="pill ${a.status === 'confirme' ? 's-cloture' : ''}">${{ confirme: 'Passé', annule: 'Annulé', termine: 'Terminé', refuse: 'Refusé' }[a.status] || esc(a.status)}</span>`}</div></div>`;
+      <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center">${a.kind === 'convocation' ? `<a class="btn btn-quiet btn-sm" href="/api/appointments/${a.id}/pdf" target="_blank" rel="noopener">PDF</a><button type="button" class="btn btn-quiet btn-sm" data-print-gta="A${a.id}">Impression GTA</button>` : ''}${live ? acts(a) : `<span class="pill ${a.status === 'confirme' ? 's-cloture' : ''}">${{ confirme: 'Passé', annule: 'Annulé', termine: 'Terminé', refuse: 'Refusé' }[a.status] || esc(a.status)}</span>`}</div></div>`;
     p.innerHTML = `${asks.length ? `<div class="cf-note" style="margin:0 0 18px">📨 Vous avez ${asks.length} convocation${asks.length > 1 ? 's' : ''} en attente de réponse : acceptez, demandez un report ou refusez.</div>` : ''}
       <div class="card-head"><h2 style="margin:0;font-size:1.6rem">À venir</h2><a class="btn btn-sm" href="/rendez-vous.html">Nouveau rendez-vous</a></div>
       ${upcoming.length ? upcoming.map(a => row(a, true)).join('') : '<p class="muted">Aucun rendez-vous à venir.</p>'}
