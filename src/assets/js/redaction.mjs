@@ -31,7 +31,7 @@ const PLANS = {
 };
 const blank = (me, plan = 'vierge') => ({ id: null, ref: null, kind: PLANS[plan].kind, title: PLANS[plan].title || '', object: '', recipient: '', place: 'Los Santos', date: ymd(new Date()), case_number: '', owner: '',
   intro: '', sections: PLANS[plan].sections.map(x => Array.isArray(x) ? { title: x[0], text: x[1] } : { title: x, text: '' }), closing: '', signer: me.rp_name || me.name || '', signer_title: 'Avocat' });
-const payload = d => ({ kind: d.kind, title: d.title, object: d.object, recipient: d.recipient, place: d.place, date: d.date, case_number: d.case_number, owner: d.owner || '', ...(Array.isArray(d.links) ? { links: d.links } : {}),
+const payload = d => ({ discord_channel: d.discord_channel || '', discord_user: d.discord_user || '', kind: d.kind, title: d.title, object: d.object, recipient: d.recipient, place: d.place, date: d.date, case_number: d.case_number, owner: d.owner || '', ...(Array.isArray(d.links) ? { links: d.links } : {}),
   intro: d.intro, sections: d.sections, closing: d.closing, signer: d.signer, signer_title: d.signer_title, ref: d.ref || undefined });
 
 async function pdfBlob(path, body) {
@@ -176,6 +176,10 @@ export async function redactionPanel(p, me) {
         ${F('closing', 'Formule de fin (facultatif)', A('closing', 2, 'maxlength="2000" placeholder="Nous vous prions d’agréer, Monsieur, l’expression de nos salutations distinguées."'))}
         <div class="form-row">${F('signer', 'Signataire', I('signer', 'maxlength="80"'))}${F('signer_title', 'Qualité', I('signer_title', 'maxlength="80"'))}</div>
       </div></div>
+      <div class="card" style="margin-top:22px"><h3 style="margin:0 0 4px">Envoyer sur Discord</h3>
+        <p class="hint" style="margin:0 0 12px">Le PDF est publié dans le salon et/ou envoyé en message privé. Laissez vide pour utiliser le salon espace client et le compte Discord du client rattaché.</p>
+        <div class="form-row">${F('discord_channel', 'Salon Discord (facultatif)', I('discord_channel', 'maxlength="120" inputmode="numeric" placeholder="ID ou lien du salon"'))}${F('discord_user', 'Identifiant Discord (facultatif)', I('discord_user', 'maxlength="22" inputmode="numeric" placeholder="ID du destinataire, message privé"'))}</div>
+        <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-top:8px"><button class="btn btn-sm" data-send>Envoyer sur Discord</button>${(d.sent || []).length ? `<span class="muted" style="font-size:.85rem">Dernier envoi : ${esc(new Date(d.sent.at(-1).at).toLocaleString('fr-FR'))} par ${esc(d.sent.at(-1).by || '')}</span>` : ''}</div></div>
       <div class="rl-bar rl-bar-end"><button class="btn btn-ghost" data-preview>Aperçu PDF</button><button class="btn" data-save>Enregistrer</button></div></div>`;
     $$('[data-f]', p).forEach(inp => { inp.oninput = inp.onchange = () => { d[inp.dataset.f] = inp.value; keep(); }; });
     // Dossier : liste des dossiers accessibles, avec recherche
@@ -214,6 +218,15 @@ export async function redactionPanel(p, me) {
       } catch (err) { toast(err.message, 'error'); } finally { b.disabled = false; }
     };
     // Aperçu : un document enregistré est d'abord mis à jour, pour montrer ses pièces en annexe
+    $('[data-send]', p).onclick = async e => {
+      const btn = e.currentTarget; btn.disabled = true;
+      try {
+        if ((dirty || !d.id) && !await save()) return;
+        const r = await api(`/lawyer/letters/${d.id}/send`, { method: 'POST' });
+        const parts = [r.channel && (r.channel.ok ? 'publié dans le salon' : `salon refusé (${r.channel.reason || 'accès'})`), r.member && (r.member.ok ? 'envoyé en message privé' : 'message privé impossible (personne absente du serveur ou MP fermés)')].filter(Boolean);
+        toast(`${r.from ? `${r.from} : ` : ''}${parts.join(' · ')}.`, (r.channel && !r.channel.ok) || (r.member && !r.member.ok) ? 'error' : undefined);
+      } catch (err) { toast(err.message, 'error'); } finally { btn.disabled = false; }
+    };
     $$('[data-preview]', p).forEach(b => b.onclick = async () => {
       const w = window.open('', '_blank');
       try {

@@ -29,12 +29,21 @@ function clean(b) {
     date, case_number: (str(b.case_number, 'Dossier', { max: 30, optional: true }) || '').toUpperCase(),
     owner: /^[pc]\d{1,9}$/.test(String(b.owner || '')) ? String(b.owner) : '',
     links: linksOf(b),
+    discord_channel: snowflake(b.discord_channel, 'Salon Discord'),
+    discord_user: snowflake(b.discord_user, 'Identifiant Discord'),
     intro: str(b.intro, 'Introduction', { max: 4000, optional: true }) || '',
     sections,
     closing: str(b.closing, 'Formule de fin', { max: 2000, optional: true }) || '',
     signer: str(b.signer, 'Signataire', { max: 80, optional: true }) || '',
     signer_title: str(b.signer_title, 'Qualité du signataire', { max: 80, optional: true }) || 'Avocat'
   };
+}
+// Salon ou membre Discord (facultatifs) : identifiant, ou lien du salon collé tel quel
+function snowflake(v, label) {
+  const raw = String(v ?? '').trim(); if (!raw) return '';
+  const id = (raw.match(/(\d{15,22})\/?$/) || [])[1];
+  if (!id) fail(400, `${label} : 15 à 22 chiffres (clic droit › Copier l’identifiant).`);
+  return id;
 }
 // Rattachements d'un document : plusieurs dossiers possibles (n° d'affaire AC-…, dossier client p<id> ou entreprise c<id>).
 // Le premier est repris dans case_number / owner (compatibilité, affichage principal).
@@ -263,4 +272,34 @@ route('PUT', '/api/lawyer/letters/:id/case', async ({ req, params, user }) => {
   const first = links[0] || '';
   const o = /^[pc]/.test(first) ? await ownerOf(first) : null;
   return json({ ok: true, links, case_number: o ? null : first || null, owner: o?.key || null, owner_name: o?.name || null });
+}, { auth: 1 });
+
+// ── Envoyer le document sur Discord : PDF dans le salon et/ou en message privé.
+// Sans salon ni identifiant saisis : ceux du client du premier dossier rattaché (salon espace client, compte Discord).
+route('POST', '/api/lawyer/letters/:id/send', async ({ params, user }) => {
+  const l = await mine(params.id, user);
+  let channel = l.discord_channel || '', member = l.discord_user || '', from = null;
+  if (!channel && !member) {
+    const first = letterLinks(l)[0] || '';
+    let u = null, co = null;
+    if (/^p\d+$/.test(first)) u = await get('users', Number(first.slice(1)));
+    else if (/^c\d+$/.test(first)) { const { getCompany } = await import('../companies.mjs'); co = await getCompany(Number(first.slice(1))); }
+    else if (first) { const k = (await all('cases')).find(x => x.number === first); if (k?.company_id) { const { getCompany } = await import('../companies.mjs'); co = await getCompany(k.company_id); } else if (k) u = await get('users', k.client_id); }
+    if (u) { channel = u.channel_id || ''; member = /^\d{15,22}$/.test(u.discord_id || '') ? u.discord_id : ''; from = u.rp_name || u.global_name || u.username; }
+    if (co) { channel = co.channel_id || ''; from = co.name; }
+  }
+  if (!channel && !member) fail(400, 'Indiquez un salon Discord ou un identifiant Discord, ou rattachez le document à un client qui a un salon.');
+  const { sendFile, dmFile } = await import('../discord.mjs');
+  const pdf = await letterPdf({ ...view(l, user), annexes: [] });
+  const name = `${l.ref}.pdf`;
+  const embed = { color: 0xB08D57, title: `${l.kind || 'Document'} — ${l.title}`, description: `${l.object ? `**Objet :** ${l.object}\n` : ''}Document du cabinet **Dominion Law Firm**, référence **${l.ref}**.\nAuthenticité vérifiable sur le site, page « Vérifier un acte ».`, footer: { text: 'Dominion Law Firm - Avocat & Conseil' } };
+  const res = {};
+  if (channel) res.channel = await sendFile(channel, { embeds: [embed] }, name, pdf);
+  // En message privé, la copie dans le salon espace client est automatique : on évite le doublon si ce salon vient d'être servi
+  if (member) res.member = await dmFile(member, { embeds: [embed] }, name, pdf);
+  const okC = res.channel ? !!res.channel.ok : null, okM = res.member ? !!(res.member.ok ?? res.member.id) : null;
+  const log = [...(Array.isArray(l.sent) ? l.sent : Object.values(l.sent || {})), { at: now(), by: who(user), channel: channel || null, member: member || null, ok_channel: okC, ok_member: okM }].slice(-20);
+  await update('lawyer_letters', l.id, { sent: log });
+  const { channelFailure } = await import('../company-channel.mjs');
+  return json({ channel: channel ? { id: channel, ok: okC, reason: okC ? null : channelFailure(res.channel) } : null, member: member ? { id: member, ok: okM } : null, from });
 }, { auth: 1 });

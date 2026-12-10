@@ -28,6 +28,7 @@ async function historyModal(doc) {
 export async function archivesPanel(p, { staff = false } = {}) {
   p.innerHTML = '<span class="loader">Chargement</span>';
   let data = await api('/doc-archives');
+  if (staff) window.__archClients = await import('./case-pick.mjs').then(m => m.caseOptions()).then(o => o.clients || []).catch(() => []);
   const f = { q: '', cat: '', state: '', archived: false, company: '' };
   const cats = () => [...new Set(data.groups.flatMap(g => g.docs.map(d => d.family)))];
   const shell = () => {
@@ -37,8 +38,14 @@ export async function archivesPanel(p, { staff = false } = {}) {
       <div class="arch-tools">
         <label class="lib-search"><span class="sr-only">Rechercher un document</span><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
           <input type="search" id="ad-q" placeholder="Nom du document, référence, salarié…" autocomplete="off"></label>
-        ${staff ? `<select class="input" id="ad-co" aria-label="Client"><option value="">Tous les clients</option><option value="entreprise">Toutes les entreprises</option><option value="particulier">Tous les particuliers</option>
-          ${['entreprise', 'particulier', 'cabinet'].map(k => data.groups.some(g => g.kind === k) ? `<optgroup label="${{ entreprise: 'Entreprises', particulier: 'Clients particuliers', cabinet: 'Cabinet' }[k]}">${data.groups.filter(g => g.kind === k).map(g => `<option value="${g.id}">${esc(g.name)}</option>`).join('')}</optgroup>` : '').join('')}</select>` : ''}
+        ${staff ? (() => {
+          // Deux menus : Dossier : Entreprise / Dossier : Client (tous les clients du cabinet, même sans document encore)
+          const opts = kind => { const seen = new Set(), out = [];
+            for (const g of data.groups.filter(g => g.kind === kind)) { seen.add(String(g.id)); out.push([String(g.id), g.name, g.docs.length]); }
+            for (const c of (window.__archClients || []).filter(c => c.kind === kind)) { const id = kind === 'entreprise' ? c.key.slice(1) : c.key; if (!seen.has(id)) out.push([id, c.name, 0]); }
+            return out.sort((a, b) => a[1].localeCompare(b[1], 'fr')).map(([id, n, k]) => `<option value="${esc(id)}">${esc(n)}${k ? ` (${k})` : ''}</option>`).join(''); };
+          return `<select class="input ad-owner" id="ad-co" aria-label="Dossier : Entreprise"><option value="">Dossier : Entreprise — toutes</option>${opts('entreprise')}</select>
+          <select class="input ad-owner" id="ad-cl" aria-label="Dossier : Client"><option value="">Dossier : Client — tous</option>${opts('particulier')}<option value="cabinet">Archive générale du cabinet</option></select>`; })() : ''}
         <select class="input" id="ad-state" aria-label="Statut">${Object.entries(STATES).map(([k, l]) => `<option value="${k}">${l}</option>`).join('')}</select>
         <label class="check"><input type="checkbox" id="ad-arch"> Afficher les archivés</label>
       </div>
@@ -47,7 +54,7 @@ export async function archivesPanel(p, { staff = false } = {}) {
     $('#ad-q', p).oninput = e => { f.q = e.target.value; draw(); };
     $('#ad-state', p).onchange = e => { f.state = e.target.value; if (f.state === 'archive') { f.archived = true; $('#ad-arch', p).checked = true; } draw(); };
     $('#ad-arch', p).onchange = e => { f.archived = e.target.checked; draw(); };
-    $('#ad-co', p)?.addEventListener('change', e => { f.company = e.target.value; draw(); });
+    $$('.ad-owner', p).forEach(sel => sel.addEventListener('change', e => { $$('.ad-owner', p).forEach(x => { if (x !== sel) x.value = ''; }); f.company = e.target.value; draw(); }));
     $$('[data-cat]', p).forEach(b => b.onclick = () => { f.cat = b.dataset.cat; $$('[data-cat]', p).forEach(x => x.setAttribute('aria-selected', String(x === b))); draw(); });
   };
   const row = d => `<article class="arch-doc${d.archived ? ' is-archived' : ''}" data-doc="${d.id}">
