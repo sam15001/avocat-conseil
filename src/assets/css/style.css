@@ -1698,3 +1698,4 @@ table.compta td:not(:first-child), table.compta th:not(:first-child) { text-alig
 @media (max-width: 640px) { .sp-bar { grid-template-columns: 1fr; } }
 .arch-case { margin: 2px 0 4px; font-size: .86rem; } .arch-case a { color: var(--bronze-hi); }
 .case-pick { display: grid; gap: 6px; }
+.mc-row { border: 1px solid var(--line); padding: 10px 12px; margin-bottom: 10px; } .mc-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px; font-size: .86rem; }

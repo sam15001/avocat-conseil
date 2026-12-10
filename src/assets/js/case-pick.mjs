@@ -52,13 +52,40 @@ export function bindCaseField(root) {
     fillCases(cases.some(k => k.number === out.value) ? out.value : ''); sync(false);
   });
 }
+// Plusieurs rattachements (courriers, rédaction libre) : une ligne Client / Entreprise / Affaire par dossier, « + Ajouter un dossier »
+export async function multiCaseField(values = [], { id = 'mc' } = {}) {
+  const list = values.length ? values : [''];
+  const rows = await Promise.all(list.map((v, i) => caseField(v, { id: `${id}-${i}` })));
+  return `<div class="multi-case" data-mc="${id}" data-n="${list.length}">${rows.map((r, i) => `<div class="mc-row"><div class="mc-head"><b>Dossier ${i + 1}</b>${i ? '<button type="button" class="btn btn-quiet btn-sm" data-mc-rm>Retirer</button>' : ''}</div>${r}</div>`).join('')}
+    <button type="button" class="btn btn-ghost btn-sm" data-mc-add>+ Ajouter un dossier</button></div>`;
+}
+export const multiValues = root => [...root.querySelectorAll('.multi-case .case-pick input[type=hidden]')].map(i => i.value).filter(Boolean);
+// onChange(values) à chaque changement
+export function bindMultiCaseField(root, onChange = () => {}) {
+  const box = root.querySelector('.multi-case'); if (!box) return;
+  const fire = () => onChange(multiValues(root));
+  const wire = () => {
+    bindCaseField(box);
+    box.querySelectorAll('.case-pick input[type=hidden]').forEach(h => { h.onchange = fire; });
+    box.querySelectorAll('[data-mc-rm]').forEach(b => b.onclick = () => { b.closest('.mc-row').remove(); renumber(); fire(); });
+  };
+  const renumber = () => box.querySelectorAll('.mc-row .mc-head b').forEach((b, i) => { b.textContent = `Dossier ${i + 1}`; });
+  box.querySelector('[data-mc-add]').onclick = async () => {
+    const n = Number(box.dataset.n || 1); box.dataset.n = n + 1;
+    const html = await caseField('', { id: `${box.dataset.mc}-${n}` });
+    box.querySelector('[data-mc-add]').insertAdjacentHTML('beforebegin', `<div class="mc-row"><div class="mc-head"><b></b><button type="button" class="btn btn-quiet btn-sm" data-mc-rm>Retirer</button></div>${html}</div>`);
+    renumber(); wire();
+  };
+  wire();
+}
 // Fenêtre « Rattacher à un dossier » (archives) ; url : route PUT qui reçoit { case_number }
-export async function attachCaseModal({ title, current = '', url, clients = true }) {
-  const field = await caseField(current, { id: 'ac-case', attr: 'name="case_number"', clients });
+export async function attachCaseModal({ title, current = '', url, clients = true, links = null }) {
+  const multi = clients && Array.isArray(links);
+  const field = multi ? await multiCaseField(links, { id: 'ac-case' }) : await caseField(current, { id: 'ac-case', attr: 'name="case_number"', clients });
   return modal({ title: 'Rattacher à un dossier', confirm: 'Enregistrer', body: `<div class="form" style="gap:12px">
       <p class="muted" style="margin:0">${esc(title)}</p>
       <div class="field">${field}<p class="hint" style="display:none">« Dossier client » : rangé dans les archives du client, sans affaire précise. Une affaire : rangé chez son client et noté au journal interne de l’affaire. « Archive générale » : document du cabinet, sans client.</p></div></div>`,
-    onOpen: d => bindCaseField(d),
-    onSubmit: x => api(url, { method: 'PUT', body: { case_number: x.case_number || '' } })
-  }).then(r => { if (r?.ok) toast(r.case_number ? `Rattaché à l’affaire ${r.case_number}.` : r.owner_name ? `Rangé dans le dossier client de ${r.owner_name}.` : 'Rangé dans l’archive générale du cabinet.'); return r; });
+    onOpen: d => multi ? bindMultiCaseField(d) : bindCaseField(d),
+    onSubmit: (x, form) => api(url, { method: 'PUT', body: multi ? { links: multiValues(form) } : { case_number: x.case_number || '' } })
+  }).then(r => { if (r?.ok) toast(r.links?.length > 1 ? `Rangé dans ${r.links.length} dossiers.` : r.case_number ? `Rattaché à l’affaire ${r.case_number}.` : r.owner_name ? `Rangé dans le dossier client de ${r.owner_name}.` : 'Rangé dans l’archive générale du cabinet.'); return r; });
 }

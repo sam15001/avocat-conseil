@@ -31,7 +31,7 @@ const PLANS = {
 };
 const blank = (me, plan = 'vierge') => ({ id: null, ref: null, kind: PLANS[plan].kind, title: PLANS[plan].title || '', object: '', recipient: '', place: 'Los Santos', date: ymd(new Date()), case_number: '', owner: '',
   intro: '', sections: PLANS[plan].sections.map(x => Array.isArray(x) ? { title: x[0], text: x[1] } : { title: x, text: '' }), closing: '', signer: me.rp_name || me.name || '', signer_title: 'Avocat' });
-const payload = d => ({ kind: d.kind, title: d.title, object: d.object, recipient: d.recipient, place: d.place, date: d.date, case_number: d.case_number, owner: d.owner || '',
+const payload = d => ({ kind: d.kind, title: d.title, object: d.object, recipient: d.recipient, place: d.place, date: d.date, case_number: d.case_number, owner: d.owner || '', ...(Array.isArray(d.links) ? { links: d.links } : {}),
   intro: d.intro, sections: d.sections, closing: d.closing, signer: d.signer, signer_title: d.signer_title, ref: d.ref || undefined });
 
 async function pdfBlob(path, body) {
@@ -164,7 +164,7 @@ export async function redactionPanel(p, me) {
         ${F('object', 'Objet (facultatif)', I('object', 'maxlength="300" placeholder="Ex. : Paiement du salaire et remise du solde de tout compte"'))}
         <div class="form-row">${F('recipient', 'Destinataire (facultatif)', A('recipient', 3, 'maxlength="600" placeholder="LTD SANDY SHORES&#10;À l’attention de M. Juanito Gonzales"'))}
           <div class="form" style="gap:16px"><div class="form-row" style="gap:12px">${F('place', 'Fait à', I('place', 'maxlength="80"'))}${F('date', 'Le', I('date', 'type="date" required'))}</div>
-          ${F('case_number', 'Rattacher à un dossier client ou à une affaire (facultatif)', '<div id="rl-case-slot"><span class="loader">Chargement des dossiers</span></div>')}</div></div>
+          ${F('case_number', 'Rattacher à un ou plusieurs dossiers (facultatif)', '<div id="rl-case-slot"><span class="loader">Chargement des dossiers</span></div>')}</div></div>
         ${F('intro', 'Introduction (facultatif)', A('intro', 3, 'maxlength="4000" placeholder="Monsieur le Directeur,&#10;Nous intervenons en qualité de conseil de…"'))}
       </div></div>
       <h2 style="font-size:1.3rem;margin:26px 0 6px">Sections</h2>
@@ -179,11 +179,10 @@ export async function redactionPanel(p, me) {
       <div class="rl-bar rl-bar-end"><button class="btn btn-ghost" data-preview>Aperçu PDF</button><button class="btn" data-save>Enregistrer</button></div></div>`;
     $$('[data-f]', p).forEach(inp => { inp.oninput = inp.onchange = () => { d[inp.dataset.f] = inp.value; keep(); }; });
     // Dossier : liste des dossiers accessibles, avec recherche
-    import('./case-pick.mjs').then(async ({ caseField, bindCaseField }) => {
+    import('./case-pick.mjs').then(async ({ multiCaseField, bindMultiCaseField }) => {
       const slot = $('#rl-case-slot', p); if (!slot) return;
-      slot.innerHTML = await caseField(d.case_number || d.owner || '', { id: 'rl-case_number' });
-      bindCaseField(slot);
-      $('#rl-case_number', slot).onchange = e => { const v = e.target.value; if (/^[pc]\d+$/.test(v)) { d.owner = v; d.case_number = ''; } else { d.case_number = v; d.owner = ''; } keep(); };
+      slot.innerHTML = await multiCaseField(d.links?.length ? d.links : [d.case_number || d.owner || ''].filter(Boolean), { id: 'rl-case_number' });
+      bindMultiCaseField(slot, vals => { d.links = vals; const f = vals[0] || ''; if (/^[pc]\d+$/.test(f)) { d.owner = f; d.case_number = ''; } else { d.case_number = f; d.owner = ''; } keep(); });
     });
     drawSections();
     drawPieces();

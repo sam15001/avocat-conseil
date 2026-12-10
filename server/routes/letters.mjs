@@ -28,6 +28,7 @@ function clean(b) {
     place: str(b.place, 'Lieu', { max: 80, optional: true }) || '',
     date, case_number: (str(b.case_number, 'Dossier', { max: 30, optional: true }) || '').toUpperCase(),
     owner: /^[pc]\d{1,9}$/.test(String(b.owner || '')) ? String(b.owner) : '',
+    links: linksOf(b),
     intro: str(b.intro, 'Introduction', { max: 4000, optional: true }) || '',
     sections,
     closing: str(b.closing, 'Formule de fin', { max: 2000, optional: true }) || '',
@@ -35,16 +36,35 @@ function clean(b) {
     signer_title: str(b.signer_title, 'Qualité du signataire', { max: 80, optional: true }) || 'Avocat'
   };
 }
-const view = (l, user, pieces = []) => ({ ...l, sections: asList(l.sections), mine: l.author_id === user.id, pieces });
+// Rattachements d'un document : plusieurs dossiers possibles (n° d'affaire AC-…, dossier client p<id> ou entreprise c<id>).
+// Le premier est repris dans case_number / owner (compatibilité, affichage principal).
+const LINK = v => /^[pc]\d{1,9}$/.test(v) || /^AC-[A-Z0-9-]{4,26}$/.test(v);
+function linksOf(b) {
+  const raw = Array.isArray(b.links) ? b.links : [b.case_number || b.owner || ''];
+  return [...new Set(raw.map(v => String(v || '').trim()).map(v => /^[pc]\d+$/i.test(v) ? v.toLowerCase() : v.toUpperCase()).filter(LINK))].slice(0, 10);
+}
+export const letterLinks = l => Array.isArray(l.links) ? l.links.filter(Boolean) : Object.values(l.links || {}).filter(Boolean).length ? Object.values(l.links) : [l.case_number || l.owner || ''].filter(Boolean);
+const primary = links => { const f = links[0] || ''; return /^[pc]/.test(f) ? { case_number: '', owner: f } : { case_number: f, owner: '' }; };
+async function checkLinks(links, user, before = []) {
+  for (const v of links) if (!before.includes(v)) { if (/^[pc]/.test(v)) await checkOwner(v, user); else await checkCase(v, user); }
+}
+async function journalLinks(l, links, user, before = []) {
+  const { addEvent } = await import('../store.mjs');
+  const cases = await all('cases');
+  for (const v of links) if (!before.includes(v) && !/^[pc]/.test(v)) { const k = cases.find(x => x.number === v); if (k) await addEvent(k.id, { actor_id: user.id, type: 'document', message: `Document de rédaction libre rattaché au dossier : ${l.ref} (${l.title})`, internal: true }); }
+}
+const view = (l, user, pieces = []) => ({ ...l, sections: asList(l.sections), links: letterLinks(l), mine: l.author_id === user.id, pieces });
 // Pièces jointes au document (rangées sous letter_pieces/<id du document>), numérotées dans l'ordre d'ajout
 const piecesOf = async id => (await children('letter_pieces', id)).sort((a, b) => (a.num || 0) - (b.num || 0))
   .map(p => ({ id: p.id, num: p.num, nature: p.nature || 'Autre', label: p.label || null, fact_date: p.fact_date || null, filename: p.filename, mime: p.mime, size: p.size, created_at: p.created_at }));
 // Lecture : l'auteur, la direction, et l'avocat qui a le dossier auquel le document est rattaché (archives du client)
 const canRead = (l, user, k = null) => !!l && (l.author_id === user.id || user.role >= 3 || (!!k && (k.lawyer_id === user.id || user.role >= 2)));
-const caseOf = async l => l?.case_number ? (await all('cases')).find(k => k.number === l.case_number) || null : null;
+const caseOf = async l => { const nums = l ? letterLinks(l).filter(v => !/^[pc]/.test(v)) : []; return nums.length ? (await all('cases')).find(k => nums.includes(k.number)) || null : null; };
 async function mine(id, user) {
   const l = await get('lawyer_letters', int(id, 'id'));
-  if (!canRead(l, user, l && l.author_id !== user.id && user.role < 3 ? await caseOf(l) : null)) fail(404, 'Document introuvable.');
+  let k = null;
+  if (l && l.author_id !== user.id && user.role < 3) { const nums = letterLinks(l).filter(v => !/^[pc]/.test(v)); k = (await all('cases')).find(x => nums.includes(x.number) && (x.lawyer_id === user.id || user.role >= 2)) || null; }
+  if (!canRead(l, user, k)) fail(404, 'Document introuvable.');
   return l;
 }
 const pdfResponse = (buf, name, download) => new Response(buf, { headers: { 'content-type': 'application/pdf',
@@ -58,19 +78,22 @@ route('GET', '/api/lawyer/letters', async ({ user }) => {
 
 route('POST', '/api/lawyer/letters', async ({ req, user }) => {
   const f = clean(await readJson(req, 300000));
-  await checkCase(f.case_number, user);
-  if (f.case_number) f.owner = ''; else await checkOwner(f.owner, user);
+  await checkLinks(f.links, user);
+  Object.assign(f, primary(f.links));
   const t = now(), seq = await nextId('letter_ref');
   const l = await insert('lawyer_letters', { ...f, ref: `AC-RL-${t.slice(0, 4)}-${String(seq).padStart(4, '0')}`, author_id: user.id, author: who(user), created_at: t, updated_at: t });
+  await journalLinks(l, f.links, user);
   return json({ letter: view(l, user) }, 201);
 }, { auth: 1 });
 
 route('PUT', '/api/lawyer/letters/:id', async ({ req, params, user }) => {
   const l = await mine(params.id, user);
   const f = clean(await readJson(req, 300000));
-  if (f.case_number !== (l.case_number || '')) await checkCase(f.case_number, user);
-  if (f.case_number) f.owner = ''; else if (f.owner !== (l.owner || '')) await checkOwner(f.owner, user);
-  await update('lawyer_letters', l.id, { ...f, updated_at: now(), updated_by: who(user) });
+  const before = letterLinks(l);
+  await checkLinks(f.links, user, before);
+  Object.assign(f, primary(f.links));
+  await update('lawyer_letters', l.id, { ...f, links: f.links.length ? f.links : null, updated_at: now(), updated_by: who(user) });
+  await journalLinks(l, f.links, user, before);
   return json({ letter: view(await get('lawyer_letters', l.id), user, await piecesOf(l.id)) });
 }, { auth: 1 });
 
@@ -143,14 +166,23 @@ route('DELETE', '/api/lawyer/letters/:id/pieces/:pid', async ({ params, user }) 
 export async function letterArchiveRows(user, KN, U) {
   const rows = [];
   for (const l of await all('lawyer_letters')) {
-    const k = l.case_number ? KN.get(l.case_number) || null : null;
-    const o = !k && l.owner ? await ownerOf(l.owner) : null;
-    if (!canRead(l, user, k) && !(o && user.role >= 2)) continue;
-    const u = k ? U.get(k.client_id) : null;
-    rows.push({ id: `L${l.id}`, letter_id: l.id, ref: l.ref, title: `${l.kind || 'Document'} — ${l.title}`, family: 'libre', category: 'Rédaction libre',
-      party: String(l.recipient || '').split('\n')[0].slice(0, 80) || null, state: 'libre', state_label: 'Rédaction libre', author: l.author || null,
-      created_at: l.created_at, updated_at: l.updated_at || l.created_at, version: 1, archived: !!l.archived_at, pdf: `/api/lawyer/letters/${l.id}/pdf`,
-      case_number: k?.number || l.case_number || null, case_title: k?.title || null, case_client: k ? (k.company || (u ? u.rp_name || u.global_name || u.username : null)) : o?.name || null, client_file: !!o, owner: l.owner || null, _case: k, _owner: o });
+    const links = letterLinks(l);
+    const targets = [];
+    for (const v of links.length ? links : ['']) {
+      const k = v && !/^[pc]/.test(v) ? KN.get(v) || null : null;
+      const o = v && /^[pc]/.test(v) ? await ownerOf(v) : null;
+      targets.push({ v, k, o });
+    }
+    const label = t => t.k ? `${t.k.number}` : t.o ? t.o.name : 'Archive générale';
+    for (const t of targets) {
+      if (!canRead(l, user, t.k) && !(t.o && user.role >= 2)) continue;
+      const u = t.k ? U.get(t.k.client_id) : null;
+      rows.push({ id: `L${l.id}`, letter_id: l.id, ref: l.ref, title: `${l.kind || 'Document'} — ${l.title}`, family: 'libre', category: 'Rédaction libre',
+        party: String(l.recipient || '').split('\n')[0].slice(0, 80) || null, state: 'libre', state_label: 'Rédaction libre', author: l.author || null,
+        created_at: l.created_at, updated_at: l.updated_at || l.created_at, version: 1, archived: !!l.archived_at, pdf: `/api/lawyer/letters/${l.id}/pdf`,
+        case_number: t.k?.number || (t.v && !/^[pc]/.test(t.v) ? t.v : null), case_title: t.k?.title || null, case_client: t.k ? (t.k.company || (u ? u.rp_name || u.global_name || u.username : null)) : t.o?.name || null,
+        client_file: !!t.o, owner: t.o?.key || null, links, also: targets.filter(x => x !== t && x.v).map(label), _case: t.k, _owner: t.o });
+    }
   }
   return rows;
 }
@@ -223,14 +255,12 @@ async function checkCase(number, user) {
 // Rattacher (ou détacher) un document de rédaction libre à un dossier, depuis les archives
 route('PUT', '/api/lawyer/letters/:id/case', async ({ req, params, user }) => {
   const l = await mine(params.id, user);
-  const body = await readJson(req);
-  const raw = String(body.case_number || '').trim();
-  const ownerKey = /^[pc]\d{1,9}$/.test(raw) ? raw : /^[pc]\d{1,9}$/.test(String(body.owner || '')) ? String(body.owner) : '';
-  const number = ownerKey ? '' : raw.toUpperCase();
-  const k = await checkCase(number, user);
-  const o = await checkOwner(ownerKey, user);
-  await update('lawyer_letters', l.id, { case_number: number || '', owner: ownerKey || '', updated_at: now(), updated_by: who(user) });
-  if (o) return json({ ok: true, case_number: null, owner: o.key, owner_name: o.name });
-  if (k) { const { addEvent } = await import('../store.mjs'); await addEvent(k.id, { actor_id: user.id, type: 'document', message: `Document de rédaction libre rattaché au dossier : ${l.ref} (${l.title})`, internal: true }); }
-  return json({ ok: true, case_number: number || null });
+  const links = linksOf(await readJson(req));
+  const before = letterLinks(l);
+  await checkLinks(links, user, before);
+  await update('lawyer_letters', l.id, { ...primary(links), links: links.length ? links : null, updated_at: now(), updated_by: who(user) });
+  await journalLinks(l, links, user, before);
+  const first = links[0] || '';
+  const o = /^[pc]/.test(first) ? await ownerOf(first) : null;
+  return json({ ok: true, links, case_number: o ? null : first || null, owner: o?.key || null, owner_name: o?.name || null });
 }, { auth: 1 });
