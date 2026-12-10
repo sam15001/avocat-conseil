@@ -43,7 +43,7 @@ export async function archivesPanel(p, { staff = false } = {}) {
           const opts = kind => { const seen = new Set(), out = [];
             for (const g of data.groups.filter(g => g.kind === kind)) { seen.add(String(g.id)); out.push([String(g.id), g.name, g.docs.length]); }
             for (const c of (window.__archClients || []).filter(c => c.kind === kind)) { const id = kind === 'entreprise' ? c.key.slice(1) : c.key; if (!seen.has(id)) out.push([id, c.name, 0]); }
-            return out.sort((a, b) => a[1].localeCompare(b[1], 'fr')).map(([id, n, k]) => `<option value="${esc(id)}">${esc(n)}${k ? ` (${k})` : ''}</option>`).join(''); };
+            return out.sort((a, b) => String(a[1] || '').localeCompare(String(b[1] || ''), 'fr')).map(([id, n, k]) => `<option value="${esc(id)}">${esc(n)}${k ? ` (${k})` : ''}</option>`).join(''); };
           return `<select class="input ad-owner" id="ad-co" aria-label="Dossier : Entreprise"><option value="">Dossier : Entreprise — toutes</option>${opts('entreprise')}</select>
           <select class="input ad-owner" id="ad-cl" aria-label="Dossier : Client"><option value="">Dossier : Client — tous</option>${opts('particulier')}<option value="cabinet">Archive générale du cabinet</option></select>`; })() : ''}
         <select class="input" id="ad-state" aria-label="Statut">${Object.entries(STATES).map(([k, l]) => `<option value="${k}">${l}</option>`).join('')}</select>
@@ -68,7 +68,10 @@ export async function archivesPanel(p, { staff = false } = {}) {
           ${staff ? `<button class="btn btn-quiet btn-sm" data-attach="${d.id}">${d.case_number || d.owner ? 'Changer de dossier' : 'Rattacher à un dossier'}</button>` : ''}
           <button class="btn btn-quiet btn-sm" data-arch="${d.id}" data-letter="${d.letter_id || ''}" data-on="${d.archived ? '0' : '1'}">${d.archived ? 'Désarchiver' : 'Archiver'}</button></div></div>
     </article>`;
-  const draw = () => {
+  // Une donnée inattendue ne doit jamais vider toute la page : on l'affiche et on continue
+  const safeRow = d => { try { return row(d); } catch (e) { console.error('archive row', d, e); return `<article class="arch-doc"><p class="cf-note" style="margin:0">Document ${esc(d?.ref || d?.id || '?')} illisible (${esc(e.message)}).</p></article>`; } };
+  const draw = () => { try { drawList(); } catch (e) { console.error('archives', e); $('#ad-list', p).innerHTML = `<div class="empty"><h3>Affichage impossible</h3><p>${esc(e.message)}</p><p class="hint">Rechargez la page (Ctrl + F5). Si le message reste, envoyez une capture de cet écran.</p></div>`; } };
+  const drawList = () => {
     const out = [];
     for (const g of data.groups) {
       if (f.company && String(g.id) !== f.company && g.kind !== f.company) continue;
@@ -76,7 +79,7 @@ export async function archivesPanel(p, { staff = false } = {}) {
         && (!f.q || norm(`${d.title} ${d.ref} ${d.party} ${d.category} ${d.case_number || ""} ${d.case_client || ""}`).includes(norm(f.q))));
       const total = g.docs.filter(d => !d.archived).length;
       out.push(`<section class="arch-group"><div class="arch-group-head"><h3>${esc(g.name)}${staff ? ` <span class="pill ${g.kind === 'particulier' ? 's-attribue' : 's-cloture'}" style="font-size:.7rem;vertical-align:middle">${{ particulier: 'Particulier', entreprise: 'Entreprise', cabinet: 'Cabinet' }[g.kind] || ''}</span>` : ''}</h3><span class="muted">${total} document${total > 1 ? 's' : ''} actif${total > 1 ? 's' : ''}${g.docs.length - total ? ` · ${g.docs.length - total} archivé${g.docs.length - total > 1 ? 's' : ''}` : ''}</span></div>
-        ${docs.length ? docs.map(row).join('') : `<p class="muted">${g.docs.length ? 'Aucun document ne correspond.' : 'Aucun document pour le moment : les actes établis avec le cabinet apparaîtront ici automatiquement.'}</p>`}</section>`);
+        ${docs.length ? docs.map(safeRow).join('') : `<p class="muted">${g.docs.length ? 'Aucun document ne correspond.' : 'Aucun document pour le moment : les actes établis avec le cabinet apparaîtront ici automatiquement.'}</p>`}</section>`);
     }
     $('#ad-list', p).innerHTML = out.join('') || `<div class="empty"><h3>Aucune archive</h3><p>${staff ? 'Aucun client n’a encore de document.' : 'Vos archives apparaissent dès que vous représentez une entreprise ou établissez un acte en votre nom.'}</p></div>`;
     $$('[data-hist]', p).forEach(b => b.onclick = () => historyModal(data.groups.flatMap(g => g.docs).find(d => d.id === +b.dataset.hist)).catch(e => toast(e.message, 'error')));
