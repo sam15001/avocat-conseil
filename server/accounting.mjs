@@ -8,7 +8,7 @@ import { displayName } from './services.mjs';
 
 // Barème officiel de l'impôt sur les sociétés (art. 220-2), le même que celui de PDM Management
 export const OFFICIAL_BRACKETS = [{ from: 0, to: 250000, rate: 20 }, { from: 250000, to: 1000000, rate: 25 }, { from: 1000000, to: 5000000, rate: 30 }, { from: 5000000, to: 10000000, rate: 35 }, { from: 10000000, to: null, rate: 40 }];
-export const COMPTA_DEFAULTS = { capital: 800000, rate_fees: 40, rate_subs: 15, reserve: 20, brackets: null, lawyers: {}, weeks: {}, exempt_first_week: true };
+export const COMPTA_DEFAULTS = { capital: 800000, rate_fees: 40, rate_subs: 15, reserve: 20, brackets: null, lawyers: {}, weeks: {}, exempt_first_week: true, spread_from: '2026-12-06' };
 export const bracketsOf = cfg => (Array.isArray(cfg.brackets) && cfg.brackets.length ? cfg.brackets : OFFICIAL_BRACKETS);
 export function taxOn(base, brackets, adj = 0) {
   if (base <= 0) return 0;
@@ -42,6 +42,7 @@ const pct = (n, r) => Math.round((Number(n) || 0) * (Number(r) || 0) / 100);
 
 // Lignes de recettes et de dépenses, avec la semaine de chacune
 export async function ledger() {
+  const cfg = await comptaConfig(), spreadFrom = cfg.spread_from || null;
   const [fees, expenses, payments, cases, companies, users, lawyers, payouts, primes] = await Promise.all(
     ['fees', 'expenses', 'payments', 'cases', 'companies', 'users', 'lawyers', 'payouts', 'primes'].map(t => all(t)));
   const U = new Map(users.map(u => [u.id, u])), L = new Map(lawyers.map(l => [l.user_id, l]));
@@ -52,11 +53,13 @@ export async function ledger() {
   const docsLawyer = new Map(cases.filter(c => c.docs_company_id && c.lawyer_id).map(c => [c.docs_company_id, c.lawyer_id]));
   // Un abonnement est compté (et rémunéré) sur chaque semaine qu'il couvre : 1 semaine en Standard, 3 en Premium.
   // Le montant est réparti à parts égales, le reste éventuel sur la première semaine. Un acte payé à l'unité compte en une fois.
+  // Avant la semaine de départ de l'étalement (réglage spread_from), un abonnement compte en entier sur la semaine où il est validé.
   const subs = payments.filter(p => p.status === 'valide' && Number(p.amount) > 0).flatMap(p => {
     const co = p.company ? coByName.get(String(p.company).toLowerCase()) : null;
     const lawyer_id = (p.decided_by_id && L.has(Number(p.decided_by_id)) ? Number(p.decided_by_id) : null) || (co && docsLawyer.get(co.id)) || U.get(p.user_id)?.referent_lawyer_id || null;
-    const at = p.decided_at || p.created_at, total = Number(p.amount), n = p.solo ? 1 : (p.period === '3semaines' ? 3 : 1);
-    const part = Math.floor(total / n), first = total - part * (n - 1), w0 = weekOf(at);
+    const at = p.decided_at || p.created_at, total = Number(p.amount), w0 = weekOf(at);
+    const n = p.solo || (spreadFrom && w0 < spreadFrom) ? 1 : (p.period === '3semaines' ? 3 : 1);
+    const part = Math.floor(total / n), first = total - part * (n - 1);
     return Array.from({ length: n }, (_, i) => ({ id: n > 1 ? `${p.id}-${i + 1}` : p.id, payment_id: p.id, kind: 'abonnement', at: i ? `${shiftWeek(w0, i)}T12:00:00.000Z` : at, week: shiftWeek(w0, i),
       amount: i ? part : first, lawyer_id, label: `${p.company || p.user_name || 'Client'} — abonnement${n > 1 ? ` (semaine ${i + 1}/${n})` : ''}` }));
   });

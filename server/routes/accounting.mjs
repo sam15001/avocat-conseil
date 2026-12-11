@@ -55,6 +55,7 @@ route('PUT', '/api/admin/compta/config', async ({ req }) => {
   }
   const cfg = { ...old, rate_fees: b.rate_fees !== undefined ? rate(b.rate_fees, 'Commission sur honoraires') : old.rate_fees, rate_subs: b.rate_subs !== undefined ? rate(b.rate_subs, 'Commission sur abonnements') : old.rate_subs,
     reserve: b.reserve !== undefined ? rate(b.reserve, 'Réserve du cabinet') : old.reserve, brackets,
+    spread_from: b.spread_from !== undefined ? (b.spread_from ? (/^\d{4}-\d{2}-\d{2}$/.test(String(b.spread_from)) ? weekOf(`${b.spread_from}T14:00:00Z`) : fail(400, 'Étalement : date invalide.')) : null) : (old.spread_from ?? null),
     exempt_first_week: b.exempt_first_week !== undefined ? b.exempt_first_week !== false : old.exempt_first_week !== false,
     closer_ids: Array.isArray(b.closer_ids) ? [...new Set(b.closer_ids.map(Number).filter(Number.isInteger))] : (old.closer_ids || []),
     capital: b.capital !== undefined ? (amt(b.capital, 'Base financière') ?? 0) : (old.capital ?? 800000), lawyers: b.lawyers ? {} : old.lawyers };
