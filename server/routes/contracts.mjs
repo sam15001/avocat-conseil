@@ -6,7 +6,7 @@ import { json, readJson, str, int, fail } from '../http.mjs';
 import { all, get, insert, update, remove, now } from '../store.mjs';
 import { FAMILIES } from '../../shared/documents.mjs';
 import { CONTRACT_TYPES, contractStatus, contractPdf, createContract, getContract, listContracts, signContract, refuseContract, parseBirth, dateFr,
-  findCaseForContract, attachToCase, autoFile, caseNote, contractSummary, partyName, titleOf, needsCounter, joinTitles } from '../contracts.mjs';
+  findCaseForContract, attachToCase, autoFile, caseNote, contractSummary, partyName, titleOf, needsCounter, joinTitles, unsignedByClient } from '../contracts.mjs';
 import { listCompanies, getCompany, companiesOf, canDraftOnSite, cleanCompany, resolveNewReps, discordIdByName, dropStaffReps, isStaffUser } from '../companies.mjs';
 import { SECTOR_BY_KEY, requiredClauses, sectorLabel, suggestedClauses, sectorsOf, companySectorLabel } from '../../shared/sectors.mjs';
 import { STANDARD_MAX_CLAUSES } from '../../shared/offers.mjs';
@@ -289,7 +289,7 @@ route('GET', '/api/contracts/mine', async ({ user }) => {
     || (user.discord_id && (c.employee_discord_id === user.discord_id || c.employer_discord_id === user.discord_id)));
   return json({ contracts: list.map(c => {
     const asEmployer = c.employer_user_id === user.id || mine.has(c.company_id) || (user.discord_id && c.employer_discord_id === user.discord_id) || c.client_ids.includes(user.id);
-    return { ...contractSummary(c), role: asEmployer ? 'employeur' : 'salarie', start_date: c.start_date, can_delete: canDelete(c, user), can_edit: canEdit(c, user), has_discord: !!c.employee_discord_id,
+    return { ...contractSummary(c), role: asEmployer ? 'employeur' : 'salarie', start_date: c.start_date, can_delete: canDelete(c, user), can_edit: c.doc ? canEditDoc(c, user) : canEdit(c, user), edit_kind: editKind(c), has_discord: !!c.employee_discord_id,
       can_send: (user.role >= 1 || c.employer_user_id === user.id) && c.status === 'signature' && !c.signatures?.employee && needsCounter(c),
       sign_link: asEmployer && c.status === 'signature' && !c.signatures?.employee && c.sign_token ? signLink(c) : null,
       can_sign_company: c.status === 'entreprise' && mine.has(c.company_id),
@@ -605,13 +605,20 @@ route('GET', '/api/lawyer/contracts', async ({ user }) => {
   const list = contracts.filter(c => c.status !== 'refuse' && (user.role >= 2 || !internal.has(c.company_id))).slice(0, 300).map(c => ({ ...contractSummary(c), employer_name: c.employer_name, mine: !!mine(c),
     case_number: caseLawyer.get(c.case_id)?.number || null, has_discord: !!c.employee_discord_id,
     can_send: c.status === 'signature' && !c.signatures?.employee && needsCounter(c),
-    sign_link: c.status === 'signature' && c.sign_token && !c.signatures?.employee ? signLink(c) : null }));
+    sign_link: c.status === 'signature' && c.sign_token && !c.signatures?.employee ? signLink(c) : null,
+    can_edit: c.doc ? canEditDoc(c, user) : canEdit(c, user), edit_kind: editKind(c) }));
   return json({ contracts: list });
 }, { auth: 1 });
 
 // ── Modifier un contrat de travail : tant qu'il n'est pas validé (auteur, responsables, direction) ; validé : responsables et direction.
 // Le contrat garde sa référence ; les signatures repartent de zéro (l'entreprise re-signe, le salarié signe la nouvelle version).
-const canEdit = (c, user) => !c.doc && c.status !== 'refuse' && (user.role >= 2 || (c.employer_user_id === user.id && c.status !== 'valide'));
+// Équipe du cabinet (avocats compris) : tant que l'entreprise ou le client n'a pas signé.
+const canEdit = (c, user) => !c.doc && c.status !== 'refuse' && (user.role >= 2 || ((user.role ?? 0) >= 1 && unsignedByClient(c)) || (c.employer_user_id === user.id && c.status !== 'valide'));
+
+// Documents (modules, conventions du cabinet) : seulement avant la signature de l'entreprise ou du client.
+// Conventions : l'équipe du cabinet. Autres documents : l'équipe, ou l'auteur tant que l'autre partie n'a pas signé.
+export const editKind = c => !c.doc ? 'travail' : ['convention', 'convention_particulier'].includes(c.doc) ? c.doc : 'document';
+export const canEditDoc = (c, user) => !!c.doc && unsignedByClient(c) && ((user.role ?? 0) >= 1 || (editKind(c) === 'document' && c.employer_user_id === user.id && c.status === 'signature'));
 
 route('GET', '/api/contracts/:id/edit', async ({ params, user }) => {
   const c = await getContract(int(params.id, 'id'));
@@ -626,8 +633,15 @@ route('GET', '/api/contracts/:id/edit', async ({ params, user }) => {
 route('PUT', '/api/contracts/:id', async ({ req, params, user }) => {
   const c = await getContract(int(params.id, 'id'));
   if (!c || !canEdit(c, user)) fail(404, 'Contrat introuvable ou non modifiable.');
-  const { data } = await readForm(req, user);
+  const { co, data } = await readForm(req, user);
   await saveVersion(c, data.employer_name);
+  // Rédigé ou modifié par le cabinet pour une entreprise cliente : l'entreprise signe la nouvelle version (jamais le cabinet à sa place)
+  if (onBehalf(user, co)) {
+    await update('contracts', c.id, { ...data, source: c.source || 'site', signatures: {}, refused_by: null, employee_user_id: null, edited_at: now(), edited_by: data.drafted_by, updated_at: now() });
+    const h = await holdForCompany({ ...c, ...data, signatures: {} }, co, user);
+    await caseNote(h, `modifié par ${data.drafted_by} avant signature : nouvelle version à signer par l’entreprise`);
+    return json({ contract: contractSummary(h), sign_link: null, awaiting_company: true });
+  }
   const sign_token = c.sign_token || crypto.randomBytes(18).toString('base64url');
   const patch = { ...data, source: c.source || 'site', sign_token, signatures: {}, status: 'signature', refused_by: null, employee_user_id: null, edited_at: now(), edited_by: data.employer_name, updated_at: now() };
   await update('contracts', c.id, patch);

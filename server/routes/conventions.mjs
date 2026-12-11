@@ -3,8 +3,9 @@
 import crypto from 'node:crypto';
 import { route } from '../router.mjs';
 import { json, readJson, str, int, fail } from '../http.mjs';
-import { all, get, now } from '../store.mjs';
-import { contractPdf, createContract, signContract, autoFile, caseNote, contractSummary, parseBirth, titleOf } from '../contracts.mjs';
+import { all, get, update, now } from '../store.mjs';
+import { saveVersion } from './contracts.mjs';
+import { getContract, unsignedByClient, contractPdf, createContract, signContract, autoFile, caseNote, contractSummary, parseBirth, titleOf } from '../contracts.mjs';
 import { listCompanies } from '../companies.mjs';
 import { DOC_BY_KEY } from '../../shared/documents.mjs';
 import { signButtons, filename } from '../contract-bot.mjs';
@@ -165,4 +166,46 @@ route('POST', '/api/conventions/particulier', async ({ req, user }) => {
     description: `Le cabinet **Dominion Law Firm** vous adresse votre **convention d’honoraires et mandat de représentation** pour l’affaire : ${data.fields.objet}.\n\nLisez-la, puis signez avec le bouton ci-dessous ou sur le site (recopiez votre nom) : ${signLink(c)}`,
     footer: { text: 'Dominion Law Firm - Avocat & Conseil · Signature électronique' } }], components: signButtons(c.id) }, filename(c), await contractPdf(c));
   return json({ contract: contractSummary(c), sign_link: signLink(c), dm: dm ? !!dm.ok : null, channel: !!u.channel_id, case_number: kase?.number || null }, 201);
+}, { auth: 1 });
+
+// ── Modifier une convention tant que l'entreprise ou le client ne l'a pas signée.
+// Elle garde sa référence ; la version précédente est conservée (historique) ; le cabinet re-signe et la nouvelle version
+// part au signataire (message privé, salon), l'ancien lien de signature ouvrant la nouvelle version.
+async function editable(id, doc) {
+  const c = await getContract(int(id, 'id'));
+  if (!c || c.doc !== doc) fail(404, 'Convention introuvable.');
+  if (!unsignedByClient(c)) fail(409, c.status === 'refuse' ? 'Cette convention a été refusée : rédigez-en une nouvelle.' : 'Cette convention est déjà signée par le client : elle ne peut plus être modifiée.');
+  return c;
+}
+route('GET', '/api/conventions/:id/edit', async ({ params }) => {
+  const c = await getContract(int(params.id, 'id'));
+  if (!c || !['convention', 'convention_particulier'].includes(c.doc)) fail(404, 'Convention introuvable.');
+  const e = await editable(c.id, c.doc);
+  return json({ convention: { id: e.id, ref: e.ref, doc: e.doc, company_id: e.company_id, client_user_id: e.client_user_id || null, party: { ...e.party, discord_id: e.employee_discord_id || '' },
+    fields: e.fields || {}, referent_id: e.referent_id || null, cabinet_name: e.employer_name, cabinet_title: e.employer_title } });
+}, { auth: 1 });
+
+async function reissue(c, data, user, extra = {}) {
+  await saveVersion(c, user.rp_name || displayName(user));
+  const sign_token = c.sign_token || crypto.randomBytes(18).toString('base64url');
+  const patch = { ...data, ...extra, sign_token, signatures: {}, status: 'signature', refused_by: null, employee_user_id: null, edited_at: now(), edited_by: user.rp_name || displayName(user), updated_at: now() };
+  await update('contracts', c.id, patch);
+  const s = await signContract({ ...c, ...patch }, 'employer', { name: data.employer_name, discord_id: user.discord_id || null });
+  await caseNote(s, `convention modifiée avant signature par ${patch.edited_by} : nouvelle version à signer`);
+  let dm = null;
+  if (s.employee_discord_id) dm = await dmFile(s.employee_discord_id, { embeds: [{ color: 0xB08D57, title: `Convention modifiée — ${s.ref}`,
+    description: `Le cabinet **Dominion Law Firm** a modifié la convention (${titleOf(s).toLowerCase()}) avant votre signature. L’ancienne version n’est plus valable.\n\nLisez la nouvelle version jointe, puis signez avec le bouton ci-dessous ou sur le site (recopiez votre nom) : ${signLink(s)}`,
+    footer: { text: 'Dominion Law Firm - Avocat & Conseil · Signature électronique' } }], components: signButtons(s.id) }, filename(s), await contractPdf(s));
+  return json({ contract: contractSummary(s), sign_link: signLink(s), dm: dm ? !!dm.ok : null });
+}
+route('PUT', '/api/conventions/:id', async ({ req, params, user }) => {
+  const c = await editable(params.id, 'convention');
+  const { data } = await readConvention(req, user);
+  return reissue(c, { ...data, drafted_by: c.drafted_by || data.drafted_by }, user);
+}, { auth: 1 });
+route('PUT', '/api/conventions/particulier/:id', async ({ req, params, user }) => {
+  const c = await editable(params.id, 'convention_particulier');
+  const { kase, data } = await readConventionP(req, user);
+  if (kase && kase.id !== c.case_id) { const { attachToCase } = await import('../contracts.mjs'); await attachToCase(c, kase, user.id); }
+  return reissue(c, { ...data, drafted_by: c.drafted_by || data.drafted_by }, user, kase ? { case_id: kase.id } : {});
 }, { auth: 1 });

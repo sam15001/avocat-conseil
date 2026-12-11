@@ -1155,6 +1155,20 @@ with sync_playwright() as p:
     tx_ = flat(pdf_text(a1, f"/contracts/{kid}/pdf")) if 'pdf_text' in dir() else ''
     check('… lien lisible sans connexion ; l’autre partie aussi peut signer hors site : passe en validation, mention sur le PDF', st_ == 200 and sto2 == 200 and off2['status'] in ('validation', 'valide') and (not tx_ or 'Signé hors site' in tx_), (st_, off2, tx_[-600:]))
     check('Acte préparé par l’avocat : pas signé par lui, en attente de l’entreprise, aucun lien pour l’autre partie', st == 201 and kob.get('awaiting_company') and kob['contract']['status'] == 'entreprise' and kob.get('sign_link') is None and not kob['contract']['signatures'].get('employer'), (st, kob))
+    # Modifier l'acte tant que l'entreprise ne l'a pas signé
+    kid_ = kob['contract']['id']
+    st, ed_ = api(a1, f'/documents/{kid_}/edit')
+    check('Modifier avant signature : l’avocat rouvre l’acte avec ses champs', st == 200 and ed_['document']['fields'].get('prestations') == 'Animation du vendredi soir' and ed_['document']['party']['name'] == 'Mia Lopez', (st, ed_))
+    check('… le représentant ne peut pas modifier l’acte préparé par le cabinet (il le signe ou le refuse)', api(c, f'/documents/{kid_}/edit')[0] == 404)
+    mock('/mock/messages', 'DELETE')
+    st, me_ = api(a1, f'/documents/{kid_}', 'PUT', {**PS, 'fields': {**PS['fields'], 'prestations': 'Animation du samedi soir', 'prix': '15.000'}})
+    tme_ = flat(pdf_text(a1, f'/contracts/{kid_}/pdf')) if st == 200 else ''
+    hist_ = api(a1, f'/contracts/{kid_}/history')[1] or {}
+    check('… nouvelle version : même référence, toujours à signer par l’entreprise, PDF à jour, ancienne version dans l’historique', st == 200 and me_.get('awaiting_company') and me_['contract']['ref'] == kob['contract']['ref']
+          and me_['contract']['status'] == 'entreprise' and 'Animation du samedi soir' in tme_ and '15.000 $' in tme_ and len(hist_.get('versions') or []) >= 1, (st, me_, list(hist_.keys())))
+    check('… le représentant est prévenu (message privé avec le lien « Relire et signer »)', any('À signer pour votre entreprise' in json.dumps(m, ensure_ascii=False) for m in messages()), [json.dumps(m, ensure_ascii=False)[:120] for m in messages()][:4])
+    lc_ = {x['id']: x for x in api(a1, '/lawyer/contracts')[1]['contracts']}
+    check('… espace avocat : bouton « Modifier » sur l’acte non signé', lc_.get(kid_, {}).get('can_edit') and lc_[kid_].get('edit_kind') == 'document', lc_.get(kid_))
     mine_c = {x['id']: x for x in api(c, '/contracts/mine')[1]['contracts']}
     row = mine_c.get(kob['contract']['id'], {})
     check('Représentant : l’acte apparaît « À signer par l’entreprise » avec le nom de l’avocat', row.get('can_sign_company') and row.get('drafted_by') and row.get('status_label') == 'À signer par l’entreprise', row)
@@ -1898,6 +1912,21 @@ with sync_playwright() as p:
     check('Mission générale de représentation : sans liste, avec exclusions facturées en plus', st == 201 and 'Convention d’assistance et de représentation' in tcg and 'mission générale de conseil, d’assistance et de représentation' in tcg
           and 'Procédures pénales' in tcg and 'facturées en plus' in tcg and cg['contract']['type'] == 'Convention d’assistance et de représentation', (st, tcg[:700]))
     check('Prestations listées : au moins une obligatoire', api(d, '/conventions', 'POST', {**body_, 'prestations': [], 'autres': ''})[0] == 400)
+    # Modifier une convention tant que l'entreprise ne l'a pas signée
+    cgid_ = cg['contract']['id']
+    check('Convention déjà signée par l’entreprise : plus modifiable', api(d, f"/conventions/{cv['contract']['id']}/edit")[0] == 409)
+    st, ce_ = api(d, f'/conventions/{cgid_}/edit')
+    check('Convention non signée : rouverte avec ses champs', st == 200 and ce_['convention']['fields']['mission'] == 'generale' and ce_['convention']['party']['name'] == 'Tony Castellano', (st, ce_))
+    check('… un client ne peut pas la modifier', api(c, f'/conventions/{cgid_}/edit')[0] == 403)
+    st, cm_ = api(d, f'/conventions/{cgid_}', 'PUT', {**body_, 'mission': 'generale', 'prestations': [], 'autres': '', 'forfait': '650.000', 'exclusions': 'Procédures pénales'})
+    tcm_ = flat(pdf_text(d, f'/contracts/{cgid_}/pdf')) if st == 200 else ''
+    check('… modifiée : même référence, re-signée pour le cabinet, même lien de signature, nouveau forfait au PDF', st == 200 and cm_['contract']['ref'] == cg['contract']['ref'] and cm_['contract']['status'] == 'signature'
+          and 'employer' in cm_['contract']['signatures'] and cm_['sign_link'] == cg['sign_link'] and '650.000 $ par semaine' in tcm_, (st, cm_))
+    lcv_ = {x['id']: x for x in api(d, '/lawyer/contracts')[1]['contracts']}
+    check('… espace avocat : « Modifier » sur la convention en attente, pas sur la convention signée', lcv_.get(cgid_, {}).get('can_edit') and lcv_[cgid_]['edit_kind'] == 'convention' and not lcv_.get(cv['contract']['id'], {}).get('can_edit'))
+    d.goto(BASE + '/espace-avocat.html#contrats'); d.wait_for_selector(f'[data-modify="{cgid_}"]'); d.click(f'[data-modify="{cgid_}"]'); d.wait_for_selector('dialog[open] #cv-fo')
+    check('… le formulaire s’ouvre prérempli (mission générale, forfait, entreprise verrouillée)', d.input_value('dialog[open] #cv-fo') == '650.000' and d.is_checked('dialog[open] input[name=mission][value=generale]') and d.is_disabled('dialog[open] #cv-co'))
+    d.locator('dialog[open] .modal, dialog[open]').first.screenshot(path=f'{SHOTS}/48-modifier-convention.png'); d.keyboard.press('Escape')
 
     # Salon « espace client » d'un particulier (facultatif) : on colle l'identifiant, le bot vérifie
     print('\n[Conv. particulier] Salon espace client et convention d’honoraires')
@@ -1925,6 +1954,8 @@ with sync_playwright() as p:
         'accord, même verbal', 'le 6 décembre 2026', 'Mission Row', 'Client particulier']), [x for x in ['300.000 $', 'moitié à la signature', '150.000 $', 'restituée au Client', 'DEONTO-II-6', 'DEONTO-I-3', 'absolu', 'obligation de moyens', 'Le Client peut mettre fin au mandat', 'accord, même verbal', 'le 6 décembre 2026', 'Mission Row'] if x not in tcp])
     sent_ = messages('599999999999999401')
     check('… copie dans le salon espace client du client, avec le PDF', any(m.get('file') for m in sent_), [list(m.keys()) for m in sent_])
+    st, cpm_ = api(a1, f"/conventions/particulier/{cp_['contract']['id']}", 'PUT', {**cbody_, 'honoraires': '350.000'})
+    check('Convention particulier modifiée avant la signature du client (honoraires), même lien', st == 200 and cpm_['sign_link'] == cp_['sign_link'] and '350.000 $' in flat(pdf_text(a1, f"/contracts/{cp_['contract']['id']}/pdf")), (st, cpm_))
     tokp_ = cp_['sign_link'].split('t=')[1]
     st, sgp_ = api(c, f'/contracts/sign/{tokp_}', 'POST', {'action': 'sign', 'name': 'Travis Miller'})
     check('Le client signe en ligne : convention définitive, version finale dans son salon', st == 200 and sgp_['status'] == 'valide' and any('Convention signée' in json.dumps(m, ensure_ascii=False) and m.get('file') for m in messages('599999999999999401')), (st, sgp_))

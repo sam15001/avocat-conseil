@@ -2,9 +2,9 @@
 // Même circuit que les contrats de travail : signature de l'entreprise, signature de l'autre partie s'il y en a une, validation d'un avocat.
 import crypto from 'node:crypto';
 import { route } from '../router.mjs';
-import { json, readJson, str, fail } from '../http.mjs';
+import { json, readJson, str, int, fail } from '../http.mjs';
 import { get, update, now, rtdb } from '../store.mjs';
-import { contractPdf, createContract, signContract, parseBirth, findCaseForContract, attachToCase, autoFile, caseNote, contractSummary, titleOf, needsCounter } from '../contracts.mjs';
+import { getContract, contractPdf, createContract, signContract, parseBirth, findCaseForContract, attachToCase, autoFile, caseNote, contractSummary, titleOf, needsCounter } from '../contracts.mjs';
 import { companiesOf, canDraftOnSite, discordIdByName } from '../companies.mjs';
 import { requiredClauses, sectorLabel, sectorsOf } from '../../shared/sectors.mjs';
 import { DOC_BY_KEY, FAMILIES, PREMIUM_CLAUSES } from '../../shared/documents.mjs';
@@ -38,15 +38,17 @@ function fieldValue(f, raw) {
 }
 
 async function readDoc(req, user) { return readDocBody(await readJson(req, 80000), user); }
-async function readDocBody(b, user) {
+async function readDocBody(b, user, edit = null) {
+  // Modification avant signature : même modèle, sans nouveau paiement ni acte consommé
+  if (edit) b = { ...b, doc: edit.doc, as: edit.individual ? 'particulier' : undefined };
   const d = DOC_BY_KEY[b.doc] || fail(400, 'Document inconnu.');
   // En son nom propre : actes immobiliers et actes entre particuliers, sans entreprise ni accès au service B2B
   const solo = b.as === 'particulier';
   if (solo && !d.individual) fail(400, 'Ce document se rédige au nom d’une entreprise.');
-  if (!solo && !canDraftOnSite(user)) fail(403, 'La rédaction est réservée aux entreprises abonnées au service documentaire du cabinet : déclarez votre paiement dans l’onglet Contrats.');
-  const R = draftRights(user), mod = solo ? R.solo[d.key] : R.modules[d.key];
+  if (!edit && !solo && !canDraftOnSite(user)) fail(403, 'La rédaction est réservée aux entreprises abonnées au service documentaire du cabinet : déclarez votre paiement dans l’onglet Contrats.');
+  const R = draftRights(user), mod = edit ? { active: true, premium: edit.tier === 'premium' || !!(solo ? R.solo[d.key] : R.modules[d.key])?.premium, unlimited: true } : solo ? R.solo[d.key] : R.modules[d.key];
   if (!mod?.active) fail(403, solo ? `Aucun acte « ${d.service} » disponible : payez-le à l’acte dans l’onglet Contrats.` : `Le module « ${d.service} » n’est pas souscrit ou a expiré : déclarez un paiement dans l’onglet Contrats.`);
-  const co = solo ? { id: null, name: user.rp_name || displayName(user), sector: null, activity: null,
+  const co = solo ? { id: null, name: edit ? edit.company : user.rp_name || displayName(user), sector: null, activity: null,
     address: str(b.address, 'Votre adresse', { optional: true, max: 120 }) || null }
     : (await companiesOf(user)).find(c => c.id === Number(b.company_id)) || fail(403, 'Choisissez une entreprise dont vous êtes représentant auprès du cabinet.');
   const src = b.fields || {};
@@ -68,12 +70,12 @@ async function readDocBody(b, user) {
   const wantsPremium = !!(picked.length || extra);
   if (!mod.premium && wantsPremium) fail(403, solo ? 'Les clauses supplémentaires et la clause libre sont réservées à un acte Premium.' : 'Les clauses supplémentaires et la clause libre sont réservées à la formule Premium (module payé pour 3 semaines).');
   // Particulier payé à l'acte : un acte Premium est consommé si des clauses Premium sont choisies, sinon un Standard en priorité
-  const credit = solo && !mod.unlimited ? (wantsPremium ? 'prem' : mod.credits.std > 0 ? 'std' : 'prem') : null;
+  const credit = solo && !edit && !mod.unlimited ? (wantsPremium ? 'prem' : mod.credits.std > 0 ? 'std' : 'prem') : null;
   const known = new Map((PREMIUM_CLAUSES[d.family] || []).map(k => [k.id, k]));
   const clause_list = picked.map(k => { const base = known.get(k.id) || fail(400, 'Clause inconnue pour ce document.'); return { title: base.title, text: str(k.text ?? base.text, base.title, { max: 900 }) }; });
   const employer_name = solo ? co.name : str(b.employer_name, 'Signataire pour l’entreprise', { optional: true, max: 80 }) || user.rp_name || displayName(user);
   return { co, credit, case_number: String(b.case_number || '').trim() || null, d, data: {
-    doc: d.key, type: 'DOC', family: d.family, tier: credit ? (credit === 'prem' ? 'premium' : 'standard') : mod.premium ? 'premium' : 'standard',
+    doc: d.key, type: 'DOC', family: d.family, tier: edit ? (edit.tier === 'premium' || wantsPremium ? 'premium' : 'standard') : credit ? (credit === 'prem' ? 'premium' : 'standard') : mod.premium ? 'premium' : 'standard',
     company: co.name, company_id: co.id, sector: co.sector, sectors_extra: co.sectors_extra || [], activity: co.activity || null, company_address: co.address || null, company_profile: co.profile || null, individual: solo || undefined,
     employer_title: solo ? null : str(b.employer_title, 'Votre fonction', { optional: true, max: 60 }) || 'Gérant',
     employer_name, drafted_by: user.rp_name || displayName(user), employer_user_id: user.id, employer_discord_id: user.discord_id || null,
@@ -90,6 +92,50 @@ route('POST', '/api/documents/preview', async ({ req, user }) => {
 }, { auth: 'user' });
 
 route('POST', '/api/documents', async ({ req, user }) => createDocument(user, await readJson(req, 80000)), { auth: 'user' });
+
+// ── Modifier un document tant que l'entreprise ou l'autre partie ne l'a pas signé : il garde sa référence,
+// l'ancienne version est conservée (historique) et les signatures repartent de zéro.
+route('GET', '/api/documents/:id/edit', async ({ params, user }) => {
+  const { canEditDoc } = await import('./contracts.mjs');
+  const c = await getContract(int(params.id, 'id'));
+  if (!c || !canEditDoc(c, user) || editKindOf(c) !== 'document') fail(404, 'Document introuvable ou déjà signé par l’entreprise ou le client.');
+  const k = c.case_id ? await get('cases', c.case_id) : null;
+  return json({ document: { id: c.id, ref: c.ref, status: c.status, doc: c.doc, tier: c.tier || 'standard', solo: !!c.individual, company_id: c.company_id, employer_name: c.employer_name, employer_title: c.employer_title,
+    address: c.company_address || '', fields: c.fields || {}, party: c.party ? { ...c.party, discord_id: c.employee_discord_id || c.party.discord_id || '' } : null,
+    clause_list: c.clause_list || [], clauses: c.clauses || '', case_number: k?.number || '' } });
+}, { auth: 'user' });
+
+route('PUT', '/api/documents/:id', async ({ req, params, user }) => {
+  const { canEditDoc, saveVersion } = await import('./contracts.mjs');
+  const c = await getContract(int(params.id, 'id'));
+  if (!c || !canEditDoc(c, user) || editKindOf(c) !== 'document') fail(404, 'Document introuvable ou déjà signé par l’entreprise ou le client.');
+  const b = await readJson(req, 80000);
+  const { co, d, data } = await readDocBody(b, user, c);
+  // Une clause choisie dans la liste reprend son texte : on garde les clauses de la version précédente si rien n'est renvoyé
+  const by = user.rp_name || displayName(user);
+  await saveVersion(c, by);
+  const behalf = onBehalf(user, co);
+  const patch = { ...data, employer_user_id: behalf ? user.id : c.employer_user_id, employer_discord_id: behalf ? user.discord_id || null : c.employer_discord_id,
+    drafted_by: behalf ? data.drafted_by : c.drafted_by || data.drafted_by, signatures: {}, refused_by: null, employee_user_id: null, edited_at: now(), edited_by: by, updated_at: now() };
+  if (behalf) {
+    await update('contracts', c.id, patch);
+    const h = await holdForCompany({ ...c, ...patch }, co, user);
+    await caseNote(h, `modifié par ${by} avant signature : nouvelle version à signer par ${co.name}`);
+    return json({ contract: contractSummary(h), sign_link: null, awaiting_company: true });
+  }
+  const counter = needsCounter(data);
+  const sign_token = counter ? c.sign_token || crypto.randomBytes(18).toString('base64url') : null;
+  await update('contracts', c.id, { ...patch, sign_token, status: 'signature' });
+  const s = await signContract({ ...c, ...patch, sign_token, status: 'signature' }, 'employer', { name: data.employer_name, discord_id: user.discord_id || null });
+  await caseNote(s, `modifié par ${by} avant la signature de l’autre partie : nouvelle version${s.status === 'signature' ? ' à signer' : ''}`);
+  let dm = null;
+  if (s.status === 'validation') await askCabinet(s);
+  else if (s.employee_discord_id) dm = await dmFile(s.employee_discord_id, { embeds: [{ color: GOLD, title: `Document modifié — ${s.ref}`,
+    description: `**${s.company}** a modifié le document « ${d.title} » avant votre signature. Lisez la nouvelle version jointe (l’ancienne n’est plus valable), puis signez-la avec le bouton ci-dessous ou sur le site : ${signLink(s)}`,
+    footer: { text: 'Dominion Law Firm - Avocat & Conseil · Signature électronique' } }], components: signButtons(s.id) }, filename(s), await contractPdf(s));
+  return json({ contract: contractSummary(s), sign_link: counter ? signLink(s) : null, dm: dm ? !!dm.ok : null });
+}, { auth: 'user' });
+const editKindOf = c => (['convention', 'convention_particulier'].includes(c.doc) ? c.doc : c.doc ? 'document' : 'travail');
 
 // Création d'un document (site et assistant Discord)
 export async function createDocument(user, body) {

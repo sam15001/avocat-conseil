@@ -1,10 +1,14 @@
 // Convention de prestations entre le cabinet et une entreprise cliente (équipe du cabinet)
 import { api, $, $$, esc, toast, modal, fmtDots, dollars, bindMoney, ymd } from './app.mjs';
 
-export async function conventionModal(companyId = null) {
+export async function conventionModal(companyId = null, edit = null) {
   const F = await api('/conventions/form');
   if (!F.companies.length) { toast('Ajoutez d’abord l’entreprise cliente (Administration › Entreprises).', 'error'); return null; }
   const groups = [...new Set(F.services.map(s => s.group))];
+  const EF = edit?.fields || {};
+  // Prestations de la version à modifier : celles du catalogue sont recochées, les autres restent listées à part
+  const known = new Map(F.services.map(s => [s.name, s]));
+  const outside = (EF.prestations || []).filter(x => !known.has(x.name));
   const body = `<div class="form conv-form" style="gap:18px">
     <div class="cf-grid">
       <div class="field"><label for="cv-co">Entreprise cliente</label><select class="input" id="cv-co" name="company_id" required>
@@ -21,7 +25,9 @@ export async function conventionModal(companyId = null) {
 Litiges dont l’enjeu dépasse 1.000.000 $
 Affaires nécessitant plusieurs audiences devant le juge</textarea></div>
     <div class="field"><span class="label" id="cv-pl">Prestations du catalogue <span class="muted" style="font-weight:400">(cochez, le tarif est modifiable)</span></span>
-      <div class="conv-list">${groups.map(g => `<div class="conv-group"><b>${esc(g)}</b>${F.services.filter(s => s.group === g).map(s => `<label class="conv-line">
+      <div class="conv-list">${outside.length ? `<div class="conv-group"><b>Hors catalogue (version actuelle)</b>${outside.map((x, i) => `<label class="conv-line">
+        <input type="checkbox" data-xp="${i}" checked> <span>${esc(x.name)}</span>
+        <input class="input" data-xprice="${i}" data-money inputmode="numeric" value="${x.price != null ? fmtDots(x.price) : ''}" placeholder="Tarif"><span class="muted">${esc(x.unit || '')}</span></label>`).join('')}</div>` : ''}${groups.map(g => `<div class="conv-group"><b>${esc(g)}</b>${F.services.filter(s => s.group === g).map(s => `<label class="conv-line">
         <input type="checkbox" data-sv="${s.id}"> <span>${esc(s.name)}</span>
         <input class="input" data-price="${s.id}" data-money inputmode="numeric" value="${s.price != null ? fmtDots(s.price) : ''}" placeholder="Tarif" aria-label="Tarif de ${esc(s.name)}"><span class="muted">${esc(s.unit || '')}</span></label>`).join('')}</div>`).join('') || '<p class="muted">Le catalogue est vide.</p>'}</div></div>
     <div class="field"><label for="cv-au">Autres prestations (une par ligne, facultatif)</label><textarea class="input" id="cv-au" name="autres" maxlength="1500" style="min-height:70px" placeholder="Ex. : relecture des contrats fournisseurs"></textarea></div>
@@ -44,11 +50,12 @@ Affaires nécessitant plusieurs audiences devant le juge</textarea></div>
   const read = () => {
     const d = Object.fromEntries(new FormData(form));
     return { mission: d.mission, exclusions: d.exclusions, company_id: d.company_id, party: { name: d.party_name, title: d.party_title, discord_id: d.party_discord },
-      prestations: $$('[data-sv]:checked', form).map(c => ({ id: +c.dataset.sv, price: $(`[data-price="${c.dataset.sv}"]`, form).value })),
+      prestations: [...$$('[data-sv]:checked', form).map(c => ({ id: +c.dataset.sv, price: $(`[data-price="${c.dataset.sv}"]`, form).value })),
+        ...$$('[data-xp]:checked', form).map(c => ({ ...outside[+c.dataset.xp], price: $(`[data-xprice="${c.dataset.xp}"]`, form).value }))],
       autres: d.autres, forfait: d.forfait, paiement: d.paiement, debut: d.debut, semaines: d.semaines, renouvellement: d.renouvellement, referent_id: d.referent_id,
       cabinet_name: d.cabinet_name, cabinet_title: d.cabinet_title, particulieres: d.particulieres };
   };
-  return modal({ title: 'Convention avec une entreprise cliente', wide: true, confirm: 'Signer et envoyer à l’entreprise', body,
+  return modal({ title: edit ? `Modifier la convention ${edit.ref}` : 'Convention avec une entreprise cliente', wide: true, confirm: edit ? 'Enregistrer, re-signer et renvoyer' : 'Signer et envoyer à l’entreprise', body,
     onOpen: dlg => {
       form = $('form', dlg); bindMoney(form);
       const co = $('#cv-co', form);
@@ -58,6 +65,17 @@ Affaires nécessitant plusieurs audiences devant le juge</textarea></div>
         if (c?.reps?.length) { $('#cv-rep', form).value = c.reps[0].name; $('#cv-dc', form).value = c.reps[0].discord_id || ''; }
       };
       co.onchange = pickCo; pickCo();
+      if (edit) {
+        co.value = String(edit.company_id); co.disabled = true;
+        const set = (name, v) => { if (form[name] && v != null) form[name].value = v; };
+        set('party_name', edit.party?.name); set('party_title', edit.party?.title); set('party_discord', edit.party?.discord_id);
+        $$('input[name=mission]', form).forEach(r => { r.checked = r.value === (EF.mission || 'liste'); });
+        if (EF.exclusions != null) set('exclusions', EF.exclusions);
+        for (const x of EF.prestations || []) { const s2 = known.get(x.name); if (!s2) continue; $(`[data-sv="${s2.id}"]`, form).checked = true; if (x.price != null) $(`[data-price="${s2.id}"]`, form).value = fmtDots(x.price); }
+        set('autres', EF.autres || ''); set('forfait', EF.forfait != null ? fmtDots(EF.forfait) : ''); set('paiement', EF.paiement); set('debut', EF.debut); set('semaines', EF.semaines);
+        set('renouvellement', EF.renouvellement); set('referent_id', edit.referent_id || ''); set('cabinet_name', edit.cabinet_name); set('cabinet_title', edit.cabinet_title); set('particulieres', EF.particulieres || '');
+        $('.hint', $('#cv-prev', form).parentElement).textContent = 'Les signatures repartent de zéro : vous re-signez pour le cabinet, puis l’entreprise signe la nouvelle version (même lien). L’ancienne version reste dans l’historique.';
+      }
       const mode = () => {
         const g = form.mission.value === 'generale';
         $('#cv-excl-f', form).hidden = !g;
@@ -65,7 +83,7 @@ Affaires nécessitant plusieurs audiences devant le juge</textarea></div>
           : 'Le cabinet assure les prestations cochées ci-dessous, à leur tarif ou au forfait.';
         $('#cv-pl', form).innerHTML = g ? 'Prestations à citer en exemple <span class="muted" style="font-weight:400">(facultatif)</span>' : 'Prestations du catalogue <span class="muted" style="font-weight:400">(cochez, le tarif est modifiable)</span>';
       };
-      $$('input[name=mission]', form).forEach(r => r.onchange = mode);
+      $$('input[name=mission]', form).forEach(r => r.onchange = mode); mode();
       $('#cv-rep', form).onchange = e => { const r = F.companies.find(x => x.id === +co.value)?.reps.find(x => x.name === e.target.value); if (r) $('#cv-dc', form).value = r.discord_id || ''; };
       const total = () => {
         const sel = $$('[data-sv]:checked', form), n = sel.length, w = Number(form.semaines.value) || 1;
@@ -83,15 +101,17 @@ Affaires nécessitant plusieurs audiences devant le juge</textarea></div>
         } catch (e) { w?.close(); toast(e.message, 'error'); }
       };
     },
-    onSubmit: () => api('/conventions', { method: 'POST', body: read() })
+    onSubmit: () => api(edit ? `/conventions/${edit.id}` : '/conventions', { method: edit ? 'PUT' : 'POST', body: { ...read(), company_id: edit ? edit.company_id : read().company_id } })
   }).then(r => {
-    if (r?.contract) toast(r.dm ? `Convention ${r.contract.ref} signée pour le cabinet et envoyée au représentant sur Discord.` : `Convention ${r.contract.ref} créée. Lien de signature dans l’onglet Contrats et dans le salon de l’entreprise.`);
+    if (r?.contract && edit) toast(`Convention ${r.contract.ref} modifiée et re-signée pour le cabinet${r.dm ? ' ; la nouvelle version est envoyée au représentant sur Discord' : ''}.`);
+    else if (r?.contract) toast(r.dm ? `Convention ${r.contract.ref} signée pour le cabinet et envoyée au représentant sur Discord.` : `Convention ${r.contract.ref} créée. Lien de signature dans l’onglet Contrats et dans le salon de l’entreprise.`);
     return r;
   });
 }
 
 // Convention d'honoraires et mandat de représentation — client particulier
-export async function conventionParticulierModal({ clientId = null, dossier = null } = {}) {
+export async function conventionParticulierModal({ clientId = null, dossier = null, edit = null } = {}) {
+  if (edit) { clientId = edit.client_user_id; dossier = edit.fields?.dossier || null; }
   let F = await api(`/conventions/particulier/form${clientId ? `?client=${clientId}` : ''}`);
   const fill = (form, c) => {
     form.client_id.value = c?.id || '';
@@ -148,10 +168,23 @@ export async function conventionParticulierModal({ clientId = null, dossier = nu
     const d = Object.fromEntries(new FormData(form));
     return { ...d, natures: $$('[name=natures]:checked', form).map(x => x.value), urgence: !!d.urgence, party: { name: d.party_name, discord_id: d.party_discord } };
   };
-  return modal({ title: 'Convention d’honoraires — client particulier', wide: true, confirm: 'Signer et envoyer au client', body,
+  return modal({ title: edit ? `Modifier la convention ${edit.ref}` : 'Convention d’honoraires — client particulier', wide: true, confirm: edit ? 'Enregistrer, re-signer et renvoyer' : 'Signer et envoyer au client', body,
     onOpen: dlg => {
       form = $('form', dlg); bindMoney(form);
       fill(form, F.client);
+      if (edit) {
+        const E2 = edit.fields || {}, set = (name, v) => { if (form[name] && v != null) form[name].value = v; };
+        set('party_name', edit.party?.name); set('party_discord', edit.party?.discord_id);
+        ['naissance', 'lieu_naissance', 'adresse', 'telephone', 'objet', 'adverse', 'honoraires_detail', 'paiement', 'particulieres', 'juridiction', 'juridiction_autre', 'urgence_date', 'urgence_detail'].forEach(k => set(k, E2[k]));
+        set('dossier', E2.dossier || ''); set('honoraires', E2.honoraires != null ? fmtDots(E2.honoraires) : ''); set('avance', E2.avance != null ? fmtDots(E2.avance) : '');
+        $$('[name=natures]', form).forEach(x => { x.checked = (E2.natures || []).includes(x.value); });
+        const av = F.lawyers.find(l => l.name === E2.avocat); set('avocat_id', av ? av.id : '');
+        form.urgence.checked = E2.urgence === 'oui'; $('#cp-u-f', form).hidden = !form.urgence.checked;
+        $('#cp-ja-f', form).hidden = E2.juridiction !== 'Autre juridiction';
+        set('cabinet_name', edit.cabinet_name); set('cabinet_title', edit.cabinet_title);
+        $('#cp-q', form).closest('.field').hidden = true;
+        $('.hint', $('#cp-prev', form).parentElement).textContent = 'Les signatures repartent de zéro : vous re-signez pour le cabinet, puis le client signe la nouvelle version (même lien). L’ancienne version reste dans l’historique.';
+      }
       const q = $('#cp-q', form), r = $('#cp-r', form); let t;
       q.oninput = () => { clearTimeout(t); t = setTimeout(async () => {
         const v = q.value.trim(); if (v.length < 2) { r.innerHTML = ''; return; }
@@ -171,9 +204,16 @@ export async function conventionParticulierModal({ clientId = null, dossier = nu
         } catch (e) { w?.close(); toast(e.message, 'error'); }
       };
     },
-    onSubmit: () => api('/conventions/particulier', { method: 'POST', body: read() })
+    onSubmit: () => api(edit ? `/conventions/particulier/${edit.id}` : '/conventions/particulier', { method: edit ? 'PUT' : 'POST', body: read() })
   }).then(r => {
-    if (r?.contract) toast(r.dm ? `Convention ${r.contract.ref} signée pour le cabinet et envoyée au client sur Discord${r.channel ? ' (copie dans son salon)' : ''}.` : `Convention ${r.contract.ref} créée. Lien de signature dans l’onglet Contrats.`);
+    if (r?.contract && edit) toast(`Convention ${r.contract.ref} modifiée et re-signée pour le cabinet${r.dm ? ' ; la nouvelle version est envoyée au client sur Discord' : ''}.`);
+    else if (r?.contract) toast(r.dm ? `Convention ${r.contract.ref} signée pour le cabinet et envoyée au client sur Discord${r.channel ? ' (copie dans son salon)' : ''}.` : `Convention ${r.contract.ref} créée. Lien de signature dans l’onglet Contrats.`);
     return r;
   });
+}
+
+// Modifier une convention avant la signature du client ou de l'entreprise
+export async function editConvention(id) {
+  const { convention: c } = await api(`/conventions/${id}/edit`);
+  return c.doc === 'convention_particulier' ? conventionParticulierModal({ edit: c }) : conventionModal(c.company_id, c);
 }

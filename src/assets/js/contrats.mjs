@@ -137,12 +137,19 @@ export async function contractsPanel(p) {
     try { await api(`/payments/${b.dataset.reply}/reply`, { method: 'POST', body: { text } }); toast('Réponse envoyée au cabinet.'); reload(); } catch (e) { toast(e.message, 'error'); }
   });
   $$('[data-copy]', p).forEach(b => b.onclick = () => copy(b.dataset.copy));
-  const openEdit = async id => {
-    try { const { contract } = await api(`/contracts/${id}/edit`); openForm(formBox, ctx, reload, contract); show(); }
-    catch (e) { toast(e.message, 'error'); }
+  const openEdit = async (id, kind = 'travail') => {
+    try {
+      if (kind === 'convention' || kind === 'convention_particulier') {
+        const { editConvention } = await import('./convention.mjs');
+        if (await editConvention(id)) reload();
+        return;
+      }
+      if (kind === 'document') { const { document: d } = await api(`/documents/${id}/edit`); openDocForm(formBox, ctx, reload, d.doc, d.solo, { company_id: d.company_id, fields: d.fields, edit: d }); return show(); }
+      const { contract } = await api(`/contracts/${id}/edit`); openForm(formBox, ctx, reload, contract); show();
+    } catch (e) { toast(e.message, 'error'); }
   };
-  $$('[data-edit-ct]', p).forEach(b => b.onclick = () => openEdit(+b.dataset.editCt));
-  { const m = new URLSearchParams(location.search).get('modifier'); if (m && ctx.access) openEdit(+m); }
+  $$('[data-edit-ct]', p).forEach(b => b.onclick = () => openEdit(+b.dataset.editCt, b.dataset.kind));
+  { const q = new URLSearchParams(location.search), m = q.get('modifier'); if (m && (ctx.access || ctx.rights.staff || q.get('type'))) { history.replaceState(null, '', location.pathname + location.hash); openEdit(+m, q.get('type') || 'travail'); } }
   $$('[data-send]', p).forEach(b => b.onclick = async () => { if (await sendToEmployee(contracts.find(x => x.id === +b.dataset.send))) reload(); });
   $$('[data-off]', p).forEach(b => b.onclick = async () => { if (await offlineSign(contracts.find(x => x.id === +b.dataset.off), b.dataset.party)) reload(); });
   $$('[data-csign]', p).forEach(b => b.onclick = async () => {
@@ -180,7 +187,7 @@ function docRow(c, hidden) {
       <p class="doc-who">${who || '<span class="muted">—</span>'}${c.role === 'salarie' ? ' <span class="muted">(vous)</span>' : ''}</p>
       ${c.drafted_by && c.status === 'entreprise' ? `<p class="doc-meta">Préparé par le cabinet (${esc(c.drafted_by)}) : relisez le PDF, puis signez.</p>` : ''}</div>
     <div class="doc-state">${pill(c)}</div>
-    <div class="doc-actions">${c.can_offline && offlineParty(c) ? `<button class="btn btn-ghost btn-sm" data-off="${c.id}" data-party="${offlineParty(c)}">${esc(offlineLabel(offlineParty(c)))}</button>` : ''}${c.can_sign_company ? `<button class="btn btn-sm" data-csign="${c.id}" data-ref="${esc(c.ref)}" data-co="${esc(c.company)}">Signer pour l’entreprise</button><button class="btn btn-quiet btn-sm" data-crefuse="${c.id}" data-ref="${esc(c.ref)}">Refuser</button>` : ''}${c.can_send ? `<button class="btn btn-sm" data-send="${c.id}">${sendLabel(c)}</button>` : ''}${c.sign_link ? `<button class="btn btn-ghost btn-sm" data-copy="${esc(c.sign_link)}">Copier le lien</button>` : ''}<a class="btn btn-ghost btn-sm" href="/api/contracts/${c.id}/pdf" target="_blank" rel="noopener">PDF</a><button type="button" class="btn btn-ghost btn-sm" data-print-gta="${c.id}" title="Une image par page, à coller dans l’imprimante du jeu">Impression GTA</button>${c.can_edit ? `<button class="btn btn-ghost btn-sm" data-edit-ct="${c.id}">Modifier</button>` : ''}${c.can_delete ? `<button class="btn btn-quiet btn-sm" data-del-ct="${c.id}" data-ref="${esc(c.ref)}">Supprimer</button>` : ''}</div>
+    <div class="doc-actions">${c.can_offline && offlineParty(c) ? `<button class="btn btn-ghost btn-sm" data-off="${c.id}" data-party="${offlineParty(c)}">${esc(offlineLabel(offlineParty(c)))}</button>` : ''}${c.can_sign_company ? `<button class="btn btn-sm" data-csign="${c.id}" data-ref="${esc(c.ref)}" data-co="${esc(c.company)}">Signer pour l’entreprise</button><button class="btn btn-quiet btn-sm" data-crefuse="${c.id}" data-ref="${esc(c.ref)}">Refuser</button>` : ''}${c.can_send ? `<button class="btn btn-sm" data-send="${c.id}">${sendLabel(c)}</button>` : ''}${c.sign_link ? `<button class="btn btn-ghost btn-sm" data-copy="${esc(c.sign_link)}">Copier le lien</button>` : ''}<a class="btn btn-ghost btn-sm" href="/api/contracts/${c.id}/pdf" target="_blank" rel="noopener">PDF</a><button type="button" class="btn btn-ghost btn-sm" data-print-gta="${c.id}" title="Une image par page, à coller dans l’imprimante du jeu">Impression GTA</button>${c.can_edit ? `<button class="btn btn-ghost btn-sm" data-edit-ct="${c.id}" data-kind="${esc(c.edit_kind || 'travail')}">Modifier</button>` : ''}${c.can_delete ? `<button class="btn btn-quiet btn-sm" data-del-ct="${c.id}" data-ref="${esc(c.ref)}">Supprimer</button>` : ''}</div>
   </article>`;
 }
 
@@ -255,9 +262,9 @@ function openForm(box, ctx, done, edit = null) {
       <div class="field"><label for="cf-case">Joindre le contrat à un dossier</label><select class="input" id="cf-case" name="case_number"><option value="">Aucun dossier</option>${ctx.cases.filter(k => k.company).map(k => `<option value="${esc(k.number)}" data-company="${esc(k.company)}">${esc(k.number)} — ${esc(k.company)} · ${esc(k.title)}</option>`).join('')}</select></div>
     </fieldset>` : ''}
 
-    ${edit ? `<p class="cf-warn">Le contrat garde sa référence ${esc(edit.ref)}, mais les signatures sont annulées : vous re-signez pour l’entreprise, puis le salarié signe la nouvelle version${edit.status === 'valide' ? ' et un avocat la valide à nouveau' : ''}.</p>` : ''}
+    ${edit ? `<p class="cf-warn">Le contrat garde sa référence ${esc(edit.ref)}, mais les signatures sont annulées : ${ctx.rights.staff && !ctx.companies.find(c => c.id === edit.company_id)?.internal ? 'l’entreprise relit et signe la nouvelle version dans son espace client' : 'vous re-signez pour l’entreprise'}, puis le salarié signe la nouvelle version${edit.status === 'valide' ? ' et un avocat la valide à nouveau' : ''}. L’ancienne version reste dans l’historique.</p>` : ''}
     <label class="check"><input type="checkbox" id="cf-ok" required> J’ai relu le contrat et je le signe électroniquement pour l’entreprise.</label>
-    <div class="cf-actions"><button type="button" class="btn btn-ghost" id="cf-prev">Aperçu du contrat (PDF)</button><button type="submit" class="btn" id="cf-send">${edit ? 'Enregistrer et renvoyer au salarié' : 'Signer et envoyer au salarié'}</button></div>
+    <div class="cf-actions"><button type="button" class="btn btn-ghost" id="cf-prev">Aperçu du contrat (PDF)</button><button type="submit" class="btn" id="cf-send">${edit ? 'Enregistrer et renvoyer pour signature' : 'Signer et envoyer au salarié'}</button></div>
     <p class="hint" style="margin:0">Après votre signature, le salarié signe en ligne, puis un avocat du cabinet valide le contrat. Chacun reçoit ensuite la version définitive.</p>
   </form>`;
   const f = $('#cf', box);
@@ -565,11 +572,14 @@ function openPayment(box, pay, done) {
 // ── Autres documents (RH, rupture, commercial, sociétés) : formulaire construit depuis le modèle du document
 // solo : acte signé en son nom propre (particulier) — seuls les actes immobiliers et entre particuliers, sans entreprise
 function openDocForm(box, ctx, done, preselect = null, solo = false, preset = null) {
-  const M = (solo ? ctx.rights.solo : ctx.rights.modules) || {};
+  // Modification avant signature : le modèle reste celui du document, sans nouveau paiement
+  const E = preset?.edit || null;
+  const M = { ...((solo ? ctx.rights.solo : ctx.rights.modules) || {}) };
+  if (E) M[E.doc] = { ...(M[E.doc] || {}), active: true, premium: !!(M[E.doc]?.premium || E.tier === 'premium'), unlimited: true, credits: null };
   const fams = Object.entries(FAMILIES).map(([k, l]) => [k, l, DOCS.filter(d => d.family === k && (!solo || d.individual))]).filter(x => x[2].length);
   const first = (preselect && M[preselect]?.active && DOC_BY_KEY[preselect]) || DOCS.find(d => M[d.key]?.active);
   box.innerHTML = `<form class="card form contract-form" id="df" novalidate>
-    <div class="card-head" style="margin-bottom:0"><h3>Nouveau document</h3><button type="button" class="btn btn-quiet btn-sm" id="df-close">Fermer</button></div>
+    <div class="card-head" style="margin-bottom:0"><h3>${E ? `Modifier le document ${esc(E.ref)}` : 'Nouveau document'}</h3><button type="button" class="btn btn-quiet btn-sm" id="df-close">Fermer</button></div>
     <fieldset class="cf-step"><legend><span class="n">1</span>${solo ? 'Vous et le document' : 'Entreprise et document'}</legend>
       ${solo ? `<div class="cf-grid">
         <div class="field"><span class="label">Vous signez en votre nom propre</span><p style="margin:6px 0 0"><b>${esc(ctx.me_name || '')}</b></p></div>
@@ -587,6 +597,7 @@ function openDocForm(box, ctx, done, preselect = null, solo = false, preset = nu
     <fieldset class="cf-step"><legend><span class="n" id="df-n4">4</span>Clauses</legend><div id="df-clauses"></div></fieldset>
     ${ctx.cases.some(k => solo ? !k.company : k.company) ? `<fieldset class="cf-step"><legend><span class="n" id="df-n5">5</span>Dossier du cabinet (facultatif)</legend>
       <div class="field"><label for="df-case">Joindre le document à un dossier</label><select class="input" id="df-case" name="case_number"><option value="">Aucun dossier</option>${ctx.cases.filter(k => solo ? !k.company : k.company).map(k => `<option value="${esc(k.number)}">${esc(k.number)} — ${k.company ? `${esc(k.company)} · ` : ''}${esc(k.title)}</option>`).join('')}</select></div></fieldset>` : ''}
+    ${E ? `<p class="cf-warn">Le document garde sa référence ${esc(E.ref)}. L’ancienne version est conservée dans l’historique, mais elle n’est plus valable : les signatures repartent de zéro et la nouvelle version est renvoyée pour signature.</p>` : ''}
     <label class="check"><input type="checkbox" id="df-ok"> J’ai relu le document et je le signe électroniquement ${solo ? 'en mon nom' : 'pour l’entreprise'}.</label>
     <div class="cf-actions"><button type="button" class="btn btn-ghost" id="df-prev">Aperçu (PDF)</button><button type="submit" class="btn" id="df-send">Signer et envoyer</button></div>
     <p class="hint" style="margin:0" id="df-after"></p>
@@ -686,10 +697,25 @@ function openDocForm(box, ctx, done, preselect = null, solo = false, preset = nu
   ['#df-en', '#df-ad'].forEach(sel => $(sel, f)?.addEventListener('change', assist));
   bindMoney(f);
   render();
-  // Document qui suit un autre (ex. procès-verbal après la convocation) : entreprise et champs repris
+  // Document qui suit un autre (ex. procès-verbal après la convocation), ou document à modifier : entreprise et champs repris
   if (preset) {
     if (!solo && preset.company_id && $(`#df-co option[value="${preset.company_id}"]`, f)) { $('#df-co', f).value = String(preset.company_id); render(); }
     for (const [k, v] of Object.entries(preset.fields || {})) setField(k, v);
+    if (E) {
+      const set = (sel, v) => { const el = $(sel, f); if (el && v != null) el.value = v; };
+      set('#df-en', E.employer_name); set('#df-et', E.employer_title); set('#df-ad', E.address);
+      if (E.party) { set('#df-pn', E.party.name); set('#df-pt', E.party.title); set('#df-pa', E.party.address); set('#df-pd', E.party.discord_id); }
+      for (const k of E.clause_list || []) {
+        const c = (PREMIUM_CLAUSES[DOC_BY_KEY[E.doc].family] || []).find(x => x.title === k.title); if (!c) continue;
+        const box2 = $(`[data-dcl="${c.id}"]`, f); if (!box2) continue;
+        box2.disabled = false; box2.checked = true; const t = $(`[data-dclt="${c.id}"]`, f); t.hidden = false; t.value = k.text;
+      }
+      set('#df-x', E.clauses || '');
+      // Ni l'entreprise, ni le modèle, ni le dossier ne changent : on modifie le contenu de cet acte
+      ['#df-co', '#df-doc', '#df-case'].forEach(sel => { const el = $(sel, f); if (el) el.disabled = true; });
+      if (E.case_number) set('#df-case', E.case_number);
+      $('#df-send', f).textContent = 'Enregistrer et renvoyer pour signature';
+    }
     markHoles();
   }
 
@@ -725,6 +751,19 @@ function openDocForm(box, ctx, done, preselect = null, solo = false, preset = nu
     if (hole) { hole.focus(); toast('Complétez les passages entre crochets avant d’envoyer (ou supprimez-les).', 'error'); return; }
     if (!$('#df-ok', f).checked) { toast('Cochez la case de signature pour envoyer le document.', 'error'); $('#df-ok', f).focus(); return; }
     const btn = $('#df-send', f); btn.disabled = true;
+    if (E) {
+      try {
+        const r = await api(`/documents/${E.id}`, { method: 'PUT', body: body() });
+        const html = `<div class="card cf-done"><h3 style="margin-top:0">${esc(r.contract.type_label)} ${esc(r.contract.ref)} modifié</h3>
+          <p>${r.awaiting_company ? `La nouvelle version est envoyée à <b>${esc(r.contract.company)}</b> : son représentant la relit et la signe dans son espace client (et la reçoit en message privé Discord).`
+            : r.sign_link ? `Nouvelle version signée. <b>${esc(r.contract.employee_name || 'L’autre partie')}</b> la signe avec le même lien${r.dm ? ' ; il l’a aussi reçue en message privé Discord' : ''}.` : 'Nouvelle version signée : elle part en validation auprès d’un avocat du cabinet.'}</p>
+          ${r.sign_link ? `<div class="cf-link"><input class="input" readonly value="${esc(r.sign_link)}" aria-label="Lien de signature"><button class="btn" data-copy="${esc(r.sign_link)}">Copier le lien</button></div>` : ''}
+          <p class="muted" style="margin-bottom:0">L’ancienne version reste consultable dans l’historique du document (Archives documentaires).</p></div>`;
+        toast('Document modifié et renvoyé pour signature.');
+        await done(); const nb = document.getElementById('ct-form') || box; nb.innerHTML = html; $('[data-copy]', nb)?.addEventListener('click', ev => copy(ev.target.dataset.copy));
+      } catch (err) { toast(err.message, 'error'); btn.disabled = false; }
+      return;
+    }
     try {
       const r = await api('/documents', { method: 'POST', body: body() });
       const c = r.contract, sent = body(), nexts = (ASSIST[sent.doc]?.next || []).filter(n => (!n.when || n.when(sent.fields)) && M[n.doc]?.active);
