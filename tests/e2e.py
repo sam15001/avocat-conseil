@@ -651,8 +651,8 @@ with sync_playwright() as p:
     check('… son PDF s’ouvre depuis le dossier (Firebase supprime les listes vides)', p4.status == 200 and p4.body()[:5] == b'%PDF-', p4.status)
     s4 = interaction({'type': 3, 'data': {'custom_id': f"csign:{k4['id']}"}, 'user': {'id': CIT2, 'username': 'lucia'}})
     check('… et se signe sur Discord', s4['type'] == 7 and 'attend encore' in s4['data']['content'], s4)
-    c.goto(BASE + f'/dossier.html?n={enum}'); c.wait_for_selector('#contracts li')
-    check('Page dossier : carte « Contrats de travail » et client « entreprise représentée »', c.locator('#contracts li').count() == 2 and 'Entreprise représentée par' in c.inner_text('.recap'))
+    c.goto(BASE + f'/dossier.html?n={enum}'); c.wait_for_selector('#contracts li.ct-item')
+    check('Page dossier : carte « Contrats et documents », rubrique « Contrats de travail », client « entreprise représentée »', c.locator('#contracts li.ct-item').count() == 2 and 'CONTRATS DE TRAVAIL' in c.inner_text('#contracts .ct-group').upper() and 'Validation du cabinet' in c.inner_text('#contracts') and 'Entreprise représentée par' in c.inner_text('.recap'))
     c.screenshot(path=f'{SHOTS}/20-dossier-contrats.png', full_page=True)
     r.goto(BASE + f'/dossier.html?n={enum}'); r.wait_for_selector('#attach-contract')
     check('Équipe : bouton « Joindre un contrat » sur le dossier', r.locator('[data-detach]').count() == 2)
@@ -1169,6 +1169,8 @@ with sync_playwright() as p:
     check('… le représentant est prévenu (message privé avec le lien « Relire et signer »)', any('À signer pour votre entreprise' in json.dumps(m, ensure_ascii=False) for m in messages()), [json.dumps(m, ensure_ascii=False)[:120] for m in messages()][:4])
     lc_ = {x['id']: x for x in api(a1, '/lawyer/contracts')[1]['contracts']}
     check('… espace avocat : bouton « Modifier » sur l’acte non signé', lc_.get(kid_, {}).get('can_edit') and lc_[kid_].get('edit_kind') == 'document', lc_.get(kid_))
+    st_l = [x['label'] for x in lc_.get(kid_, {}).get('steps', [])]
+    check('Étapes de signature propres à l’acte (contrat de prestation : entreprise, prestataire ou cocontractant, cabinet — pas « Salarié »)', len(st_l) == 3 and st_l[0] == 'Entreprise' and st_l[-1] == 'Validation du cabinet' and 'Salarié' not in st_l, st_l)
     mine_c = {x['id']: x for x in api(c, '/contracts/mine')[1]['contracts']}
     row = mine_c.get(kob['contract']['id'], {})
     check('Représentant : l’acte apparaît « À signer par l’entreprise » avec le nom de l’avocat', row.get('can_sign_company') and row.get('drafted_by') and row.get('status_label') == 'À signer par l’entreprise', row)
@@ -1956,6 +1958,9 @@ with sync_playwright() as p:
     check('… copie dans le salon espace client du client, avec le PDF', any(m.get('file') for m in sent_), [list(m.keys()) for m in sent_])
     st, cpm_ = api(a1, f"/conventions/particulier/{cp_['contract']['id']}", 'PUT', {**cbody_, 'honoraires': '350.000'})
     check('Convention particulier modifiée avant la signature du client (honoraires), même lien', st == 200 and cpm_['sign_link'] == cp_['sign_link'] and '350.000 $' in flat(pdf_text(a1, f"/contracts/{cp_['contract']['id']}/pdf")), (st, cpm_))
+    kc_ = next((k for k in api(a1, f'/cases/{cn_}')[1]['contracts'] if k['id'] == cp_['contract']['id']), {})
+    check('Dossier : la convention est classée « Conventions avec le cabinet », étapes Cabinet puis Client (pas de validation en plus), modifiable', kc_.get('family_label') == 'Conventions avec le cabinet'
+          and [x['label'] for x in kc_.get('steps', [])] == ['Cabinet', 'Client'] and kc_.get('can_edit') and kc_.get('sign_link'), kc_)
     tokp_ = cp_['sign_link'].split('t=')[1]
     st, sgp_ = api(c, f'/contracts/sign/{tokp_}', 'POST', {'action': 'sign', 'name': 'Travis Miller'})
     check('Le client signe en ligne : convention définitive, version finale dans son salon', st == 200 and sgp_['status'] == 'valide' and any('Convention signée' in json.dumps(m, ensure_ascii=False) and m.get('file') for m in messages('599999999999999401')), (st, sgp_))

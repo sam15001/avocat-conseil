@@ -327,7 +327,16 @@ export async function refuseContract(c, who) {
 // ── Rattachement à un dossier du cabinet (client particulier, ou entreprise représentée par un citoyen)
 const norm = s => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
 const CLOSED = ['cloture', 'refuse'];
-export const contractSummary = c => ({ id: c.id, ref: c.ref, type: c.doc ? titleOf(c) || c.doc : c.type, type_label: titleOf(c), doc: c.doc || null, family: docOf(c)?.family || 'travail', tier: c.tier || 'standard',
+// Étapes de signature propres à chaque acte (contrat de travail, document, convention du cabinet)
+const bare = w => { const t = String(w || '').replace(/^(Le |La |Les |L’|L')/i, ''); return t.charAt(0).toUpperCase() + t.slice(1); };
+export function signSteps(c) {
+  const d = docOf(c), sig = c.signatures || {};
+  const who = c.doc ? bare(d?.party?.who) || 'Autre partie' : 'Salarié';
+  const steps = d?.cabinetFirst ? [['employer', 'Cabinet'], ['employee', who]]
+    : [['employer', c.individual ? bare(d?.selfLabel?.(c.fields || {})) || 'Signataire' : 'Entreprise'], ...(needsCounter(c) ? [['employee', `${who}${d?.party?.ack ? ' (réception)' : ''}`]] : []), ['cabinet', 'Validation du cabinet']];
+  return steps.map(([k, label]) => ({ k, label, done: !!sig[k], by: sig[k]?.name || null, offline: !!sig[k]?.offline }));
+}
+export const contractSummary = c => ({ steps: signSteps(c), id: c.id, ref: c.ref, type: c.doc ? titleOf(c) || c.doc : c.type, type_label: titleOf(c), doc: c.doc || null, family: docOf(c)?.family || 'travail', tier: c.tier || 'standard',
   counter: needsCounter(c), ack: !!docOf(c)?.party?.ack, party_label: c.doc ? docOf(c)?.party?.who || null : 'Le salarié', company: c.company, company_id: c.company_id ?? null, sector: c.sector || null, sector_label: c.sector ? companySectorLabel(c) : null, source: c.source || 'discord', position: c.doc ? (c.fields?.poste || c.fields?.nouveau || '') : c.position,
   employee_name: partyName(c), status: c.status, status_label: contractStatus[c.status],
   signatures: Object.fromEntries(Object.entries(c.signatures || {}).map(([k, v]) => [k, { name: v.name, at: v.at }])), created_at: c.created_at });

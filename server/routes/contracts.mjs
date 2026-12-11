@@ -613,7 +613,7 @@ route('GET', '/api/lawyer/contracts', async ({ user }) => {
 // ── Modifier un contrat de travail : tant qu'il n'est pas validé (auteur, responsables, direction) ; validé : responsables et direction.
 // Le contrat garde sa référence ; les signatures repartent de zéro (l'entreprise re-signe, le salarié signe la nouvelle version).
 // Équipe du cabinet (avocats compris) : tant que l'entreprise ou le client n'a pas signé.
-const canEdit = (c, user) => !c.doc && c.status !== 'refuse' && (user.role >= 2 || ((user.role ?? 0) >= 1 && unsignedByClient(c)) || (c.employer_user_id === user.id && c.status !== 'valide'));
+export const canEdit = (c, user) => !c.doc && c.status !== 'refuse' && (user.role >= 2 || ((user.role ?? 0) >= 1 && unsignedByClient(c)) || (c.employer_user_id === user.id && c.status !== 'valide'));
 
 // Documents (modules, conventions du cabinet) : seulement avant la signature de l'entreprise ou du client.
 // Conventions : l'équipe du cabinet. Autres documents : l'équipe, ou l'auteur tant que l'autre partie n'a pas signé.
@@ -670,7 +670,7 @@ const asArr = v => (Array.isArray(v) ? v : Object.values(v || {}));
 function archiveRow(c, versions, K = new Map(), U = new Map()) {
   const s = contractSummary(c), [state, state_label] = archiveState(c), v = versions.filter(x => x.contract_id === c.id).length;
   const k = c.case_id ? K.get(c.case_id) : null;
-  return { id: c.id, ref: c.ref, title: s.type_label, family: s.family, category: FAMILIES[s.family] || 'Contrats de travail', party: s.employee_name || null, tier: s.tier,
+  return { id: c.id, ref: c.ref, title: s.type_label, family: s.family, category: s.family === 'cabinet' ? 'Conventions avec le cabinet' : FAMILIES[s.family] || 'Contrats de travail', party: s.employee_name || null, tier: s.tier,
     state, state_label, created_at: c.created_at, updated_at: c.edited_at || c.updated_at || c.created_at, version: v + 1, archived: !!c.archived_at, company_id: c.company_id ?? null,
     case_number: k?.number || null, case_title: k?.title || null, case_client: k ? (k.company || caseClient(U.get(k.client_id))) : null };
 }
@@ -704,7 +704,7 @@ route('GET', '/api/doc-archives', async ({ user, url }) => {
     }
   }
   for (const g of out) g.docs.sort((a, b) => String(b.updated_at).localeCompare(String(a.updated_at)));
-  return json({ categories: { ...FAMILIES, libre: 'Rédaction libre' }, groups: out });
+  return json({ categories: { ...FAMILIES, cabinet: 'Conventions avec le cabinet', libre: 'Rédaction libre' }, groups: out });
 }, { auth: 'user' });
 
 // Historique d'un document : versions, archivage et (cabinet seulement) journal des consultations

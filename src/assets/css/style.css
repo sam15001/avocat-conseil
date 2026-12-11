@@ -1699,3 +1699,18 @@ table.compta td:not(:first-child), table.compta th:not(:first-child) { text-alig
 .arch-case { margin: 2px 0 4px; font-size: .86rem; } .arch-case a { color: var(--bronze-hi); }
 .case-pick { display: grid; gap: 6px; }
 .mc-row { border: 1px solid var(--line); padding: 10px 12px; margin-bottom: 10px; } .mc-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px; font-size: .86rem; }
+
+/* Dossier : actes classés par catégorie, étapes de signature */
+.ct-group { font: 600 .78rem var(--sans); letter-spacing: .12em; text-transform: uppercase; color: var(--bronze-hi); margin: 22px 0 6px; }
+.ct-group:first-of-type { margin-top: 6px; }
+.ct-group .muted { letter-spacing: 0; font-weight: 400; }
+.ct-list > li.ct-item { display: grid; gap: 8px; padding: 14px 0; border-bottom: 1px solid var(--line); }
+.ct-list > li.ct-item:last-child { border-bottom: 0; }
+.ct-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; }
+.ct-meta { margin: 0; font-size: .85rem; color: var(--paper-dim); }
+.ct-meta .num { color: var(--bronze-hi); font-weight: 500; }
+.ct-steps { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 6px; }
+.ct-steps li { font-size: .8rem; padding: 3px 10px; border: 1px solid var(--line); border-radius: 999px; color: var(--paper-dim); }
+.ct-steps li.done { border-color: var(--bronze-lo); color: var(--paper); }
+.ct-steps li + li::before { content: none; }
+.ct-actions { display: flex; flex-wrap: wrap; gap: 6px; }

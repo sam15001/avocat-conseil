@@ -88,7 +88,15 @@ route('GET', '/api/cases/:number', async ({ params, user }) => {
     .map(d => ({ id: d.id, num: d.num, nature: d.nature || 'Autre', label: d.label || null, fact_date: d.fact_date || null, filename: d.filename, mime: d.mime, size: d.size, internal: !!d.internal, created_at: d.created_at, uploader: who(d.uploader_id), uploader_id: d.uploader_id }));
   const appointments = (await all('appointments')).filter(a => a.case_id === c.id).sort((a, b) => (a.date + a.time).localeCompare(b.date + b.time))
     .map(a => ({ id: a.id, date: a.date, time: a.time, reason: a.reason, service: a.service, status: a.status, lawyer_name: L.get(a.lawyer_id)?.display_name ?? null }));
-  const contracts = (await contractsOfCase(c.id)).map(contractSummary);
+  // Actes du dossier : intitulé, catégorie, étapes de signature ; pour l'équipe, modification avant signature et lien de signature
+  const CT = await import('./contracts.mjs'), { FAMILIES } = await import('../../shared/documents.mjs');
+  const SITE = (process.env.SITE_URL || '').replace(/\/$/, '');
+  const contracts = (await contractsOfCase(c.id)).map(k => {
+    const s = contractSummary(k);
+    return { ...s, family_label: s.family === 'cabinet' ? 'Conventions avec le cabinet' : FAMILIES[s.family] || 'Autres documents',
+      ...(staff ? { can_edit: k.doc ? CT.canEditDoc(k, user) : CT.canEdit(k, user), edit_kind: CT.editKind(k),
+        sign_link: k.status === 'signature' && k.sign_token && !k.signatures?.employee ? `${SITE}/signer-contrat.html?t=${k.sign_token}` : null } : {}) };
+  });
   const notes = staff ? (await children('notes', c.id)).reverse().map(n => ({ id: n.id, body: n.body, created_at: n.created_at, author: who(n.author_id) })) : undefined;
   const prep_notes = staff ? await (await import('./notes.mjs')).notesOfCase(c) : undefined;
   const out = {

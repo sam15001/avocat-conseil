@@ -39,14 +39,21 @@ const eventText = e => {
   return esc(e.message || e.type);
 };
 
-const C_PILL = { signature: 'attente', validation: 'attribue', valide: 'cloture', refuse: 'refuse' };
-const SIGN = { employer: 'Entreprise', employee: 'Salarié', cabinet: 'Cabinet' };
+const C_PILL = { entreprise: 'attente', signature: 'attente', validation: 'attribue', valide: 'cloture', refuse: 'refuse' };
+// Actes du dossier, classés par catégorie : intitulé exact, parties, étapes de signature propres à l'acte, actions
 function contractsCard(c, contracts, staff) {
   if (!contracts.length && !staff) return '';
-  return `<div class="card" id="contracts"><div class="card-head"><h2>Contrats de travail</h2>${staff ? '<button class="btn btn-ghost btn-sm" id="attach-contract">Joindre un contrat</button>' : `<span class="muted">${contracts.length} contrat${contracts.length > 1 ? 's' : ''}</span>`}</div>
-    ${contracts.length ? `<ul class="list-plain">${contracts.map(k => `<li style="flex-direction:column;align-items:flex-start;gap:8px"><a class="doc-link" href="/api/cases/${encodeURIComponent(c.number)}/contracts/${k.id}/pdf" target="_blank" rel="noopener">${ICON_DOC}<span><b>${esc(k.ref)}</b> · ${esc(k.type)} — ${esc(k.employee_name)}, ${esc(k.position)}</span></a><button type="button" class="btn btn-quiet btn-sm" data-print-gta="${k.id}">Impression GTA</button>
-      <span class="muted" style="font-size:.82rem;display:flex;flex-wrap:wrap;gap:8px;align-items:center"><span class="pill s-${C_PILL[k.status] || 'recue'}">${esc(k.status_label)}</span> ${Object.keys(SIGN).map(s => `${k.signatures[s] ? '✔' : '○'} ${SIGN[s]}`).join(' · ')}${staff ? ` <button class="btn btn-quiet btn-sm" data-detach="${k.id}">Retirer</button>` : ''}</span></li>`).join('')}</ul>`
-      : `<p class="muted">Aucun contrat. Le client peut indiquer <b>${esc(c.number)}</b> à la ligne « Dossier du cabinet » de /contrat sur Discord${c.client_kind === 'entreprise' ? ', ou utiliser le nom d’entreprise du dossier' : ''}.</p>`}</div>`;
+  const groups = [...new Set(contracts.map(k => k.family_label || 'Documents'))];
+  const who = k => [k.company, k.employee_name].filter(Boolean).map(esc).join(' <span aria-hidden="true">→</span> ');
+  const item = k => `<li class="ct-item">
+      <div class="ct-head"><a class="doc-link" href="/api/cases/${encodeURIComponent(c.number)}/contracts/${k.id}/pdf" target="_blank" rel="noopener">${ICON_DOC}<span><b>${esc(k.type_label || k.type)}</b></span></a>
+        <span class="pill s-${C_PILL[k.status] || 'recue'}">${esc(k.status_label)}</span></div>
+      <p class="ct-meta"><span class="num">${esc(k.ref)}</span>${who(k) ? ` · ${who(k)}` : ''}${!k.doc && k.position ? ` · ${esc(k.position)}` : ''} · ${fmtDate(k.created_at)}</p>
+      <ol class="ct-steps" aria-label="Signatures">${(k.steps || []).map(s => `<li class="${s.done ? 'done' : ''}" title="${s.done ? `Signé${s.by ? ` par ${esc(s.by)}` : ''}` : 'En attente'}">${s.done ? '✔' : '○'} ${esc(s.label)}</li>`).join('')}</ol>
+      <div class="ct-actions"><a class="btn btn-ghost btn-sm" href="/api/cases/${encodeURIComponent(c.number)}/contracts/${k.id}/pdf" target="_blank" rel="noopener">PDF</a><button type="button" class="btn btn-ghost btn-sm" data-print-gta="${k.id}">Impression GTA</button>${staff && k.can_edit ? `<button type="button" class="btn btn-ghost btn-sm" data-ct-edit="${k.id}" data-kind="${esc(k.edit_kind)}">Modifier</button>` : ''}${staff && k.sign_link ? `<button type="button" class="btn btn-ghost btn-sm" data-ct-link="${esc(k.sign_link)}">Copier le lien de signature</button>` : ''}${staff ? `<button class="btn btn-quiet btn-sm" data-detach="${k.id}">Retirer du dossier</button>` : ''}</div></li>`;
+  return `<div class="card" id="contracts"><div class="card-head"><h2>Contrats et documents</h2>${staff ? '<button class="btn btn-ghost btn-sm" id="attach-contract">Joindre un acte</button>' : `<span class="muted">${contracts.length} acte${contracts.length > 1 ? 's' : ''}</span>`}</div>
+    ${contracts.length ? groups.map(g => `<h3 class="ct-group">${esc(g)} <span class="muted">(${contracts.filter(k => (k.family_label || 'Documents') === g).length})</span></h3><ul class="list-plain ct-list">${contracts.filter(k => (k.family_label || 'Documents') === g).map(item).join('')}</ul>`).join('')
+      : `<p class="muted">Aucun acte joint. Rattachez un contrat, une convention ou un document avec « Joindre un acte », ou indiquez <b>${esc(c.number)}</b> comme dossier en le rédigeant.</p>`}</div>`;
 }
 
 function render({ case: c, events, documents, piece_natures: NATURES = ['Autre'], appointments, contracts = [], fees, archive, archive_options }) {
@@ -343,17 +350,23 @@ function bind(c, { documents = [], NATURES = ["Autre"], staff = false } = {}) {
 
   $('#attach-contract')?.addEventListener('click', async () => {
     let list = [];
-    try { list = (await api('/admin/contracts')).contracts.filter(k => k.case_number !== c.number); } catch (err) { return toast(err.message, 'error'); }
-    if (!list.length) return toast('Aucun autre contrat à joindre. Les contrats se rédigent avec /contrat sur Discord.', 'error');
-    const r = await modal({ title: `Joindre un contrat à ${c.number}`, confirm: 'Joindre',
-      body: `<div class="field"><label for="k-id">Contrat</label><select class="input" id="k-id" name="contract_id">${list.map(k => `<option value="${k.id}">${esc(k.ref)} · ${esc(k.company)} — ${esc(k.employee_name)} (${esc(k.type)})${k.case_number ? ` · actuellement dans ${esc(k.case_number)}` : ''}</option>`).join('')}</select></div>
-        <p class="muted" style="font-size:.88rem">Le client du dossier pourra consulter le PDF. Un contrat déjà joint à un autre dossier y est retiré.</p>`,
+    try { list = (await api('/lawyer/contracts')).contracts.filter(k => k.case_number !== c.number); } catch (err) { return toast(err.message, 'error'); }
+    if (!list.length) return toast('Aucun autre acte à joindre.', 'error');
+    const r = await modal({ title: `Joindre un acte à ${c.number}`, confirm: 'Joindre',
+      body: `<div class="field"><label for="k-id">Contrat, convention ou document</label><select class="input" id="k-id" name="contract_id">${list.map(k => `<option value="${k.id}">${esc(k.ref)} · ${esc(k.type_label || k.type)} — ${esc([k.company, k.employee_name].filter(Boolean).join(' → '))}${k.case_number ? ` · actuellement dans ${esc(k.case_number)}` : ''}</option>`).join('')}</select></div>
+        <p class="muted" style="font-size:.88rem">Le client du dossier pourra consulter le PDF. Un acte déjà joint à un autre dossier y est retiré.</p>`,
       onSubmit: d => api(`/cases/${c.number}/contracts`, { method: 'POST', body: { contract_id: Number(d.contract_id) } }) });
-    if (r) { toast('Contrat joint au dossier.'); reload(); }
+    if (r) { toast('Acte joint au dossier.'); reload(); }
   });
+  $$('[data-ct-link]').forEach(b => b.addEventListener('click', async () => { try { await navigator.clipboard.writeText(b.dataset.ctLink); toast('Lien de signature copié.'); } catch { prompt('Lien de signature :', b.dataset.ctLink); } }));
+  $$('[data-ct-edit]').forEach(b => b.addEventListener('click', async () => {
+    const k = b.dataset.kind;
+    if (k === 'convention' || k === 'convention_particulier') { try { const { editConvention } = await import('./convention.mjs'); if (await editConvention(+b.dataset.ctEdit)) reload(); } catch (err) { toast(err.message, 'error'); } return; }
+    location.href = `/espace-client.html?modifier=${b.dataset.ctEdit}&type=${k}#contrats`;
+  }));
   $$('[data-detach]').forEach(b => b.addEventListener('click', async () => {
-    if (!await confirmModal('Retirer ce contrat du dossier ?', 'Le contrat reste valable et visible dans l’onglet Contrats de l’administration.', { confirm: 'Retirer' })) return;
-    try { await api(`/cases/${c.number}/contracts/${b.dataset.detach}`, { method: 'DELETE' }); toast('Contrat retiré.'); reload(); } catch (err) { toast(err.message, 'error'); }
+    if (!await confirmModal('Retirer cet acte du dossier ?', 'L’acte reste valable : il reste dans les Archives documentaires et l’onglet Contrats.', { confirm: 'Retirer' })) return;
+    try { await api(`/cases/${c.number}/contracts/${b.dataset.detach}`, { method: 'DELETE' }); toast('Acte retiré du dossier.'); reload(); } catch (err) { toast(err.message, 'error'); }
   }));
 }
 
