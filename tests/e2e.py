@@ -1969,6 +1969,16 @@ with sync_playwright() as p:
     gp_ = next((g for g in ga_ if g['kind'] == 'particulier' and any(x['id'] == cp_['contract']['id'] for x in g['docs'])), None)
     check('Archives (cabinet) : les clients particuliers ont leur groupe, avec leur convention', gp_ is not None and gp_['id'] == f"p{cu_['id']}" and any(g['kind'] == 'entreprise' for g in ga_), [(g['id'], g['name']) for g in ga_])
     check('… filtre sur un particulier', [g['id'] for g in api(a1, f"/doc-archives?company=p{cu_['id']}")[1]['groups']] == [f"p{cu_['id']}"])
+    # Cloisonnement : un client ne voit jamais les archives des autres clients
+    gc_ = api(c, '/doc-archives')[1]['groups']; gcm_ = api(c, '/doc-archives?scope=mine')[1]['groups']
+    all_ids_ = {g['id'] for g in ga_}
+    check('Archives (client) : seulement ses entreprises et ses documents personnels, jamais ceux des autres clients', len(gc_) < len(ga_) and all(g['kind'] in ('entreprise', 'particulier') for g in gc_)
+          and [g['id'] for g in gc_] == [g['id'] for g in gcm_] and not any(g['id'] == 'cabinet' for g in gc_), ([g['name'] for g in gc_], len(ga_)))
+    check('… ses propres documents personnels y sont', any(g['id'] == f"p{cu_['id']}" for g in gc_), [g['id'] for g in gc_])
+    ox_ctx, ox_ = login(browser, 'citoyen3'); go_ = api(ox_, '/doc-archives')[1]['groups']; ro_ = api(ox_, '/me')[1]['user'].get('role'); ox_ctx.close()
+    check('… un autre client ne voit rien de Travis Miller ni des entreprises qu’il ne représente pas', ro_ == 0 and not any(g['id'] == f"p{cu_['id']}" for g in go_) and len(go_) < len(ga_), (ro_, [g['name'] for g in go_]))
+    gdm_ = api(a1, '/doc-archives?scope=mine')[1]['groups']
+    check('… membre du cabinet dans son espace client : seulement ses propres documents (tous les clients restent dans l’espace avocat)', len(gdm_) < len(ga_) and not any(g['id'] == 'cabinet' for g in gdm_), [g['name'] for g in gdm_])
     gc_ = api(c, '/doc-archives')[1]['groups']
     check('Archives (client) : « Mes documents personnels » avec sa convention, et rien d’un autre particulier', any(g['name'] == 'Mes documents personnels' and any(x['id'] == cp_['contract']['id'] for x in g['docs']) for g in gc_) and all(g['kind'] == 'entreprise' or g['id'] == f"p{cu_['id']}" for g in gc_), [(g['id'], g['name']) for g in gc_])
     check('… le client peut archiver sa convention', api(c, f"/contracts/{cp_['contract']['id']}/archive", 'POST', {'archived': False})[0] == 200)

@@ -125,7 +125,11 @@ const loaders = {
     });
   },
 
-  async archives() { await archivesPanel(panel('archives')); },
+  async archives() {
+    await archivesPanel(panel('archives'));
+    // Membre du cabinet dans son espace client : ici, seulement ses propres documents ; tous les clients sont dans l'espace avocat
+    if (me.role >= 1) panel('archives').insertAdjacentHTML('afterbegin', '<p class="cf-note" style="margin:0 0 14px">Ici, vous voyez uniquement <b>vos propres</b> documents, comme n’importe quel client. Les archives de tous les clients sont dans <a href="/espace-avocat.html#archives">Espace avocat › Archives documentaires</a>.</p>');
+  },
 
   async nouvelle() {
     const catalog = await loadServices();

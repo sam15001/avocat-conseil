@@ -27,7 +27,7 @@ async function historyModal(doc) {
 
 export async function archivesPanel(p, { staff = false } = {}) {
   p.innerHTML = '<span class="loader">Chargement</span>';
-  let data = await api('/doc-archives');
+  let data = await api(`/doc-archives${staff ? '' : '?scope=mine'}`);
   if (staff) window.__archClients = await import('./case-pick.mjs').then(m => m.caseOptions()).then(o => o.clients || []).catch(() => []);
   const f = { q: '', cat: '', state: '', archived: false, company: '' };
   const cats = () => [...new Set(data.groups.flatMap(g => g.docs.map(d => d.family)))];
@@ -87,13 +87,13 @@ export async function archivesPanel(p, { staff = false } = {}) {
       const doc = data.groups.flatMap(g => g.docs).find(d => String(d.id) === b.dataset.attach);
       const { attachCaseModal } = await import('./case-pick.mjs');
       const r = await attachCaseModal({ title: `${doc.title} · ${doc.ref}`, current: doc.case_number || doc.owner || '', clients: !!doc.letter_id, links: doc.letter_id ? (doc.links || []) : null, url: doc.letter_id ? `/lawyer/letters/${doc.letter_id}/case` : `/contracts/${doc.id}/case` });
-      if (r?.ok) { data = await api('/doc-archives'); draw(); }
+      if (r?.ok) { data = await api(`/doc-archives${staff ? '' : '?scope=mine'}`); draw(); }
     });
     $$('[data-arch]', p).forEach(b => b.onclick = async () => {
       try {
         await api(b.dataset.letter ? `/lawyer/letters/${b.dataset.letter}/archive` : `/contracts/${b.dataset.arch}/archive`, { method: 'POST', body: { archived: b.dataset.on === '1' } });
         toast(b.dataset.on === '1' ? 'Document archivé : il reste consultable avec « Afficher les archivés ».' : 'Document remis dans la liste active.');
-        data = await api('/doc-archives'); draw();
+        data = await api(`/doc-archives${staff ? '' : '?scope=mine'}`); draw();
       } catch (e) { toast(e.message, 'error'); }
     });
   };

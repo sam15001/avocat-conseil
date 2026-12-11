@@ -681,7 +681,10 @@ async function myArchiveScope(user, groupKey) {
   const groups = (await archiveGroups(user, all_)).filter(g => !groupKey || g.key === groupKey);
   return { versions, groups: groups.map(g => ({ id: g.kind === 'entreprise' ? g.id : g.key, kind: g.kind, name: g.name, docs: g.docs })) };
 }
-route('GET', '/api/doc-archives', async ({ user, url }) => {
+route('GET', '/api/doc-archives', async ({ user: viewer, url }) => {
+  // Espace client (scope=mine) : chacun ne voit que ses propres archives, même un membre du cabinet
+  // (les archives de tous les clients sont dans l'espace avocat)
+  const user = url?.searchParams?.get('scope') === 'mine' ? { ...viewer, role: 0 } : viewer;
   const q = url?.searchParams?.get('company') || '';
   const key = q ? (/^\d+$/.test(q) ? `c${q}` : q) : null;
   const [{ versions, groups }, cases, users] = await Promise.all([myArchiveScope(user, key), all('cases'), all('users')]);
