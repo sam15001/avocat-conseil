@@ -1,1 +1,72 @@
-[]
+[
+  {
+    "id": "decret-FWX2600050D",
+    "type": "decret",
+    "title": "Décret portant constat de la désignation du Shérif et de l'Under Sheriff du BCSO",
+    "date": "2026-12-12",
+    "url": "https://legifrat.fr/textes/decret-portant-constat-de-la-designation-du-sherif-et-de-l-under-sheriff-du-bcso",
+    "summary": "Le décret n° 2026-055 prend acte de la désignation de Jason Voorhees (matricule 221) comme Shérif du BCSO et de Walter White (matricule 206) comme Under Sheriff. L'intérim d'Arador Davone à la tête du BCSO prend fin le 12 décembre 2026.",
+    "impact": "Interlocuteurs à jour au BCSO pour les dossiers pénaux : contester désormais un acte signé par l'intérimaire après le 12 décembre.",
+    "found_at": "2026-12-13T07:37:22.955Z"
+  },
+  {
+    "id": "decret-FWX2600049D",
+    "type": "decret",
+    "title": "Décret portant institution d'un poste de douane à l'entrée du pont de Cayo Perico",
+    "date": "2026-12-12",
+    "url": "https://legifrat.fr/textes/decret-portant-institution-d-un-poste-de-douane-a-l-entree-du-pont-de-cayo-perico",
+    "summary": "Le décret n° 2026-054 crée un poste de douane tenu par les US Marshals à l'entrée du pont de Cayo Perico : à l'entrée comme à la sortie, toute personne est retenue, fouillée avec son véhicule, et refoulée de Cayo Perico et de l'État si elle porte une arme (sauf agents armés en mission). Passer sans s'arrêter, se soustraire au contrôle ou forcer un refus d'entrée est un refus d'obtempérer (art. 310-1 C. pén. pour le conducteur, 310-3 pour les autres, 120-2 pour tentative et complicité).",
+    "impact": "Nouveau fondement de poursuites pour refus d'obtempérer et de fouilles systématiques à Cayo Perico : vérifier la régularité du contrôle (agents compétents, art. 4) dans la défense des clients interpellés à ce poste.",
+    "found_at": "2026-12-13T07:37:22.955Z"
+  },
+  {
+    "id": "decret-FWX2600047D",
+    "type": "decret",
+    "title": "Décret relatif à la mise en service du pénitencier de Bolingbroke",
+    "date": "2026-12-11",
+    "url": "https://legifrat.fr/textes/decret-relatif-a-la-mise-en-service-du-penitencier-de-bolingbroke",
+    "summary": "Le décret n° 2026-053 met en service le pénitencier de Bolingbroke, gardé par l'Administration pénitentiaire, qui peut y détenir les personnes condamnées. Il ne crée aucune infraction mais rappelle que toute tentative de faire évader un détenu, par voie terrestre ou aérienne, relève des art. 330-2, 390-4 (survol, interdit par l'art. 410-5 du Code de l'aviation civile) et 120-2 du Code pénal.",
+    "impact": "Lieu d'exécution des peines désormais opérationnel ; à mentionner aux clients condamnés et dans les conseils sur les risques pénaux liés à une évasion.",
+    "found_at": "2026-12-13T07:37:22.955Z"
+  },
+  {
+    "id": "decret-FWX2600046D",
+    "type": "decret",
+    "title": "Décret portant formation, habilitation et armement des agents de sécurité par le Gruppe 6",
+    "date": "2026-12-10",
+    "url": "https://legifrat.fr/textes/decret-portant-formation-habilitation-et-armement-des-agents-de-securite-par-le-gruppe-6",
+    "summary": "Le décret n° 2026-052 impose que les agents de sécurité soient formés et habilités uniquement par le Gruppe 6, avec une habilitation valable pour une seule entreprise, n'autorise comme armes que le Tazer et la matraque, et oblige à prévenir le Gruppe 6 au-delà de cinq agents. Les entreprises ont 7 jours à compter de la publication pour se mettre en conformité, après quoi FRPD, BCSO et US Marshals effectuent des contrôles. Il écarte pour ce champ l'art. 2 du décret 2026-016 et le dernier alinéa de l'art. 1er du décret 2026-044.",
+    "impact": "Alerter les clients entreprises employant des agents de sécurité (échéance de conformité vers le 17 décembre 2026) et revoir les modèles de contrats de sécurité privée (habilitation Gruppe 6, armement limité au Tazer et à la matraque).",
+    "found_at": "2026-12-13T07:37:22.955Z"
+  },
+  {
+    "id": "journal-2026-35",
+    "type": "journal",
+    "title": "Journal officiel n° 35 du 12 décembre 2026",
+    "date": "2026-12-12",
+    "url": "https://legifrat.fr/jo/2026/35",
+    "summary": "Ce numéro publie deux décrets : l'institution d'un poste de douane à l'entrée du pont de Cayo Perico (2026-054) et le constat de la désignation du Shérif et de l'Under Sheriff du BCSO (2026-055).",
+    "impact": "Voir les fiches des deux décrets.",
+    "found_at": "2026-12-13T07:37:22.955Z"
+  },
+  {
+    "id": "journal-2026-34",
+    "type": "journal",
+    "title": "Journal officiel n° 34 du 11 décembre 2026",
+    "date": "2026-12-11",
+    "url": "https://legifrat.fr/jo/2026/34",
+    "summary": "Ce numéro publie le décret relatif à la mise en service du pénitencier de Bolingbroke (2026-053). L'en-tête annonce 2 décrets alors que le sommaire n'en liste qu'un.",
+    "impact": "Voir la fiche du décret ; vérifier plus tard si un second texte apparaît dans ce numéro.",
+    "found_at": "2026-12-13T07:37:22.955Z"
+  },
+  {
+    "id": "journal-2026-33",
+    "type": "journal",
+    "title": "Journal officiel n° 33 du 10 décembre 2026",
+    "date": "2026-12-10",
+    "url": "https://legifrat.fr/jo/2026/33",
+    "summary": "Ce numéro publie le décret portant formation, habilitation et armement des agents de sécurité par le Gruppe 6 (2026-052). L'en-tête annonce 2 décrets alors que le sommaire n'en liste qu'un.",
+    "impact": "Voir la fiche du décret ; vérifier plus tard si un second texte apparaît dans ce numéro.",
+    "found_at": "2026-12-13T07:37:22.955Z"
+  }
+]
