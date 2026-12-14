@@ -87,7 +87,31 @@ route('GET', '/api/lawyer/legal-news', async ({ user }) => {
   const { legalNews, NEWS_TYPES, announceLegalNews } = await import('../legal-news.mjs');
   announceLegalNews().catch(() => null);
   const seen = user.news_seen_at || '';
-  return json({ types: NEWS_TYPES, items: legalNews().map(n => ({ ...n, unseen: String(n.found_at || '') > seen })) });
+  // Coche « lu » : qui a lu chaque publication, pour vérifier que toute l'équipe est à jour
+  const { rtdb } = await import('../store.mjs');
+  const [reads, users, lawyers] = await Promise.all([rtdb.get('legal_news_read').catch(() => null), all('users'), all('lawyers')]);
+  const L = new Map(lawyers.map(l => [l.user_id, l]));
+  // Équipe = avocats ayant une fiche (ou un rôle cabinet), comptes actifs
+  const team = users.filter(u => !u.disabled && (L.has(u.id) || Math.max(u.discord_role || 0, u.site_role || 0) >= 1))
+    .map(u => ({ id: u.id, name: teamName(u, L.get(u.id)), role: Math.max(u.discord_role || 0, u.site_role || 0) }))
+    .sort((a, b) => b.role - a.role || a.name.localeCompare(b.name, 'fr'));
+  const R = reads || {};
+  return json({ types: NEWS_TYPES, me: user.id, team, items: legalNews().map(n => {
+    const r = R[newsKey(n.id)] || {};
+    const read_by = team.filter(t => r[t.id]).map(t => ({ id: t.id, name: t.name, at: r[t.id].at || null }));
+    return { ...n, unseen: String(n.found_at || '') > seen, read: !!r[user.id], read_by };
+  }) });
+}, { auth: 1 });
+const newsKey = id => String(id).replace(/[.#$/[\]]/g, '_');
+const teamName = (u, l) => l?.display_name || [l?.first_name, l?.last_name].filter(Boolean).join(' ') || u.rp_name || u.global_name || u.username || `Avocat ${u.id}`;
+route('POST', '/api/lawyer/legal-news/:id/read', async ({ req, params, user }) => {
+  const { legalNews } = await import('../legal-news.mjs');
+  const { rtdb, now } = await import('../store.mjs');
+  if (!legalNews().some(n => n.id === params.id)) fail(404, 'Publication introuvable.');
+  const b = await readJson(req);
+  const at = b.read === false ? null : now();
+  await rtdb.put(`legal_news_read/${newsKey(params.id)}/${user.id}`, at ? { at } : null);
+  return json({ ok: true, read: !!at, at });
 }, { auth: 1 });
 route('POST', '/api/lawyer/legal-news/seen', async ({ user }) => {
   const { update, now } = await import('../store.mjs');

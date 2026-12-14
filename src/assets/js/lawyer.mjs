@@ -202,26 +202,48 @@ const loaders = {
   async veille() {
     const p = panel('veille');
     p.innerHTML = '<span class="loader">Chargement</span>';
-    const { types, items } = await api('/lawyer/legal-news');
+    const { types, items, team = [], me: meId } = await api('/lawyer/legal-news');
     api('/lawyer/legal-news/seen', { method: 'POST' }).catch(() => null);
-    let type = '', q = '';
+    let type = '', q = '', unread = false;
+    const first = n => n.split(' ')[0];
+    // Suivi de l'équipe : publications lues par chacun
+    const board = () => team.length ? `<details class="news-team"${items.some(n => !n.read) ? '' : ''}><summary>Suivi de l’équipe : qui est à jour ? <span class="muted">(${team.filter(t => items.every(n => n.read_by.some(r => r.id === t.id))).length}/${team.length} à jour)</span></summary>
+        <ul class="list-plain">${team.map(t => { const k = items.filter(n => n.read_by.some(r => r.id === t.id)).length, ok = k === items.length;
+          return `<li><span>${esc(t.name)}${t.id === meId ? ' <span class="muted">(vous)</span>' : ''}</span><span class="news-bar" aria-hidden="true"><i style="width:${items.length ? Math.round(100 * k / items.length) : 100}%"></i></span><b class="${ok ? 'ok' : 'late'}">${ok ? '✔ à jour' : `${k}/${items.length} lues`}</b></li>`; }).join('')}</ul></details>` : '';
     const day = d => d ? new Date(d).toLocaleDateString('fr-FR', { day: 'numeric', month: 'long', year: 'numeric' }) : '';
     p.innerHTML = `<div class="lib news">
       <div class="lib-head"><p class="lib-eyebrow">Veille juridique</p><h3>Nouveautés du droit</h3>
         <p class="muted">Chaque jour, les nouvelles publications de LégiFrat sont relevées ici et annoncées sur Discord : textes, décrets, Journal officiel, jurisprudence et glossaire. Vérifiez toujours le texte officiel avant de le citer.</p></div>
       <label class="lib-search"><span class="sr-only">Rechercher</span><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg><input type="search" id="nw-q" placeholder="Titre, article, mot-clé…" autocomplete="off"></label>
       <div class="lib-chips" role="tablist"><button data-nt="" aria-selected="true">Tout</button>${Object.entries(types).map(([k, l]) => `<button data-nt="${k}" aria-selected="false">${esc(l)}</button>`).join('')}</div>
+      <label class="check" style="margin:4px 0 10px"><input type="checkbox" id="nw-unread"> Seulement ce que je n’ai pas encore lu <span class="muted" id="nw-left"></span></label>
+      <div id="nw-team"></div>
       <div id="nw-list"></div></div>`;
     const draw = () => {
-      const shown = items.filter(n => (!type || n.type === type) && (!q || `${n.title} ${n.summary} ${n.impact}`.toLowerCase().includes(q)));
-      $('#nw-list', p).innerHTML = shown.map(n => `<article class="news-item${n.unseen ? ' is-new' : ''}">
-          <div class="news-meta"><span class="arch-cat">${esc(n.type_label)}</span>${n.unseen ? ' <span class="pill s-attente_docs">Nouveau</span>' : ''}<span class="muted">${esc(day(n.date))}${n.found_at && n.found_at !== n.date ? ` · relevé le ${esc(day(n.found_at))}` : ''}</span></div>
+      $('#nw-team', p).innerHTML = board();
+      const left = items.filter(n => !n.read).length; $('#nw-left', p).textContent = left ? `(${left} à lire)` : '(tout est lu ✔)';
+      const shown = items.filter(n => (!type || n.type === type) && (!unread || !n.read) && (!q || `${n.title} ${n.summary} ${n.impact}`.toLowerCase().includes(q)));
+      $('#nw-list', p).innerHTML = shown.map(n => `<article class="news-item${n.unseen && !n.read ? ' is-new' : ''}">
+          <div class="news-meta"><span class="arch-cat">${esc(n.type_label)}</span>${n.unseen && !n.read ? ' <span class="pill s-attente_docs">Nouveau</span>' : ''}<span class="muted">${esc(day(n.date))}${n.found_at && n.found_at !== n.date ? ` · relevé le ${esc(day(n.found_at))}` : ''}</span></div>
           <h4>${n.url ? `<a href="${esc(n.url)}" target="_blank" rel="noopener">${esc(n.title)}</a>` : esc(n.title)}</h4>
           ${n.summary ? `<p>${esc(n.summary)}</p>` : ''}
           ${n.impact ? `<p class="reg-warn"><b>Pour le cabinet :</b> ${esc(n.impact)}</p>` : ''}
+          <div class="news-read"><label class="check"><input type="checkbox" data-read="${esc(n.id)}"${n.read ? ' checked' : ''}> J’ai lu</label>
+            <span class="news-readers">${n.read_by.length ? `Lu par ${n.read_by.map(r => `<span class="news-reader" title="le ${esc(day(r.at))}">✔ ${esc(r.name)}</span>`).join(' ')}` : '<span class="muted">Personne ne l’a encore lu</span>'}${team.length ? ` <span class="muted">· ${n.read_by.length}/${team.length}</span>` : ''}${n.read_by.length < team.length ? `<span class="muted"> · pas encore : ${team.filter(t => !n.read_by.some(r => r.id === t.id)).map(t => esc(first(t.name))).join(', ')}</span>` : ''}</span></div>
         </article>`).join('') || `<div class="empty"><h3>${items.length ? 'Aucune publication ne correspond' : 'Aucune nouveauté relevée pour le moment'}</h3><p>${items.length ? 'Changez le filtre ou la recherche.' : 'La veille passe chaque matin : les nouvelles publications apparaîtront ici et seront annoncées sur Discord.'}</p></div>`;
     };
     $('#nw-q', p).oninput = e => { q = e.target.value.trim().toLowerCase(); draw(); };
+    $('#nw-unread', p).onchange = e => { unread = e.target.checked; draw(); };
+    $('#nw-list', p).addEventListener('change', async e => {
+      const box = e.target.closest('[data-read]'); if (!box) return;
+      const n = items.find(x => x.id === box.dataset.read); box.disabled = true;
+      try {
+        const r = await api(`/lawyer/legal-news/${encodeURIComponent(n.id)}/read`, { method: 'POST', body: { read: box.checked } });
+        const mine = team.find(t => t.id === meId) || { id: meId, name: 'Vous' };
+        n.read = r.read; n.read_by = n.read_by.filter(x => x.id !== meId); if (r.read) n.read_by.push({ id: meId, name: mine.name, at: r.at });
+        toast(r.read ? 'Marqué comme lu.' : 'Marqué comme non lu.'); draw();
+      } catch (err) { toast(err.message, 'error'); box.checked = !box.checked; box.disabled = false; }
+    });
     $$('[data-nt]', p).forEach(b => b.onclick = () => { type = b.dataset.nt; $$('[data-nt]', p).forEach(x => x.setAttribute('aria-selected', String(x === b))); draw(); });
     draw();
   },

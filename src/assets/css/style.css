@@ -1714,3 +1714,15 @@ table.compta td:not(:first-child), table.compta th:not(:first-child) { text-alig
 .ct-steps li.done { border-color: var(--bronze-lo); color: var(--paper); }
 .ct-steps li + li::before { content: none; }
 .ct-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+
+/* Nouveautés du droit : coche « lu » et suivi de l'équipe */
+.news-read { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; margin-top: 10px; padding-top: 10px; border-top: 1px dashed var(--line); font-size: .86rem; }
+.news-read .check { margin: 0; font-weight: 600; }
+.news-reader { display: inline-block; margin: 0 4px 2px 0; padding: 1px 8px; border-radius: 999px; border: 1px solid var(--bronze-lo); color: var(--paper); font-size: .8rem; }
+.news-team { margin: 0 0 14px; padding: 10px 14px; border: 1px solid var(--line); border-radius: 10px; }
+.news-team summary { cursor: pointer; font-weight: 600; }
+.news-team ul { margin: 10px 0 0; display: grid; gap: 6px; }
+.news-team li { display: grid; grid-template-columns: minmax(140px, 1fr) 2fr auto; gap: 12px; align-items: center; font-size: .88rem; }
+.news-bar { height: 6px; border-radius: 3px; background: var(--line); overflow: hidden; }
+.news-bar i { display: block; height: 100%; background: var(--bronze); }
+.news-team .ok { color: var(--ok, #5a9a6e); } .news-team .late { color: var(--bronze-hi); }

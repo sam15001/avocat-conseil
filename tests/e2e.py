@@ -1217,6 +1217,22 @@ with sync_playwright() as p:
     a1.evaluate('window.scrollTo(0,0)'); a1.screenshot(path=f'{SHOTS}/70-nouveautes-du-droit.png', full_page=True)
     a1.wait_for_timeout(300)
     check('… une fois l’onglet ouvert, la publication n’est plus « nouvelle »', not any(n['unseen'] for n in api(a1, '/lawyer/legal-news')[1]['items']))
+    # Coche « J'ai lu » : qui a lu chaque publication
+    tid_ = 'test-decret-2026-099'
+    a1.goto(BASE + '/espace-avocat.html#veille'); a1.wait_for_selector(f'[data-read="{tid_}"]')
+    a1.check(f'[data-read="{tid_}"]'); a1.wait_for_timeout(700)
+    nwr_ = next(n for n in api(a1, '/lawyer/legal-news')[1]['items'] if n['id'] == tid_)
+    me_a1_ = api(a1, '/me')[1]['user']['id']
+    check('Nouveautés du droit : l’avocat coche « J’ai lu », son nom apparaît dans « Lu par »', nwr_['read'] and any(r['id'] == me_a1_ for r in nwr_['read_by']), nwr_)
+    nwd_ = api(d, '/lawyer/legal-news')[1]; nd_ = next(n for n in nwd_['items'] if n['id'] == tid_)
+    check('… la direction voit qui l’a lu, et ne l’a pas lu elle-même', not nd_['read'] and any(r['id'] == me_a1_ for r in nd_['read_by']) and len(nwd_['team']) >= 2, nd_)
+    check('… page : « Lu par » avec le nom et suivi de l’équipe', 'Lu par' in a1.inner_text(f'article:has([data-read="{tid_}"]) .news-readers') and a1.locator('.news-team').count() == 1)
+    a1.click('.news-team summary'); a1.wait_for_timeout(200)
+    a1.locator(f'article:has([data-read="{tid_}"])').screenshot(path=f'{SHOTS}/70b-nouveautes-lu.png'); a1.locator('#nw-team').screenshot(path=f'{SHOTS}/70c-suivi-equipe.png')
+    st, _ = api(a1, f'/lawyer/legal-news/{tid_}/read', 'POST', {'read': False})
+    check('… on peut décocher', st == 200 and not next(n for n in api(a1, '/lawyer/legal-news')[1]['items'] if n['id'] == tid_)['read'])
+    check('… publication inconnue refusée, client refusé', api(a1, '/lawyer/legal-news/inconnue/read', 'POST', {'read': True})[0] == 404 and api(c, f'/lawyer/legal-news/{tid_}/read', 'POST', {'read': True})[0] == 403)
+    api(a1, f'/lawyer/legal-news/{tid_}/read', 'POST', {'read': True})
     print('\n[Registre] Prestations expliquées avec LégiFrat')
     a1.goto(BASE + '/espace-avocat.html#registre'); a1.wait_for_selector('#reg-list .reg-item')
     n_reg = a1.locator('#reg-list .reg-item').count()
