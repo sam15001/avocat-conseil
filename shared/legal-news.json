@@ -1,5 +1,45 @@
 [
   {
+    "id": "decret-FWX2600052D",
+    "type": "decret",
+    "title": "Décret portant constat de la désignation du Commander du FratWorld Secret Service et de la retraite de son prédécesseur",
+    "date": "2026-12-14",
+    "url": "https://legifrat.fr/textes/decret-portant-constat-de-la-designation-du-commander-du-fratworld-secret-service-et-de-la-retraite-de-son-predecesseur",
+    "summary": "Le décret n° 2026-057 prend acte de la désignation de Teddy Conner comme Commander du FratWorld Secret Service et de la cessation des fonctions de Kevin Rayans, admis à la retraite. Il rappelle que l'organisation interne du Secret Service relève du seul service (art. 515-4 du Code de procédure pénale).",
+    "impact": "Interlocuteur à jour au Secret Service : vérifier qui signe les actes du service dans les dossiers en cours.",
+    "found_at": "2026-12-14T12:44:12.857Z"
+  },
+  {
+    "id": "decret-FWX2600051D",
+    "type": "decret",
+    "title": "Décret portant constat de la nomination des membres du gouvernement",
+    "date": "2026-12-13",
+    "url": "https://legifrat.fr/textes/decret-portant-constat-de-la-nomination-des-membres-du-gouvernement",
+    "summary": "Le décret n° 2026-056 constate la nomination, le 8 décembre 2026, de Mathieu Constantin comme Gouverneur, de Mathéo Noopy comme Vice-Gouverneur et de Papy Ashford comme Chef de cabinet. Leurs fonctions courent jusqu'au 8 février 2027 à 21h00, avant les prochaines élections.",
+    "impact": "Autorités compétentes à jour (décrets, grâces, recours au Gouverneur) : adresser les demandes au nouveau Gouverneur jusqu'au 8 février 2027.",
+    "found_at": "2026-12-14T12:44:12.857Z"
+  },
+  {
+    "id": "journal-2026-37",
+    "type": "journal",
+    "title": "Journal officiel n° 37 du 14 décembre 2026",
+    "date": "2026-12-14",
+    "url": "https://legifrat.fr/jo/2026/37",
+    "summary": "Ce numéro publie le décret portant constat de la désignation du Commander du FratWorld Secret Service et de la retraite de son prédécesseur (2026-057).",
+    "impact": "Voir la fiche du décret.",
+    "found_at": "2026-12-14T12:44:12.857Z"
+  },
+  {
+    "id": "journal-2026-36",
+    "type": "journal",
+    "title": "Journal officiel n° 36 du 13 décembre 2026",
+    "date": "2026-12-13",
+    "url": "https://legifrat.fr/jo/2026/36",
+    "summary": "Ce numéro publie le décret portant constat de la nomination des membres du gouvernement (2026-056).",
+    "impact": "Voir la fiche du décret.",
+    "found_at": "2026-12-14T12:44:12.857Z"
+  },
+  {
     "id": "decret-FWX2600050D",
     "type": "decret",
     "title": "Décret portant constat de la désignation du Shérif et de l'Under Sheriff du BCSO",
