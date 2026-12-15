@@ -1,5 +1,25 @@
 [
   {
+    "id": "decret-FWX2600055D",
+    "type": "decret",
+    "title": "Décret portant fermeture des frontières et renforcement de la sécurité aux frontières de l'État de FratWorld",
+    "date": "2026-12-15",
+    "url": "https://legifrat.fr/textes/decret-portant-fermeture-des-frontieres-et-renforcement-de-la-securite-aux-frontieres-de-l-etat-de-fratworld",
+    "summary": "Le décret n° 2026-058 ferme les frontières de l'État dans les deux sens, sans aucune exception (services publics et forces de l'ordre compris), pour quatorze jours au plus à compter du 15 décembre 2026, renouvelables par décret motivé. Il ne crée aucune sanction : le franchissement sans contrôle, même tenté, relève des articles 310-1, 310-3 et 120-2 du Code pénal, et le Bill of Rights comme l'indépendance de la Justice restent garantis.",
+    "impact": "Prévenir les clients qui doivent entrer dans l'État ou en sortir ; en défense, vérifier que les éléments des articles 310-1 (conducteur, sommation claire et identifiable) ou 310-3 (ordre légal d'un officier) sont réunis, le décret ne créant ni sanction ni règle nouvelle d'usage de la force (art. 4 et 7).",
+    "found_at": "2026-12-15T06:34:46.679Z"
+  },
+  {
+    "id": "journal-2026-38",
+    "type": "journal",
+    "title": "Journal officiel n° 38 du 15 décembre 2026",
+    "date": "2026-12-15",
+    "url": "https://legifrat.fr/jo/2026/38",
+    "summary": "Ce numéro publie le décret portant fermeture des frontières et renforcement de la sécurité aux frontières de l'État de FratWorld (2026-058).",
+    "impact": "Voir la fiche du décret.",
+    "found_at": "2026-12-15T06:34:46.679Z"
+  },
+  {
     "id": "decret-FWX2600052D",
     "type": "decret",
     "title": "Décret portant constat de la désignation du Commander du FratWorld Secret Service et de la retraite de son prédécesseur",
