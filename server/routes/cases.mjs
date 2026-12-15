@@ -97,6 +97,14 @@ route('GET', '/api/cases/:number', async ({ params, user }) => {
       ...(staff ? { can_edit: k.doc ? CT.canEditDoc(k, user) : CT.canEdit(k, user), edit_kind: CT.editKind(k),
         sign_link: k.status === 'signature' && k.sign_token && !k.signatures?.employee ? `${SITE}/signer-contrat.html?t=${k.sign_token}` : null } : {}) };
   });
+  // Courriers (Rédaction libre) rattachés au dossier : réservés au cabinet ; on les rouvre pour ajouter des pièces
+  const letters = staff ? await (async () => {
+    const LT = await import('./letters.mjs'), ok = LT.readableBy(user, [c]);
+    const list = (await all('lawyer_letters')).filter(l => LT.letterLinks(l).includes(c.number) && ok(l))
+      .sort((a, b) => String(b.updated_at || b.created_at).localeCompare(String(a.updated_at || a.created_at)));
+    return Promise.all(list.map(async l => ({ id: l.id, ref: l.ref, title: l.title, kind: l.kind, recipient: (l.recipient || '').split('\n')[0] || null, author: l.author || null,
+      created_at: l.created_at, updated_at: l.updated_at || l.created_at, archived: !!l.archived_at, pieces: (await LT.piecesOf(l.id)).length })));
+  })() : undefined;
   const notes = staff ? (await children('notes', c.id)).reverse().map(n => ({ id: n.id, body: n.body, created_at: n.created_at, author: who(n.author_id) })) : undefined;
   const prep_notes = staff ? await (await import('./notes.mjs')).notesOfCase(c) : undefined;
   const out = {
@@ -105,7 +113,7 @@ route('GET', '/api/cases/:number', async ({ params, user }) => {
     created_at: c.created_at, updated_at: c.updated_at, closed_at: c.closed_at,
     client_name: c.client_name, client_display: c.client_display, client_account_name: c.client_account_name, client_kind: c.client_kind || 'particulier', company: c.company || null, company_id: c.company_id || c.docs_company_id || null, is_owner: c.client_id === user.id, can_manage: staff
   };
-  if (staff) Object.assign(out, { archived: c.archived, client_id: c.client_id, client_discord_id: c.client_discord_id, notes, prep_notes,
+  if (staff) Object.assign(out, { letters, archived: c.archived, client_id: c.client_id, client_discord_id: c.client_discord_id, notes, prep_notes,
     client_phone: U.get(c.client_id)?.phone || null, company_phone: c.company_id ? (await get('companies', c.company_id))?.fiche?.phone || null : null,
     client_referent_id: c.client_referent_id, client_referent_name: c.client_referent_name });
   return json({ viewer: staff ? 'staff' : rep ? 'company' : 'client', case: out, events, documents, piece_natures: PIECE_NATURES, appointments, contracts, fees: staff ? await feesOfCase(c.id) : undefined,

@@ -59,12 +59,12 @@ export async function archivesPanel(p, { staff = false } = {}) {
   };
   const row = d => `<article class="arch-doc${d.archived ? ' is-archived' : ''}" data-doc="${d.id}">
       <div class="arch-doc-main"><span class="arch-cat">${esc(d.category)}</span>
-        <h4>${esc(d.title)} <span class="muted">${esc(d.ref)}</span></h4>
+        <h4>${staff && d.letter_id ? `<a href="/espace-avocat.html?lettre=${d.letter_id}&pieces#libre" title="Ouvrir dans Rédaction libre (modifier, ajouter des pièces)">${esc(d.title)}</a>` : esc(d.title)} <span class="muted">${esc(d.ref)}</span></h4>
         ${d.client_file && d.case_client ? `<p class="arch-case">🗂 Dossier client · ${esc(d.case_client)}</p>` : ''}${d.case_number ? `<p class="arch-case">📁 <a href="/dossier.html?n=${encodeURIComponent(d.case_number)}">Dossier ${esc(d.case_number)}</a>${d.case_client ? ` · ${esc(d.case_client)}` : ''}${d.case_title ? ` · <span class="muted">${esc(d.case_title)}</span>` : ''}</p>` : ''}${d.also?.length ? `<p class="arch-case muted">Aussi rangé dans : ${d.also.map(esc).join(' · ')}</p>` : ''}
         <p class="muted">${d.party ? `${esc(d.party)} · ` : ''}${d.author ? `rédigé par ${esc(d.author)} · ` : ''}créé le ${dt(d.created_at)} · modifié le ${dt(d.updated_at)}${d.letter_id ? '' : ` · version ${d.version}`}${d.tier === 'premium' ? ' · Premium' : ''}</p></div>
       <div class="arch-doc-side"><span class="pill ${PILL[d.state] || ''}">${esc(d.state_label)}</span>
         <div class="arch-doc-actions"><a class="btn btn-ghost btn-sm" href="${d.pdf || `/api/contracts/${d.id}/pdf`}" target="_blank" rel="noopener">PDF</a><button type="button" class="btn btn-ghost btn-sm" data-print-gta="${d.id}" title="Une image par page, à coller dans l’imprimante du jeu">Impression GTA</button>
-          ${d.letter_id ? '' : `<button class="btn btn-quiet btn-sm" data-hist="${d.id}">Historique</button>`}
+          ${d.letter_id ? (staff ? `<a class="btn btn-ghost btn-sm" href="/espace-avocat.html?lettre=${d.letter_id}&pieces#libre" title="Ouvrir dans Rédaction libre : modifier le texte, ajouter des pièces">Ouvrir · pièces</a>` : '') : `<button class="btn btn-quiet btn-sm" data-hist="${d.id}">Historique</button>`}
           ${staff ? `<button class="btn btn-quiet btn-sm" data-attach="${d.id}">${d.case_number || d.owner ? 'Changer de dossier' : 'Rattacher à un dossier'}</button>` : ''}
           <button class="btn btn-quiet btn-sm" data-arch="${d.id}" data-letter="${d.letter_id || ''}" data-on="${d.archived ? '0' : '1'}">${d.archived ? 'Désarchiver' : 'Archiver'}</button></div></div>
     </article>`;

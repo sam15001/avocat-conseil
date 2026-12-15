@@ -52,6 +52,7 @@ function linksOf(b) {
   const raw = Array.isArray(b.links) ? b.links : [b.case_number || b.owner || ''];
   return [...new Set(raw.map(v => String(v || '').trim()).map(v => /^[pc]\d+$/i.test(v) ? v.toLowerCase() : v.toUpperCase()).filter(LINK))].slice(0, 10);
 }
+export { piecesOf };
 export const letterLinks = l => Array.isArray(l.links) ? l.links.filter(Boolean) : Object.values(l.links || {}).filter(Boolean).length ? Object.values(l.links) : [l.case_number || l.owner || ''].filter(Boolean);
 const primary = links => { const f = links[0] || ''; return /^[pc]/.test(f) ? { case_number: '', owner: f } : { case_number: f, owner: '' }; };
 async function checkLinks(links, user, before = []) {
@@ -79,8 +80,15 @@ async function mine(id, user) {
 const pdfResponse = (buf, name, download) => new Response(buf, { headers: { 'content-type': 'application/pdf',
   'content-disposition': `${download ? 'attachment' : 'inline'}; filename="${name.replace(/[^\w.-]+/g, '_')}.pdf"`, 'cache-control': 'private, no-store', 'x-content-type-options': 'nosniff' } });
 
+// Lecture d'un courrier : auteur, direction, ou avocat d'un dossier auquel il est rattaché (responsable : tous les dossiers)
+export function readableBy(user, cases) {
+  return l => { if (!l) return false; if (l.author_id === user.id || user.role >= 3) return true;
+    const nums = letterLinks(l).filter(v => !/^[pc]/.test(v));
+    return cases.some(x => nums.includes(x.number) && (x.lawyer_id === user.id || user.role >= 2)); };
+}
 route('GET', '/api/lawyer/letters', async ({ user }) => {
-  const list = (await all('lawyer_letters')).filter(l => canRead(l, user))
+  const ok = readableBy(user, await all('cases'));
+  const list = (await all('lawyer_letters')).filter(ok)
     .sort((a, b) => String(b.updated_at || b.created_at).localeCompare(String(a.updated_at || a.created_at)));
   return json({ letters: await Promise.all(list.map(async l => view(l, user, await piecesOf(l.id)))), kinds: LETTER_KINDS, natures: PIECE_NATURES });
 }, { auth: 1 });

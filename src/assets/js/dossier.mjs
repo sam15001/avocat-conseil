@@ -41,6 +41,18 @@ const eventText = e => {
 
 const C_PILL = { entreprise: 'attente', signature: 'attente', validation: 'attribue', valide: 'cloture', refuse: 'refuse' };
 // Actes du dossier, classés par catégorie : intitulé exact, parties, étapes de signature propres à l'acte, actions
+// Courriers et documents libres (Rédaction libre) rattachés au dossier : réservés au cabinet
+function lettersCard(c) {
+  if (!c.letters) return '';
+  const open = l => `/espace-avocat.html?lettre=${l.id}&pieces#libre`;
+  return `<div class="card" id="letters"><div class="card-head"><h2>Courriers et documents libres</h2><a class="btn btn-ghost btn-sm" href="/espace-avocat.html#libre">Rédiger un courrier</a></div>
+    ${c.letters.length ? `<ul class="list-plain ct-list">${c.letters.map(l => `<li class="ct-item">
+      <div class="ct-head"><a class="doc-link" href="/api/lawyer/letters/${l.id}/pdf" target="_blank" rel="noopener">${ICON_DOC}<span><b>${esc(l.title)}</b></span></a><span class="pill s-${l.archived ? 'cloture' : 'attribue'}">${esc(l.kind || 'Courrier')}${l.archived ? ' · archivé' : ''}</span></div>
+      <p class="ct-meta"><span class="num">${esc(l.ref)}</span>${l.recipient ? ` · à ${esc(l.recipient)}` : ''}${l.author ? ` · par ${esc(l.author)}` : ''} · modifié le ${fmtDate(l.updated_at)} · ${l.pieces ? `<b>${l.pieces} pièce${l.pieces > 1 ? 's' : ''} jointe${l.pieces > 1 ? 's' : ''}</b>` : 'aucune pièce jointe'}</p>
+      <div class="ct-actions"><a class="btn btn-sm" href="${open(l)}">Ouvrir · ajouter des pièces</a><a class="btn btn-ghost btn-sm" href="/api/lawyer/letters/${l.id}/pdf" target="_blank" rel="noopener">PDF</a><button type="button" class="btn btn-ghost btn-sm" data-print-gta="L${l.id}">Impression GTA</button></div></li>`).join('')}</ul>`
+      : '<p class="muted">Aucun courrier rattaché. Dans Rédaction libre, choisissez ce dossier dans « Dossier : Client » ou « Dossier : Entreprise ».</p>'}</div>`;
+}
+
 function contractsCard(c, contracts, staff) {
   if (!contracts.length && !staff) return '';
   const groups = [...new Set(contracts.map(k => k.family_label || 'Documents'))];
@@ -94,6 +106,7 @@ function render({ case: c, events, documents, piece_natures: NATURES = ['Autre']
             <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:14px"><button class="btn btn-sm" id="up-send">Ajouter les pièces</button><button class="btn btn-ghost btn-sm" id="pc-text">Pièce sans fichier (témoignage, lien…)</button></div></div>` : ''}
         </div>
         ${contractsCard(c, contracts, staff)}
+        ${lettersCard(c)}
         <div class="card"><h2>Historique</h2>
           <ol class="timeline">${events.map(e => `<li><div class="when">${fmtDateTime(e.created_at)} · ${esc(e.actor || 'Cabinet')}${e.internal ? '<span class="internal">interne</span>' : ''}</div><div class="what">${eventText(e)}</div></li>`).join('')}</ol>
         </div>

@@ -242,4 +242,11 @@ export async function redactionPanel(p, me) {
   };
 
   list();
+  // Lien direct (Archives, page dossier) : /espace-avocat.html?lettre=<id>#libre ouvre le courrier pour le modifier ou y ajouter des pièces
+  { const q = new URLSearchParams(location.search), id = q.get('lettre');
+    const wantPieces = q.get('pieces') !== null;
+    if (id) { q.delete('lettre'); q.delete('pieces'); history.replaceState(null, '', location.pathname + (q.toString() ? `?${q}` : '') + location.hash);
+      const l = letters.find(x => String(x.id) === id);
+      if (l) { edit(structuredClone(l)); setTimeout(() => (wantPieces ? $('#rl-pcs', p) : null)?.scrollIntoView({ behavior: 'smooth', block: 'center' }), 300); }
+      else toast('Ce courrier est introuvable, ou vous n’y avez pas accès (réservé à son auteur, aux avocats du dossier et à la direction).', 'error'); } }
 }
