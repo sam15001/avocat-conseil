@@ -129,18 +129,21 @@ route('POST', '/api/lawyer/letters/preview', async ({ req }) => {
   return pdfResponse(await letterPdf({ ...f, ref: str(b.ref, 'Référence', { max: 30, optional: true }) || 'BROUILLON' }), f.title, false);
 }, { auth: 1 });
 
-route('GET', '/api/lawyer/letters/:id/pdf', async ({ params, user, url }) => {
-  const l = await mine(params.id, user);
-  const pieces = await piecesOf(l.id);
-  // Les pièces (images, PDF, textes) sont ajoutées en annexe tant que l'ensemble reste sous la limite d'envoi de Vercel
-  let budget = 3.2 * 1024 * 1024;
-  const annexes = [];
+// PDF complet : le document, la liste des pièces, puis les pièces en annexe (images, PDF, textes).
+// Téléchargement : limité par la taille d'envoi de Vercel. Impression GTA : chaque page part en image séparée, la limite est plus large.
+async function fullLetterPdf(l, user, budget = 3.2 * 1024 * 1024) {
+  const pieces = await piecesOf(l.id), annexes = [];
   for (const p of pieces) {
     const ok = ['image/png', 'image/jpeg', 'application/pdf', 'text/plain'].includes(p.mime) && p.size <= budget;
     if (ok) { budget -= p.size; const data = await getBlob(`letter_pieces/${p.id}`); if (data) { annexes.push({ ...p, data: Buffer.from(data, 'base64') }); continue; } }
     annexes.push({ ...p, data: null });
   }
-  return pdfResponse(await letterPdf({ ...view(l, user, pieces), annexes }), `${l.ref} ${l.title}`, url?.searchParams?.get('download') === '1');
+  return letterPdf({ ...view(l, user || { id: 0 }, pieces), annexes });
+}
+const PRINT_BUDGET = 12 * 1024 * 1024;
+route('GET', '/api/lawyer/letters/:id/pdf', async ({ params, user, url }) => {
+  const l = await mine(params.id, user);
+  return pdfResponse(await fullLetterPdf(l, user), `${l.ref} ${l.title}`, url?.searchParams?.get('download') === '1');
 }, { auth: 1 });
 
 // ── Pièces jointes au document
@@ -168,6 +171,7 @@ route('PATCH', '/api/lawyer/letters/:id/pieces/:pid', async ({ req, params, user
   const p = (await children('letter_pieces', l.id)).find(x => x.id === int(params.pid, 'pièce'));
   if (!p) fail(404, 'Pièce introuvable.');
   await updateChild('letter_pieces', l.id, p.id, pieceFields(await readJson(req, 10000), true));
+  await update('lawyer_letters', l.id, { updated_at: now() });
   return json({ ok: true });
 }, { auth: 1 });
 route('DELETE', '/api/lawyer/letters/:id/pieces/:pid', async ({ params, user }) => {
@@ -176,6 +180,7 @@ route('DELETE', '/api/lawyer/letters/:id/pieces/:pid', async ({ params, user }) 
   if (!p) fail(404, 'Pièce introuvable.');
   await removeChild('letter_pieces', l.id, p.id);
   await delBlob(`letter_pieces/${p.id}`);
+  await update('lawyer_letters', l.id, { updated_at: now() });
   return json({ ok: true });
 }, { auth: 1 });
 
@@ -217,13 +222,13 @@ route('POST', '/api/lawyer/letters/:id/print', async ({ req, params, user }) => 
   let token = l.print_token;
   if (!token || b.reset) { token = newPrintToken(); await update('lawyer_letters', l.id, { print_token: token }); }
   const cur = { ...l, print_token: token }, v = versionOf(cur);
-  const n = await pageCount(`L${l.id}.${v}`, () => letterPdf({ ...view(l, user), annexes: [] }));
+  const n = await pageCount(`L${l.id}.${v}`, () => fullLetterPdf(l, user, PRINT_BUDGET));
   const { SITE_URL } = await import('../config.mjs');
   return json({ ref: l.ref, title: `${l.kind || 'Document'} — ${l.title}`, version: v, pages: Array.from({ length: n }, (_, i) => `${SITE_URL() || ''}/api/print/${token}.${v}/${i + 1}.png`) });
 }, { auth: 1 });
 export async function letterForPrint(token) {
   const l = (await all('lawyer_letters')).find(x => x.print_token === token);
-  return l ? { key: `L${l.id}`, item: l, pdf: () => letterPdf({ ...l, sections: asList(l.sections), annexes: [] }) } : null;
+  return l ? { key: `L${l.id}`, item: l, pdf: () => fullLetterPdf(l, null, PRINT_BUDGET) } : null;
 }
 
 // ── Dossiers auxquels cet utilisateur peut rattacher un document (avocat : les siens ; responsable et direction : tous)

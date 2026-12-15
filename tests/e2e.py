@@ -2108,6 +2108,19 @@ with sync_playwright() as p:
     check('« Vérifier un acte » reconnaît les documents de rédaction libre', vj2_.get('kind') == 'letter' and vj2_.get('valid'), vj2_)
     check('… les contrats rattachés à un dossier affichent aussi le dossier', any(x.get('case_number') == cn_ and not x.get('letter_id') for g in ga2_ for x in g['docs']))
     check('… le client ne voit pas les rédactions libres du cabinet', not any(x.get('letter_id') for g in api(c, '/doc-archives')[1]['groups'] for x in g['docs']))
+    # Impression GTA d'un courrier : la liste des pièces et les pièces en annexe font partie des pages
+    st0, pl0_ = api(a1, f"/lawyer/letters/{lt_['letter']['id']}/print", 'POST', {})
+    import base64 as _b64, io as _io
+    from PIL import Image as _Img
+    _buf = _io.BytesIO(); _Img.new('RGB', (600, 400), (200, 30, 30)).save(_buf, 'PNG')
+    api(a1, f"/lawyer/letters/{lt_['letter']['id']}/pieces", 'POST', {'nature': 'Preuve', 'label': 'Relevé de compte impayé', 'text': 'Relevé : 3 loyers impayés (septembre, octobre, novembre).'})
+    api(a1, f"/lawyer/letters/{lt_['letter']['id']}/pieces", 'POST', {'nature': 'Preuve', 'label': 'Photo du local', 'filename': 'local.png', 'mime': 'image/png', 'data': _b64.b64encode(_buf.getvalue()).decode()})
+    st1, pl1_ = api(a1, f"/lawyer/letters/{lt_['letter']['id']}/print", 'POST', {})
+    check('Impression GTA d’un courrier : les pièces jointes (liste + annexes) ajoutent des pages, nouvelle version d’adresse', st0 == 200 and st1 == 200 and len(pl1_['pages']) >= len(pl0_['pages']) + 2 and pl1_['version'] != pl0_['version'], (len(pl0_['pages']), len(pl1_['pages'])))
+    _last = urllib.request.urlopen(pl1_['pages'][-1] if pl1_['pages'][-1].startswith('http') else BASE + pl1_['pages'][-1]).read()
+    _im = _Img.open(_io.BytesIO(_last)).convert('RGB'); _px = _im.resize((60, 80)).getdata()
+    check('… la dernière page imprimée montre la pièce (la photo jointe)', sum(1 for r, g, b in _px if r > 150 and g < 80 and b < 80) > 200, sum(1 for r, g, b in _px if r > 150 and g < 80 and b < 80))
+    _im.save(f'{SHOTS}/73-impression-gta-piece.png')
     st, pl_ = api(a1, f"/lawyer/letters/{lt_['letter']['id']}/print", 'POST', {})
     check('… impression GTA aussi pour la rédaction libre', st == 200 and urllib.request.urlopen(pl_['pages'][0] if pl_['pages'][0].startswith('http') else BASE + pl_['pages'][0]).status == 200, (st, pl_))
     check('… archiver / désarchiver', api(a1, f"/lawyer/letters/{lt_['letter']['id']}/archive", 'POST', {'archived': True})[0] == 200 and any(x.get('archived') for g in api(a1, '/doc-archives')[1]['groups'] for x in g['docs'] if x.get('letter_id') == lt_['letter']['id']))
