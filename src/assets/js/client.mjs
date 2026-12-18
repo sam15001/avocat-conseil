@@ -29,7 +29,7 @@ function render() {
       { key: 'nouvelle', icon: 'plusCircle', label: 'Nouvelle demande' },
       { key: 'rendez-vous', icon: 'calendar', label: 'Mes rendez-vous' },
       { key: 'contrats', icon: 'pen', label: 'Contrats' },
-      { key: 'archives', icon: 'folder', label: 'Archives documentaires' },
+      { key: 'archives', icon: 'archive', label: 'Archives documentaires' },
       { key: 'profil', icon: 'user', label: 'Mon profil' },
       { sep: true },
       { href: '/contact.html', icon: 'mail', label: 'Nous contacter' },

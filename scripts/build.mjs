@@ -54,10 +54,13 @@ const NAV = [
   ['contact', '/contact.html', 'Contact']
 ];
 
+// Icône de chaque rubrique : affichée seulement dans le menu mobile (carte épurée)
+const NAV_IC = { accueil: 'home', cabinet: 'scales', expertises: 'briefcase', honoraires: 'coins', actualites: 'news', contact: 'mail' };
+const navIc = k => `<span class="nav-ic" aria-hidden="true">${ICONS[NAV_IC[k]] || ''}</span>`;
 const navItem = ([k, h, l], active) => k === 'expertises'
-  ? `<div class="nav-drop"><a href="${h}"${k === active ? ' aria-current="page"' : ''}>${l}<svg class="caret" viewBox="0 0 10 6" aria-hidden="true"><path d="M1 1l4 4 4-4" fill="none" stroke="currentColor" stroke-width="1.3"/></svg></a>
+  ? `<div class="nav-drop"><a href="${h}"${k === active ? ' aria-current="page"' : ''}>${navIc(k)}<span class="nav-l">${l}</span><svg class="caret" viewBox="0 0 10 6" aria-hidden="true"><path d="M1 1l4 4 4-4" fill="none" stroke="currentColor" stroke-width="1.3"/></svg></a>
       <div class="drop-menu"><a class="drop-all" href="${h}"><span>Toutes les expertises</span></a>${DOMAINS.map(d => `<a href="/expertises/${d.slug}.html">${ICONS[DOMAIN_ICON[d.slug]]}<span>${esc(d.name)}</span></a>`).join('')}</div></div>`
-  : `<a href="${h}"${k === active ? ' aria-current="page"' : ''}>${l}</a>`;
+  : `<a href="${h}"${k === active ? ' aria-current="page"' : ''}>${navIc(k)}<span class="nav-l">${l}</span></a>`;
 
 const header = active => `
 <a class="skip" href="#main">Aller au contenu</a>
@@ -66,6 +69,7 @@ ${site.notice ? `<div class="notice-band"><div class="wrap"><span>${esc(site.not
   <div class="wrap">
     <a class="brand" href="/" aria-label="${esc(site.name)}, accueil">${MARK}${WORDMARK}</a>
     <nav class="main-nav" id="main-nav" aria-label="Navigation principale">
+      <div class="nav-sheet-head"><b>${esc(String(site.name).split(' - ')[0])}</b><span>Avocat &amp; Conseil · Los Santos</span></div>
       ${NAV.map(n => navItem(n, active)).join('\n      ')}
       <div class="nav-mobile-cta"><a class="btn" href="/rendez-vous.html">${ICONS.calendar}Prendre rendez-vous</a><a class="btn btn-ghost" href="/recherche.html">${ICONS.search}Rechercher</a></div>
     </nav>

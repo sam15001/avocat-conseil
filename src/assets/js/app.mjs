@@ -191,7 +191,10 @@ export function tabs(root, onChange) {
   const show = name => {
     all.forEach(t => t.setAttribute('aria-selected', String(t.dataset.tab === name)));
     // Seule la catégorie de l'onglet affiché reste dépliée
-    $$('.side-group', root).forEach(g => { const has = !!g.querySelector(`[data-tab="${name}"]`); g.open = has; g.classList.toggle('is-current', has); });
+    $$('.side-group', root).forEach(g => g.classList.toggle('is-current', !!g.querySelector(`[data-tab="${name}"]`)));
+    // Bouton du menu mobile : affiche l'onglet en cours
+    const cur = all.find(t => t.dataset.tab === name), lab = $('.dash-menu-cur', root);
+    if (cur && lab) lab.innerHTML = cur.innerHTML.replace(/<span class="count"[^>]*>.*?<\/span>/, '');
     $$('[data-panel]').forEach(p => { p.hidden = p.dataset.panel !== name; });
     history.replaceState(null, '', '#' + name);
     Promise.resolve().then(() => onChange?.(name)).catch(e => toast(e.message, 'error'));
@@ -281,13 +284,16 @@ const DISCORD_SVG = '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="t
 export const discordBadge = () => `<span class="discord-badge">${DISCORD_SVG}Connecté sur Discord<span class="dot" aria-hidden="true"></span></span>`;
 
 export function dashShell({ label, nav, title, sub = '', actions = '' }) {
-  // Catégorie repliable : { group, icon, items: [...] } (comme l'administration de la PDM)
-  const item = n => n.group ? `<details class="side-group" data-group="${esc(n.group)}"><summary class="side-group-head">${ICONS[n.icon] || ''}<span>${esc(n.group)}</span><span class="count" data-group-count hidden></span></summary><div class="side-group-items">${n.items.map(item).join('')}</div></details>`
+  // Menu épuré : une ligne par onglet (icône + libellé), regroupées sous de petits intitulés discrets.
+  // Sur mobile, un bouton « Menu » ouvre ce même menu dans une carte.
+  const item = n => n.group ? `<div class="side-group" data-group="${esc(n.group)}"><p class="side-cap">${esc(n.group)}<span class="count" data-group-count hidden></span></p>${n.items.map(item).join('')}</div>`
     : n.sep ? '<div class="side-sep"></div>'
     : n.href ? `<a class="side-link" href="${n.href}">${ICONS[n.icon] || ''}<span>${esc(n.label)}</span></a>`
     : `<button class="side-link" role="tab" data-tab="${n.key}">${ICONS[n.icon] || ''}<span>${esc(n.label)}</span><span class="count" data-count="${n.key}" hidden></span></button>`;
   return `<div class="dash">
-    <aside class="dash-side"><nav role="tablist" aria-label="${esc(label)}" aria-orientation="vertical">${nav.map(item).join('')}</nav>
+    <button type="button" class="dash-menu-btn" aria-expanded="false" aria-controls="dash-side">${ICONS.menu}<span class="dash-menu-cur">Menu</span><span class="dash-menu-hint">Menu</span></button>
+    <div class="dash-scrim" data-dash-close hidden></div>
+    <aside class="dash-side" id="dash-side"><div class="side-sheet-head"><b>${esc(label)}</b><button type="button" class="side-close" data-dash-close aria-label="Fermer le menu">${ICONS.close}</button></div><nav role="tablist" aria-label="${esc(label)}" aria-orientation="vertical">${nav.map(item).join('')}</nav>
       <div class="side-foot"><button class="side-link" data-tour-open><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="m15.5 8.5-2 5-5 2 2-5z"/></svg><span>Visite du site</span></button><button class="side-link" data-side-logout>${ICONS.logout}<span>Se déconnecter</span></button></div></aside>
     <div class="dash-main">
       <header class="dash-head"><div><h1>${title}</h1>${sub ? `<div class="sub">${sub}</div>` : ''}</div><div class="actions">${actions}</div></header>
@@ -295,6 +301,18 @@ export function dashShell({ label, nav, title, sub = '', actions = '' }) {
     </div></div>`;
 }
 document.addEventListener('click', e => { if (e.target.closest('[data-side-logout]')) logout(); });
+// Menu mobile des espaces : ouvrir / fermer la carte
+const dashMenu = open => {
+  const d = document.querySelector('.dash'); if (!d) return;
+  d.classList.toggle('menu-open', open); document.documentElement.classList.toggle('dash-locked', open);
+  d.querySelector('.dash-menu-btn')?.setAttribute('aria-expanded', String(open));
+  const sc = d.querySelector('.dash-scrim'); if (sc) sc.hidden = !open;
+};
+document.addEventListener('click', e => {
+  if (e.target.closest('.dash-menu-btn')) return dashMenu(!document.querySelector('.dash')?.classList.contains('menu-open'));
+  if (e.target.closest('[data-dash-close]') || e.target.closest('.dash.menu-open .side-link')) dashMenu(false);
+});
+document.addEventListener('keydown', e => { if (e.key === 'Escape' && document.querySelector('.dash.menu-open')) dashMenu(false); });
 
 export const kpiCard = (icon, value, label, accent = false) => `<div class="kpi-card${accent ? ' accent' : ''}">${ICONS[icon]}<div><b>${value}</b><span>${esc(label)}</span></div></div>`;
 export const firstName = me => (me.rp_name || me.name || '').split(/\s+/)[0];

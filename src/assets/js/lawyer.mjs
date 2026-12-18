@@ -31,23 +31,23 @@ function render() {
     nav: [
       { group: 'Dossiers et clients', icon: 'folder', items: [
         { key: 'dossiers', icon: 'folder', label: 'Mes dossiers' },
-        { key: 'notes', icon: 'pen', label: 'Mes notes' },
-        { key: 'portefeuille', icon: 'users', label: 'Mon portefeuille' },
+        { key: 'notes', icon: 'note', label: 'Mes notes' },
+        { key: 'portefeuille', icon: 'briefcase', label: 'Mon portefeuille' },
         { key: 'historique', icon: 'history', label: 'Historique' }] },
       { group: 'Agenda', icon: 'calendar', items: [
         { key: 'calendrier', icon: 'calendar', label: 'Agenda' },
         { key: 'disponibilites', icon: 'clock', label: 'Disponibilités' }] },
       { group: 'Contrats et documents', icon: 'pen', items: [
-        { key: 'contrats', icon: 'pen', label: 'À valider' },
+        { key: 'contrats', icon: 'fileCheck', label: 'À valider' },
         { key: 'rediger', icon: 'pen', label: 'Rédiger un acte' },
         { key: 'libre', icon: 'news', label: 'Rédaction libre' },
-        { key: 'archives', icon: 'folder', label: 'Archives documentaires' }] },
+        { key: 'archives', icon: 'archive', label: 'Archives documentaires' }] },
       { group: 'Entreprises', icon: 'building', items: [
         { key: 'entreprises', icon: 'building', label: 'Entreprises et abonnements' },
         { key: 'paiements', icon: 'check', label: 'Demandes de souscription' }] },
       { group: 'Ressources juridiques', icon: 'scales', items: [
-        { key: 'veille', icon: 'scales', label: 'Nouveautés du droit' },
-        { key: 'jurisprudence', icon: 'scales', label: 'Jurisprudence' },
+        { key: 'veille', icon: 'book', label: 'Nouveautés du droit' },
+        { key: 'jurisprudence', icon: 'gavel', label: 'Jurisprudence' },
         { key: 'registre', icon: 'scales', label: 'Registre des prestations' }] },
       { group: 'Mon compte', icon: 'user', items: [
         { key: 'remuneration', icon: 'coins', label: 'Ma rémunération' },
