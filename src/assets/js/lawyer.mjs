@@ -32,6 +32,7 @@ function render() {
       { group: 'Dossiers et clients', icon: 'folder', items: [
         { key: 'dossiers', icon: 'folder', label: 'Mes dossiers' },
         { key: 'notes', icon: 'note', label: 'Mes notes' },
+        { key: 'calculateur', icon: 'calculator', label: 'Calculateur des honoraires' },
         { key: 'portefeuille', icon: 'briefcase', label: 'Mon portefeuille' },
         { key: 'historique', icon: 'history', label: 'Historique' }] },
       { group: 'Agenda', icon: 'calendar', items: [
@@ -48,7 +49,6 @@ function render() {
       { group: 'Ressources juridiques', icon: 'scales', items: [
         { key: 'veille', icon: 'book', label: 'Nouveautés du droit' },
         { key: 'jurisprudence', icon: 'gavel', label: 'Jurisprudence' },
-        { key: 'calculateur', icon: 'calculator', label: 'Calculateur des honoraires' },
         { key: 'registre', icon: 'scales', label: 'Registre des prestations' }] },
       { group: 'Mon compte', icon: 'user', items: [
         { key: 'remuneration', icon: 'coins', label: 'Ma rémunération' },
