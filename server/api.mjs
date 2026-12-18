@@ -9,6 +9,7 @@ import './routes/fiches.mjs';
 import './routes/convocations.mjs';
 import './routes/admin.mjs';
 import './routes/services.mjs';
+import './routes/jurisprudence.mjs';
 import './routes/contracts.mjs';
 import './routes/payments.mjs';
 import './routes/documents.mjs';

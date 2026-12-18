@@ -1726,3 +1726,27 @@ table.compta td:not(:first-child), table.compta th:not(:first-child) { text-alig
 .news-bar { height: 6px; border-radius: 3px; background: var(--line); overflow: hidden; }
 .news-bar i { display: block; height: 100%; background: var(--bronze); }
 .news-team .ok { color: var(--ok, #5a9a6e); } .news-team .late { color: var(--bronze-hi); }
+
+/* Jurisprudence : estimation de sanction et décisions */
+.jp-pick { display: flex; gap: 10px; flex-wrap: wrap; margin: 10px 0; }
+.jp-pick .input:first-child { flex: 1 1 280px; }
+.jp-pick select.input { flex: 0 1 260px; }
+.jp-chips { display: flex; flex-wrap: wrap; gap: 6px; margin: 6px 0 12px; }
+.jp-chip { font: inherit; font-size: .84rem; padding: 5px 11px; border-radius: 999px; border: 1px solid var(--line); background: transparent; color: var(--paper-dim); cursor: pointer; }
+.jp-chip:hover { border-color: var(--bronze-lo); color: var(--paper); }
+.jp-chip.on { border-color: var(--bronze); background: color-mix(in srgb, var(--bronze) 16%, transparent); color: var(--paper); }
+.jp-res { display: grid; gap: 12px; }
+.jp-stat { border: 1px solid var(--line); border-radius: 10px; padding: 12px 16px; }
+.jp-stat h4 { margin: 0 0 4px; }
+.jp-stat dl { display: grid; grid-template-columns: max-content 1fr; gap: 4px 16px; margin: 0; }
+.jp-stat dt { color: var(--paper-dim); }
+.jp-stat dd { margin: 0; }
+.jp-per li { padding: 4px 0; font-size: .9rem; }
+.jp-item { padding: 14px 0; border-bottom: 1px solid var(--line); display: grid; gap: 6px; }
+.jp-item:last-child { border-bottom: 0; }
+.jp-top { display: flex; justify-content: space-between; gap: 10px; align-items: center; flex-wrap: wrap; }
+.jp-charges, .jp-sentence, .jp-meta { margin: 0; }
+.jp-meta { font-size: .82rem; }
+.jp-art { display: inline-block; font-size: .8rem; padding: 2px 9px; border: 1px solid var(--line); border-radius: 999px; margin: 0 4px 3px 0; }
+.jp-art.hit { border-color: var(--bronze); color: var(--paper); }
+.jp-actions { display: flex; gap: 6px; }

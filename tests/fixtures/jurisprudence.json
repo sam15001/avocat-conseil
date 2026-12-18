@@ -1,0 +1,8 @@
+[
+  { "id": "TEST-DOJ-9001", "ref": "DOJ-9001", "date": "2026-12-10", "court": "Cour de District", "procedure": "audience", "procedure_label": "Audience de jugement", "judge": "Juge Test", "defendant": "Prévenu Un",
+    "charges": [{ "code": "CP", "article": "310-1", "label": "Refus d'obtempérer" }, { "code": "CP", "article": "310-6", "label": "Délit de fuite" }],
+    "verdict": "condamnation", "fine": 250000, "prison": { "value": 8, "unit": "ans" }, "other": null, "motifs": null, "appeal_until": null, "url": "https://doj.legifrat.fr/judgments" },
+  { "id": "TEST-DOJ-9002", "ref": "DOJ-9002", "date": "2026-12-09", "court": "Cour de District", "procedure": "audience", "procedure_label": "Audience de jugement", "judge": "Juge Test", "defendant": "Prévenu Deux",
+    "charges": [{ "code": "CP", "article": "310-1", "label": "Refus d'obtempérer" }],
+    "verdict": "relaxe", "fine": null, "prison": null, "other": null, "motifs": "Identification du conducteur non établie.", "appeal_until": null, "url": "https://doj.legifrat.fr/judgments" }
+]

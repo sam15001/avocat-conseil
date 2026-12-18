@@ -1233,6 +1233,30 @@ with sync_playwright() as p:
     check('… on peut décocher', st == 200 and not next(n for n in api(a1, '/lawyer/legal-news')[1]['items'] if n['id'] == tid_)['read'])
     check('… publication inconnue refusée, client refusé', api(a1, '/lawyer/legal-news/inconnue/read', 'POST', {'read': True})[0] == 404 and api(c, f'/lawyer/legal-news/{tid_}/read', 'POST', {'read': True})[0] == 403)
     api(a1, f'/lawyer/legal-news/{tid_}/read', 'POST', {'read': True})
+    # Jurisprudence de la Cour de District : base des jugements et estimation de la sanction
+    st, jp_ = api(a1, '/lawyer/jurisprudence')
+    refs_ = [j['ref'] for j in jp_['items']] if st == 200 else []
+    check('Jurisprudence : jugements relevés par la veille (DOJ-5132, DOJ-6038) + fichier de test, plus récents d’abord', st == 200 and {'DOJ-5132', 'DOJ-6038', 'DOJ-9001', 'DOJ-9002'} <= set(refs_) and refs_[0] in ('DOJ-5132', 'DOJ-6038'), refs_)
+    check('… réservée au cabinet', api(c, '/lawyer/jurisprudence')[0] == 403)
+    jb_ = {'ref': 'doj-9100', 'date': '2026-12-15', 'procedure': 'audience', 'verdict': 'condamnation', 'judge': 'Juge Test', 'defendant': 'Client du cabinet',
+           'charges': 'CP 310-1 — Refus d\'obtempérer\n310-6 Délit de fuite', 'fine': '300.000', 'prison_value': '9', 'prison_unit': 'ans', 'case_number': 'AC-2026-0001'}
+    st, jm_ = api(a1, '/lawyer/jurisprudence', 'POST', jb_)
+    check('… un avocat ajoute un jugement (infractions lues ligne par ligne, amende 300.000, référence en majuscules)', st == 201 and jm_['item']['ref'] == 'DOJ-9100' and jm_['item']['fine'] == 300000
+          and [c_['article'] for c_ in jm_['item']['charges']] == ['310-1', '310-6'] and jm_['item']['prison'] == {'value': 9, 'unit': 'ans'}, (st, jm_))
+    check('… doublon refusé, infraction illisible refusée', api(a1, '/lawyer/jurisprudence', 'POST', jb_)[0] == 409 and api(a1, '/lawyer/jurisprudence', 'POST', {**jb_, 'ref': 'DOJ-9101', 'charges': 'n’importe quoi'})[0] == 400)
+    jid_ = jm_['item']['id'] if st == 201 else 0
+    check('… seul l’auteur ou la direction le modifie', api(a2, f'/lawyer/jurisprudence/{jid_}', 'PUT', jb_)[0] == 403 and api(d, f'/lawyer/jurisprudence/{jid_}', 'PUT', {**jb_, 'other': 'Retrait de permis'})[0] == 200)
+    a1.goto(BASE + '/espace-avocat.html#jurisprudence'); a1.wait_for_selector('[data-ck="CP 310-1"]')
+    a1.click('[data-ck="CP 310-1"]'); a1.click('[data-ck="CP 310-6"]'); a1.wait_for_selector('.jp-stat')
+    res_ = a1.inner_text('#jp-result')
+    # Mêmes infractions : DOJ-5132 (325.000, 10 ans), DOJ-9001 (250.000, 8 ans), DOJ-9100 (300.000, 9 ans) → médiane 300.000 et 9 ans ; DOJ-6038 a une infraction de plus
+    check('… estimation : « Mêmes infractions » = 3 décisions, médiane 300.000 $ et 9 ans, de 250.000 à 325.000', 'Mêmes infractions' in res_ and '3 décisions' in res_ and '300.000 $' in res_ and '9 ans' in res_ and '250.000 $' in res_ and '325.000 $' in res_, res_[:600])
+    check('… DOJ-6038 (une infraction en plus) rangé à part, la relaxe n’entre pas dans la fourchette', 'Ces infractions et d’autres en plus' in res_ and 'DOJ-6038' in res_ and 'DOJ-9002' not in a1.inner_text('.jp-stat >> nth=0'))
+    check('… avertissement « Repère, pas une prédiction »', 'Repère, pas une prédiction' in res_)
+    a1.locator('.jp-est').screenshot(path=f'{SHOTS}/74-jurisprudence-estimation.png')
+    a1.select_option('#jp-proc', 'plaider_coupable'); a1.wait_for_timeout(200)
+    check('… filtre procédure : en plaider-coupable, seul DOJ-5132 a les mêmes infractions', '1 décision' in a1.inner_text('.jp-stat >> nth=0') and '325.000 $' in a1.inner_text('.jp-stat >> nth=0'))
+    check('… suppression par l’auteur', api(a1, f'/lawyer/jurisprudence/{jid_}', 'DELETE')[0] == 200 and not any(j['ref'] == 'DOJ-9100' for j in api(a1, '/lawyer/jurisprudence')[1]['items']))
     print('\n[Registre] Prestations expliquées avec LégiFrat')
     a1.goto(BASE + '/espace-avocat.html#registre'); a1.wait_for_selector('#reg-list .reg-item')
     n_reg = a1.locator('#reg-list .reg-item').count()

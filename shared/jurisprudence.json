@@ -1,0 +1,49 @@
+[
+  {
+    "id": "DOJ-5132-2026-12-17",
+    "ref": "DOJ-5132",
+    "date": "2026-12-17",
+    "court": "Cour de District",
+    "procedure": "plaider_coupable",
+    "procedure_label": "Homologation de plaider-coupable",
+    "judge": "Jimmy Reagan",
+    "defendant": "Enzo Legall",
+    "charges": [
+      { "code": "CP", "article": "310-1", "label": "Refus d'obtempérer" },
+      { "code": "CP", "article": "310-6", "label": "Délit de fuite" }
+    ],
+    "verdict": "condamnation",
+    "fine": 325000,
+    "prison": { "value": 10, "unit": "ans" },
+    "other": null,
+    "motifs": null,
+    "appeal_until": "2026-12-27",
+    "url": "https://doj.legifrat.fr/judgments",
+    "source": "veille",
+    "found_at": "2026-12-18T06:36:07.785Z"
+  },
+  {
+    "id": "DOJ-6038-2026-12-17",
+    "ref": "DOJ-6038",
+    "date": "2026-12-17",
+    "court": "Cour de District",
+    "procedure": "plaider_coupable",
+    "procedure_label": "Homologation de plaider-coupable",
+    "judge": "Jimmy Reagan",
+    "defendant": "Lamanace Max",
+    "charges": [
+      { "code": "CP", "article": "310-1", "label": "Refus d'obtempérer" },
+      { "code": "CP", "article": "310-6", "label": "Délit de fuite" },
+      { "code": "CP", "article": "360-2", "label": "Port illégal d'arme" }
+    ],
+    "verdict": "condamnation",
+    "fine": 400000,
+    "prison": { "value": 10, "unit": "ans" },
+    "other": null,
+    "motifs": null,
+    "appeal_until": "2026-12-27",
+    "url": "https://doj.legifrat.fr/judgments",
+    "source": "veille",
+    "found_at": "2026-12-18T06:36:07.785Z"
+  }
+]

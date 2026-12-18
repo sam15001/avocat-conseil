@@ -47,6 +47,7 @@ function render() {
         { key: 'paiements', icon: 'check', label: 'Demandes de souscription' }] },
       { group: 'Ressources juridiques', icon: 'scales', items: [
         { key: 'veille', icon: 'scales', label: 'Nouveautés du droit' },
+        { key: 'jurisprudence', icon: 'scales', label: 'Jurisprudence' },
         { key: 'registre', icon: 'scales', label: 'Registre des prestations' }] },
       { group: 'Mon compte', icon: 'user', items: [
         { key: 'remuneration', icon: 'coins', label: 'Ma rémunération' },
@@ -199,6 +200,8 @@ const loaders = {
       try { await api(`/lawyer/notes/${id}`, { method: 'DELETE' }); toast('Note supprimée.'); loaders.notes(); } catch (e) { toast(e.message, 'error'); }
     }
   },
+  // Jurisprudence de la Cour de District : estimer une sanction d'après les jugements comparables
+  async jurisprudence() { const { jurisprudencePanel } = await import('./jurisprudence.mjs'); await jurisprudencePanel(panel('jurisprudence'), me); },
   async veille() {
     const p = panel('veille');
     p.innerHTML = '<span class="loader">Chargement</span>';
