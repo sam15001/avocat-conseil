@@ -1,5 +1,65 @@
 [
   {
+    "id": "decret-FWX2600057D",
+    "type": "decret",
+    "title": "Décret relatif aux conditions de candidature à la fonction de Gouverneur",
+    "date": "2026-12-18",
+    "url": "https://legifrat.fr/textes/decret-relatif-aux-conditions-de-candidature-a-la-fonction-de-gouverneur",
+    "summary": "Le décret n° 2026-060 interdit de se présenter à l'élection du Gouverneur à toute personne ayant un casier judiciaire (art. 645-1 CPP, le simple registre policier n'en étant pas un), visée par une enquête préliminaire ou de flagrance (art. 215-1 et 215-2 CPP) ou par un mandat d'arrêt, conditions appréciées au jour du dépôt. Le candidat doit joindre une déclaration écrite sur l'honneur, faute de quoi sa candidature est irrecevable et retirée de la liste publiée au JO (art. 6 du décret n° 2026-039) ; une fausse déclaration relève du faux et usage de faux (art. 340-3 du Code pénal).",
+    "impact": "Pour tout client candidat : vérifier avant le dépôt son casier, l'existence d'une enquête ou d'un mandat d'arrêt, et rédiger la déclaration exigée par l'article 5 ; une déclaration inexacte l'expose à l'article 340-3 du Code pénal.",
+    "found_at": "2026-12-18T06:36:07.785Z"
+  },
+  {
+    "id": "decret-FWX2600056D",
+    "type": "decret",
+    "title": "Décret portant fin des fonctions du Vice-Gouverneur",
+    "date": "2026-12-17",
+    "url": "https://legifrat.fr/textes/decret-portant-fin-des-fonctions-du-vice-gouverneur",
+    "summary": "Le décret n° 2026-059 met fin aux fonctions de Mathéo Noopy comme Vice-Gouverneur et à toute autre fonction qu'il exerçait au Gouvernement, et lui interdit définitivement toute nouvelle nomination au Gouvernement. Il précise que cette décision n'est susceptible d'aucun recours.",
+    "impact": "Aucun impact direct identifié ; mettre à jour l'annuaire des autorités et ne plus adresser d'actes au Vice-Gouverneur sortant.",
+    "found_at": "2026-12-18T06:36:07.785Z"
+  },
+  {
+    "id": "journal-2026-40",
+    "type": "journal",
+    "title": "Journal officiel n° 40 du 18 décembre 2026",
+    "date": "2026-12-18",
+    "url": "https://legifrat.fr/jo/2026/40",
+    "summary": "Ce numéro publie le décret relatif aux conditions de candidature à la fonction de Gouverneur (2026-060).",
+    "impact": "Voir la fiche du décret.",
+    "found_at": "2026-12-18T06:36:07.785Z"
+  },
+  {
+    "id": "journal-2026-39",
+    "type": "journal",
+    "title": "Journal officiel n° 39 du 17 décembre 2026",
+    "date": "2026-12-17",
+    "url": "https://legifrat.fr/jo/2026/39",
+    "summary": "Ce numéro publie le décret portant fin des fonctions du Vice-Gouverneur (2026-059).",
+    "impact": "Voir la fiche du décret.",
+    "found_at": "2026-12-18T06:36:07.785Z"
+  },
+  {
+    "id": "jurisprudence-DOJ-5132-2026-12-17-homologation-de-plaider-coupable",
+    "type": "jurisprudence",
+    "title": "Cour de District, 17 décembre 2026, DOJ-5132 (Enzo Legall) : homologation de plaider-coupable",
+    "date": "2026-12-17",
+    "url": "https://doj.legifrat.fr/judgments",
+    "summary": "Le juge Jimmy Reagan a homologué le plaider-coupable d'Enzo Legall, poursuivi pour refus d'obtempérer (art. 310-1 du Code pénal) et délit de fuite (art. 310-6) : peine prononcée de 325 000 d'amende et 10 ans. Aucun motif n'est publié ; délai de recours affiché jusqu'au 27 décembre 2026.",
+    "impact": "Repère de peine en plaider-coupable pour le cumul refus d'obtempérer + délit de fuite devant la Cour de District.",
+    "found_at": "2026-12-18T06:36:07.785Z"
+  },
+  {
+    "id": "jurisprudence-DOJ-6038-2026-12-17-homologation-de-plaider-coupable",
+    "type": "jurisprudence",
+    "title": "Cour de District, 17 décembre 2026, DOJ-6038 (Lamanace Max) : homologation de plaider-coupable",
+    "date": "2026-12-17",
+    "url": "https://doj.legifrat.fr/judgments",
+    "summary": "Le juge Jimmy Reagan a homologué le plaider-coupable de Lamanace Max, poursuivi pour refus d'obtempérer (art. 310-1 du Code pénal), délit de fuite (art. 310-6) et port illégal d'arme (art. 360-2) : peine prononcée de 400 000 d'amende et 10 ans. Aucun motif n'est publié ; délai de recours affiché jusqu'au 27 décembre 2026.",
+    "impact": "Repère de peine en plaider-coupable : l'ajout du port illégal d'arme n'a porté que l'amende (400 000 contre 325 000 dans DOJ-5132), la durée restant à 10 ans.",
+    "found_at": "2026-12-18T06:36:07.785Z"
+  },
+  {
     "id": "decret-FWX2600055D",
     "type": "decret",
     "title": "Décret portant fermeture des frontières et renforcement de la sécurité aux frontières de l'État de FratWorld",
