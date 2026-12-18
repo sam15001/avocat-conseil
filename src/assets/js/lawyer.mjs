@@ -48,6 +48,7 @@ function render() {
       { group: 'Ressources juridiques', icon: 'scales', items: [
         { key: 'veille', icon: 'book', label: 'Nouveautés du droit' },
         { key: 'jurisprudence', icon: 'gavel', label: 'Jurisprudence' },
+        { key: 'calculateur', icon: 'calculator', label: 'Calculateur des honoraires' },
         { key: 'registre', icon: 'scales', label: 'Registre des prestations' }] },
       { group: 'Mon compte', icon: 'user', items: [
         { key: 'remuneration', icon: 'coins', label: 'Ma rémunération' },
@@ -201,6 +202,7 @@ const loaders = {
     }
   },
   // Jurisprudence de la Cour de District : estimer une sanction d'après les jugements comparables
+  async calculateur() { const { calculateurPanel } = await import('./calculateur.mjs'); await calculateurPanel(panel('calculateur')); },
   async jurisprudence() { const { jurisprudencePanel } = await import('./jurisprudence.mjs'); await jurisprudencePanel(panel('jurisprudence'), me); },
   async veille() {
     const p = panel('veille');

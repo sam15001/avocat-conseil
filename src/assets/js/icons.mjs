@@ -2,6 +2,7 @@
 const svg = (d, w = 1.5) => `<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="${w}" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
 
 export const ICONS = {
+  calculator: svg('<rect x="5" y="2.5" width="14" height="19" rx="2"/><path d="M8 6.5h8v3H8zM8.5 13h.01M12 13h.01M15.5 13h.01M8.5 16.5h.01M12 16.5h.01M15.5 16.5h.01"/>'),
   book: svg('<path d="M12 6.5C10 5 7 4.5 4 5v13.5c3-.5 6 0 8 1.5 2-1.5 5-2 8-1.5V5c-3-.5-6 0-8 1.5z"/><path d="M12 6.5V20"/>'),
   gavel: svg('<path d="m13.5 4.5 6 6M10.5 7.5l6 6M12 6l4.5 4.5-3 3L9 9z"/><path d="M10.5 12 4 18.5 5.5 20l6.5-6.5M13 21h8"/>'),
   archive: svg('<rect x="3" y="4" width="18" height="4.5" rx="1"/><path d="M5 8.5V20h14V8.5M10 12.5h4"/>'),

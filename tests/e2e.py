@@ -1267,6 +1267,22 @@ with sync_playwright() as p:
     a1.select_option('#jp-proc', 'plaider_coupable'); a1.wait_for_timeout(200)
     check('… filtre procédure : en plaider-coupable, seul DOJ-5132 a les mêmes infractions', '1 décision' in a1.inner_text('.jp-stat >> nth=0') and '325.000 $' in a1.inner_text('.jp-stat >> nth=0'))
     check('… suppression par l’auteur', api(a1, f'/lawyer/jurisprudence/{jid_}', 'DELETE')[0] == 200 and not any(j['ref'] == 'DOJ-9100' for j in api(a1, '/lawyer/jurisprudence')[1]['items']))
+    # Calculateur des honoraires : barème du cabinet, quantités, remise, total
+    svs_ = [x for x in api(a1, '/public/services')[1]['services'] if x.get('price') is not None]
+    s1_, s2_ = next(x for x in svs_ if x['price_unit'] == '/ acte'), next(x for x in svs_ if x['price_unit'] == '/ semaine')
+    a1.goto(BASE + '/espace-avocat.html#calculateur'); a1.wait_for_selector(f'[data-inc="{s1_["id"]}"]')
+    a1.click(f'[data-inc="{s1_["id"]}"]'); a1.click(f'[data-inc="{s1_["id"]}"]')
+    a1.fill('#calc-q', s2_['name']); a1.wait_for_selector(f'[data-inc="{s2_["id"]}"]'); a1.click(f'[data-inc="{s2_["id"]}"]'); a1.click(f'[data-inc="{s2_["id"]}"]'); a1.click(f'[data-inc="{s2_["id"]}"]')
+    tot_ = 2 * s1_['price'] + 3 * s2_['price']; fmt_ = lambda n: f"{n:,}".replace(',', '.') + ' $'
+    cart_ = a1.inner_text('#calc-cart')
+    check('Calculateur des honoraires : 2 actes + 3 semaines, total exact', fmt_(tot_) in cart_ and '× 2 actes' in cart_ and '× 3 semaines' in cart_, (fmt_(tot_), cart_[:400]))
+    a1.fill('#calc-rem', '10'); a1.press('#calc-rem', 'Enter'); a1.locator('#calc-rem').evaluate('e => e.dispatchEvent(new Event("change", {bubbles: true}))'); a1.wait_for_timeout(200)
+    cart_ = a1.inner_text('#calc-cart')
+    check('… remise de 10 % appliquée', fmt_(tot_ - round(tot_ * 0.1)) in cart_ and 'Remise 10 %' in cart_, cart_[:500])
+    a1.fill('#calc-q', ''); a1.wait_for_timeout(200)
+    a1.screenshot(path=f'{SHOTS}/76-calculateur-honoraires.png', full_page=False)
+    a1.click(f'[data-dec="{s1_["id"]}"]'); a1.click(f'[data-dec="{s1_["id"]}"]'); a1.wait_for_timeout(150)
+    check('… le bouton − retire la prestation à zéro', a1.locator(f'[data-inc="{s1_["id"]}"].calc-add').count() == 1 and s1_['name'] not in a1.inner_text('#calc-cart'))
     print('\n[Registre] Prestations expliquées avec LégiFrat')
     a1.goto(BASE + '/espace-avocat.html#registre'); a1.wait_for_selector('#reg-list .reg-item')
     n_reg = a1.locator('#reg-list .reg-item').count()
