@@ -2,6 +2,7 @@
 // On ajoute des prestations (+), on règle les quantités (actes, semaines, heures…), le total se met à jour.
 import { $, $$, esc, toast, dollars, loadServices } from './app.mjs';
 import { DOMAINS, fmtPrice } from './domains.mjs';
+import { ICONS } from './icons.mjs';
 
 const norm = s => String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
 // « / semaine » → « semaine(s) » ; « / acte » → « acte(s) »…
@@ -52,11 +53,18 @@ export async function calculateurPanel(p) {
         <dl class="calc-sum">${cut ? `<dt>Sous-total</dt><dd>${dollars(sum)}</dd><dt>Remise ${remise} %</dt><dd>− ${dollars(cut)}</dd>` : ''}<dt class="tot">Total</dt><dd class="tot">${dollars(total)}</dd></dl>
         ${weekly.length ? `<p class="muted calc-note">Dont ${dollars(weekly.reduce((t, l) => t + l.sub, 0))} de prestations à la semaine : la quantité est le nombre de semaines.</p>` : ''}
         ${devis.length ? `<p class="cf-warn calc-note">${devis.length} prestation${devis.length > 1 ? 's' : ''} sur devis, non comptée${devis.length > 1 ? 's' : ''} dans le total.</p>` : ''}
-        <button type="button" class="btn" id="calc-copy" style="width:100%;justify-content:center">Copier le récapitulatif</button>`
+        <button type="button" class="btn" id="calc-copy" style="width:100%;justify-content:center">Copier le récapitulatif</button>
+        <p class="calc-to-k">Reprendre ces prestations dans…</p>
+        <div class="calc-to"><button type="button" class="btn btn-ghost btn-sm" data-to="note">${ICONS.note || ''}Une note</button><button type="button" class="btn btn-ghost btn-sm" data-to="conv-co">${ICONS.building || ''}Convention entreprise</button><button type="button" class="btn btn-ghost btn-sm" data-to="conv-p">${ICONS.user || ''}Convention particulier</button></div>`
       : '<p class="muted" style="margin:0">Ajoutez une prestation avec le bouton <b>+</b>.</p>'}</div>`;
     $('#calc-clear', p)?.addEventListener('click', () => { cart.clear(); remise = 0; draw(); });
     $('#calc-more', p)?.addEventListener('click', () => { $('#calc-cart', p).classList.toggle('open'); drawCart(); });
-    $('#calc-rem', p)?.addEventListener('change', e => { remise = Math.min(100, Math.max(0, Math.round(Number(e.target.value) || 0))); drawCart(); });
+    // Remise : seul le bloc des totaux est recalculé (le champ et les boutons restent en place, aucun clic perdu)
+    $('#calc-rem', p)?.addEventListener('input', e => {
+      remise = Math.min(100, Math.max(0, Math.round(Number(e.target.value) || 0)));
+      const S = lines().reduce((t, l) => t + (l.sub || 0), 0), C = Math.round(S * remise / 100);
+      $('.calc-sum', p).innerHTML = `${C ? `<dt>Sous-total</dt><dd>${dollars(S)}</dd><dt>Remise ${remise} %</dt><dd>− ${dollars(C)}</dd>` : ''}<dt class="tot">Total</dt><dd class="tot">${dollars(S - C)}</dd>`;
+    });
     $('#calc-copy', p)?.addEventListener('click', async () => {
       const txt = ['Dominion Law Firm — estimation des honoraires', ...L.map(l => `• ${l.s.name} : ${l.sub != null ? `${dollars(l.s.price)} × ${l.n} ${unitWord(l.s.price_unit, l.n)} = ${dollars(l.sub)}` : 'sur devis'}`),
         ...(cut ? [`Sous-total : ${dollars(sum)}`, `Remise ${remise} % : − ${dollars(cut)}`] : []), `Total : ${dollars(total)}`, 'Montant indicatif, confirmé dans la convention d’honoraires.'].join('\n');
@@ -64,6 +72,32 @@ export async function calculateurPanel(p) {
     });
   };
   const draw = () => { drawList(); drawCart(); };
+
+  // Reprise dans une note ou une convention, sans ressaisie
+  const recap = () => {
+    const L = lines(), sum = L.reduce((t, l) => t + (l.sub || 0), 0), cut = Math.round(sum * remise / 100);
+    const rows = L.map(l => `${l.s.name} : ${l.sub != null ? `${dollars(l.s.price)} × ${l.n} ${unitWord(l.s.price_unit, l.n)} = ${dollars(l.sub)}` : 'sur devis'}`);
+    return { L, sum, cut, total: sum - cut, rows };
+  };
+  $('#calc-cart', p).addEventListener('click', async e => {
+    const b = e.target.closest('[data-to]'); if (!b) return;
+    const { L, cut, total, rows } = recap();
+    const tail = [cut ? `Remise ${remise} % : − ${dollars(cut)}` : null, `Total estimé : ${dollars(total)}`].filter(Boolean);
+    if (b.dataset.to === 'note') {
+      sessionStorage.setItem('calc_to_note', JSON.stringify({ title: 'Proposition d’honoraires', services: L.map(l => l.s.name),
+        body: ['## Estimation des honoraires', ...rows.map(r => `- ${r}`), ...tail.map(r => `- ${r}`), '', '## Notes', '- '].join('\n') }));
+      document.querySelector('[data-tab="notes"]')?.click();
+      return;
+    }
+    const detail = L.map(l => `${l.s.name}${l.n > 1 ? ` ×${l.n}` : ''}`).join(', ') + (cut ? ` (remise ${remise} %)` : '');
+    const particulieres = `Honoraires calculés selon le barème du cabinet :\n${rows.map(r => `– ${r}`).join('\n')}${tail.length ? `\n${tail.join('\n')}` : ''}`;
+    try {
+      const C = await import('./convention.mjs');
+      if (b.dataset.to === 'conv-co') {
+        if (await C.conventionModal(null, null, { fields: { prestations: L.map(l => ({ name: l.s.name, price: l.s.price != null ? Math.round(l.s.price * (100 - remise) / 100) : null, unit: l.s.price_unit || '' })) }, particulieres })) toast('Convention envoyée à l’entreprise.');
+      } else if (await C.conventionParticulierModal({ preset: { honoraires: total, detail, particulieres } })) toast('Convention envoyée au client.');
+    } catch (err) { toast(err.message, 'error'); }
+  });
 
   $('#calc-q', p).oninput = e => { q = e.target.value.trim(); drawList(); };
   $$('[data-cd]', p).forEach(b => b.onclick = () => { dom = b.dataset.cd; $$('[data-cd]', p).forEach(x => x.setAttribute('aria-selected', String(x === b))); drawList(); });

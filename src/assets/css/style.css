@@ -1851,3 +1851,8 @@ html.dash-locked .site-header, html.dash-locked .topbar, html.dash-locked .top-b
 }
 .calc-more { display: none; }
 @media (max-width: 900px) { .calc-more { display: inline-flex; } }
+.calc-to-k { margin: 14px 0 6px; font-size: .78rem; letter-spacing: .1em; text-transform: uppercase; color: var(--muted); }
+.calc-to { display: grid; gap: 6px; }
+.calc-to .btn { justify-content: flex-start; gap: 10px; width: 100%; }
+.calc-to .btn svg { width: 17px; height: 17px; color: var(--bronze); }
+@media (max-width: 900px) { .calc-cart:not(.open) .calc-to, .calc-cart:not(.open) .calc-to-k { display: none; } }

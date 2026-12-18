@@ -1,11 +1,12 @@
 // Convention de prestations entre le cabinet et une entreprise cliente (équipe du cabinet)
 import { api, $, $$, esc, toast, modal, fmtDots, dollars, bindMoney, ymd } from './app.mjs';
 
-export async function conventionModal(companyId = null, edit = null) {
+export async function conventionModal(companyId = null, edit = null, preset = null) {
   const F = await api('/conventions/form');
   if (!F.companies.length) { toast('Ajoutez d’abord l’entreprise cliente (Administration › Entreprises).', 'error'); return null; }
   const groups = [...new Set(F.services.map(s => s.group))];
-  const EF = edit?.fields || {};
+  // preset : prestations reprises du calculateur des honoraires ({ fields: { prestations: [{ name, price, unit }] } })
+  const EF = edit?.fields || preset?.fields || {};
   // Prestations de la version à modifier : celles du catalogue sont recochées, les autres restent listées à part
   const known = new Map(F.services.map(s => [s.name, s]));
   const outside = (EF.prestations || []).filter(x => !known.has(x.name));
@@ -25,7 +26,7 @@ export async function conventionModal(companyId = null, edit = null) {
 Litiges dont l’enjeu dépasse 1.000.000 $
 Affaires nécessitant plusieurs audiences devant le juge</textarea></div>
     <div class="field"><span class="label" id="cv-pl">Prestations du catalogue <span class="muted" style="font-weight:400">(cochez, le tarif est modifiable)</span></span>
-      <div class="conv-list">${outside.length ? `<div class="conv-group"><b>Hors catalogue (version actuelle)</b>${outside.map((x, i) => `<label class="conv-line">
+      <div class="conv-list">${outside.length ? `<div class="conv-group"><b>${edit ? "Hors catalogue (version actuelle)" : "Hors catalogue (repris du calculateur)"}</b>${outside.map((x, i) => `<label class="conv-line">
         <input type="checkbox" data-xp="${i}" checked> <span>${esc(x.name)}</span>
         <input class="input" data-xprice="${i}" data-money inputmode="numeric" value="${x.price != null ? fmtDots(x.price) : ''}" placeholder="Tarif"><span class="muted">${esc(x.unit || '')}</span></label>`).join('')}</div>` : ''}${groups.map(g => `<div class="conv-group"><b>${esc(g)}</b>${F.services.filter(s => s.group === g).map(s => `<label class="conv-line">
         <input type="checkbox" data-sv="${s.id}"> <span>${esc(s.name)}</span>
@@ -65,6 +66,10 @@ Affaires nécessitant plusieurs audiences devant le juge</textarea></div>
         if (c?.reps?.length) { $('#cv-rep', form).value = c.reps[0].name; $('#cv-dc', form).value = c.reps[0].discord_id || ''; }
       };
       co.onchange = pickCo; pickCo();
+      if (!edit && preset) {
+        for (const x of EF.prestations || []) { const s2 = known.get(x.name); if (!s2) continue; $(`[data-sv="${s2.id}"]`, form).checked = true; if (x.price != null) $(`[data-price="${s2.id}"]`, form).value = fmtDots(x.price); }
+        if (preset.particulieres) form.particulieres.value = preset.particulieres;
+      }
       if (edit) {
         co.value = String(edit.company_id); co.disabled = true;
         const set = (name, v) => { if (form[name] && v != null) form[name].value = v; };
@@ -110,7 +115,7 @@ Affaires nécessitant plusieurs audiences devant le juge</textarea></div>
 }
 
 // Convention d'honoraires et mandat de représentation — client particulier
-export async function conventionParticulierModal({ clientId = null, dossier = null, edit = null } = {}) {
+export async function conventionParticulierModal({ clientId = null, dossier = null, edit = null, preset = null } = {}) {
   if (edit) { clientId = edit.client_user_id; dossier = edit.fields?.dossier || null; }
   let F = await api(`/conventions/particulier/form${clientId ? `?client=${clientId}` : ''}`);
   const fill = (form, c) => {
@@ -172,6 +177,12 @@ export async function conventionParticulierModal({ clientId = null, dossier = nu
     onOpen: dlg => {
       form = $('form', dlg); bindMoney(form);
       fill(form, F.client);
+      // Reprise du calculateur des honoraires : montant total et détail des prestations
+      if (!edit && preset) {
+        if (preset.honoraires != null) form.honoraires.value = fmtDots(preset.honoraires);
+        if (preset.detail) form.honoraires_detail.value = preset.detail.slice(0, 200);
+        if (preset.particulieres) form.particulieres.value = preset.particulieres;
+      }
       if (edit) {
         const E2 = edit.fields || {}, set = (name, v) => { if (form[name] && v != null) form[name].value = v; };
         set('party_name', edit.party?.name); set('party_discord', edit.party?.discord_id);

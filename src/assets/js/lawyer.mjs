@@ -117,6 +117,9 @@ const loaders = {
         onSubmit: (x, f) => api(n.id ? `/lawyer/notes/${n.id}` : '/lawyer/notes', { method: n.id ? 'PUT' : 'POST', body: { title: x.title, client: x.client, case_number: x.case_number, services: $$('#nt-sp input:checked', f).map(i => i.value), body: x.body } }), onOpen: d => bindServicePicker(d) });
       if (ok) { toast('Note enregistrée.'); loaders.notes(); }
     };
+    // Note préparée depuis le calculateur des honoraires : prestations cochées et détail du calcul dans le corps
+    { let pre = null; try { pre = JSON.parse(sessionStorage.getItem('calc_to_note') || 'null'); sessionStorage.removeItem('calc_to_note'); } catch { /* rien */ }
+      if (pre) setTimeout(() => edit({ title: pre.title, services: pre.services, body: pre.body }), 0); }
     // Classement par dossier : à gauche les dossiers (les miens, et ceux où une note est versée), à droite le dossier
     // choisi avec ses notes et son suivi (journal, rendez-vous, documents). « Notes libres » : notes sans dossier.
     const [{ cases: openC }, { cases: closedC }] = await Promise.all([api('/lawyer/cases').catch(() => ({ cases: [] })), api('/lawyer/cases?history=1').catch(() => ({ cases: [] }))]);
