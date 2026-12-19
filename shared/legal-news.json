@@ -1,5 +1,15 @@
 [
   {
+    "id": "decret-FWX2600056D-v20261218",
+    "type": "decret",
+    "title": "Modification : Décret portant fin des fonctions du Vice-Gouverneur",
+    "date": "2026-12-18",
+    "url": "https://legifrat.fr/textes/decret-portant-fin-des-fonctions-du-vice-gouverneur",
+    "summary": "Le décret n° 2026-059 est désormais signalé « Partiellement inconstitutionnel » : ses articles 2 (fin de fonctions « définitive », interdiction pour Mathéo Noopy d'être renommé à toute fonction au Gouvernement) et 3 (« aucun recours ») ont été annulés par une décision de justice et sont réputés n'avoir jamais produit d'effet ; seul l'article 1 (fin des fonctions de Vice-Gouverneur et de toute fonction gouvernementale) reste en vigueur. LégiFrat ne publie ni la décision d'annulation ni sa juridiction (rubrique Jurisprudence vide), et la nouvelle version est datée du 18 décembre 2026.",
+    "impact": "Une clause d'un décret excluant tout recours ou interdisant définitivement une nomination peut être censurée comme inconstitutionnelle : argument à invoquer contre des décrets similaires visant un client (art. 2 de la Constitution, contrôle par la Cour Suprême).",
+    "found_at": "2026-12-19T06:35:16.000Z"
+  },
+  {
     "id": "decret-FWX2600057D",
     "type": "decret",
     "title": "Décret relatif aux conditions de candidature à la fonction de Gouverneur",

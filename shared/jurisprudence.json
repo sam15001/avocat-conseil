@@ -1,5 +1,328 @@
 [
   {
+    "id": "DOJ-2718-2026-12-13",
+    "ref": "DOJ-2718",
+    "date": "2026-12-13",
+    "court": "Cour de District",
+    "procedure": "audience",
+    "procedure_label": "Audience de jugement",
+    "judge": "Jimmy Reagan",
+    "defendant": "Zyra Ekinson",
+    "charges": [
+      {
+        "code": "CP",
+        "article": "310-1",
+        "label": "Refus d’obtempérer"
+      },
+      {
+        "code": "CP",
+        "article": "440-3",
+        "label": "Braquage de supérette"
+      }
+    ],
+    "verdict": "condamnation",
+    "fine": 300000,
+    "prison": null,
+    "other": null,
+    "motifs": null,
+    "appeal_until": "2026-12-23",
+    "url": "https://doj.legifrat.fr/judgments",
+    "source": "veille",
+    "found_at": "2026-12-19T06:35:16.000Z"
+  },
+  {
+    "id": "DOJ-7233-2026-12-13",
+    "ref": "DOJ-7233",
+    "date": "2026-12-13",
+    "court": "Cour de District",
+    "procedure": "audience",
+    "procedure_label": "Audience de jugement",
+    "judge": "Jimmy Reagan",
+    "defendant": "Axel Leroy",
+    "charges": [
+      {
+        "code": "CP",
+        "article": "410-1",
+        "label": "Vol simple"
+      },
+      {
+        "code": "CP",
+        "article": "330-4",
+        "label": "Outrage à la justice et au tribunal"
+      },
+      {
+        "code": "CP",
+        "article": "230-2",
+        "label": "Harcèlement"
+      }
+    ],
+    "verdict": "condamnation",
+    "fine": 700000,
+    "prison": {
+      "value": 20,
+      "unit": "ans"
+    },
+    "other": null,
+    "motifs": null,
+    "appeal_until": "2026-12-23",
+    "url": "https://doj.legifrat.fr/judgments",
+    "source": "veille",
+    "found_at": "2026-12-19T06:35:16.000Z"
+  },
+  {
+    "id": "DOJ-5976-2026-12-13",
+    "ref": "DOJ-5976",
+    "date": "2026-12-13",
+    "court": "Cour de District",
+    "procedure": "plaider_coupable",
+    "procedure_label": "Homologation de plaider-coupable",
+    "judge": "Jimmy Reagan",
+    "defendant": "Jamal Foaster",
+    "charges": [
+      {
+        "code": "CP",
+        "article": "360-2",
+        "label": "Port illégal d’arme"
+      },
+      {
+        "code": "CP",
+        "article": "310-1",
+        "label": "Refus d’obtempérer"
+      },
+      {
+        "code": "CP",
+        "article": "440-3",
+        "label": "Braquage de supérette"
+      }
+    ],
+    "verdict": "condamnation",
+    "fine": 750000,
+    "prison": {
+      "value": 15,
+      "unit": "ans"
+    },
+    "other": null,
+    "motifs": null,
+    "appeal_until": "2026-12-23",
+    "url": "https://doj.legifrat.fr/judgments",
+    "source": "veille",
+    "found_at": "2026-12-19T06:35:16.000Z"
+  },
+  {
+    "id": "DOJ-5976-2026-12-13-2",
+    "ref": "DOJ-5976",
+    "date": "2026-12-13",
+    "court": "Cour de District",
+    "procedure": "audience",
+    "procedure_label": "Audience de jugement",
+    "judge": "Jimmy Reagan",
+    "defendant": "Jamal Foaster",
+    "charges": [
+      {
+        "code": "CP",
+        "article": "360-2",
+        "label": "Port illégal d’arme"
+      },
+      {
+        "code": "CP",
+        "article": "310-1",
+        "label": "Refus d’obtempérer"
+      },
+      {
+        "code": "CP",
+        "article": "440-3",
+        "label": "Braquage de supérette"
+      }
+    ],
+    "verdict": "condamnation",
+    "fine": 750000,
+    "prison": {
+      "value": 15,
+      "unit": "ans"
+    },
+    "other": null,
+    "motifs": null,
+    "appeal_until": "2026-12-23",
+    "url": "https://doj.legifrat.fr/judgments",
+    "source": "veille",
+    "found_at": "2026-12-19T06:35:16.000Z"
+  },
+  {
+    "id": "DOJ-3802-2026-12-12",
+    "ref": "DOJ-3802",
+    "date": "2026-12-12",
+    "court": "Cour de District",
+    "procedure": "plaider_coupable",
+    "procedure_label": "Homologation de plaider-coupable",
+    "judge": "Athena Windsor",
+    "defendant": "B. B.",
+    "charges": [
+      {
+        "code": "CP",
+        "article": "380-1",
+        "label": "Conduite sans permis"
+      }
+    ],
+    "verdict": "condamnation",
+    "fine": 15000,
+    "prison": null,
+    "other": null,
+    "motifs": null,
+    "appeal_until": "2026-12-22",
+    "url": "https://doj.legifrat.fr/judgments",
+    "source": "veille",
+    "found_at": "2026-12-19T06:35:16.000Z"
+  },
+  {
+    "id": "DOJ-3802-2026-12-12-2",
+    "ref": "DOJ-3802",
+    "date": "2026-12-12",
+    "court": "Cour de District",
+    "procedure": "audience",
+    "procedure_label": "Audience de jugement",
+    "judge": "Athena Windsor",
+    "defendant": "B. B.",
+    "charges": [
+      {
+        "code": "CP",
+        "article": "380-1",
+        "label": "Conduite sans permis"
+      }
+    ],
+    "verdict": "condamnation",
+    "fine": 15000,
+    "prison": null,
+    "other": null,
+    "motifs": null,
+    "appeal_until": "2026-12-22",
+    "url": "https://doj.legifrat.fr/judgments",
+    "source": "veille",
+    "found_at": "2026-12-19T06:35:16.000Z"
+  },
+  {
+    "id": "DOJ-8835-2026-12-08",
+    "ref": "DOJ-8835",
+    "date": "2026-12-08",
+    "court": "Cour de District",
+    "procedure": "condamnation_extraordinaire",
+    "procedure_label": "Condamnation extraordinaire",
+    "judge": "Ilyes Forbes",
+    "defendant": "R. T.",
+    "charges": [
+      {
+        "code": "CP",
+        "article": "370-2",
+        "label": "Possession de stupéfiants"
+      },
+      {
+        "code": "CP",
+        "article": "440-2",
+        "label": "Braquage de containers"
+      },
+      {
+        "code": "CP",
+        "article": "310-1",
+        "label": "Refus d’obtempérer"
+      }
+    ],
+    "verdict": "condamnation",
+    "fine": 300000,
+    "prison": null,
+    "other": null,
+    "motifs": null,
+    "appeal_until": "2026-12-18",
+    "url": "https://doj.legifrat.fr/judgments",
+    "source": "veille",
+    "found_at": "2026-12-19T06:35:16.000Z"
+  },
+  {
+    "id": "DOJ-7225-2026-12-06",
+    "ref": "DOJ-7225",
+    "date": "2026-12-06",
+    "court": "Cour de District",
+    "procedure": "plaider_coupable",
+    "procedure_label": "Homologation de plaider-coupable",
+    "judge": "Ilyes Forbes",
+    "defendant": "Valentina Montéro",
+    "charges": [
+      {
+        "code": "CP",
+        "article": "360-2",
+        "label": "Port illégal d’arme"
+      },
+      {
+        "code": "CP",
+        "article": "440-3",
+        "label": "Braquage de supérette"
+      },
+      {
+        "code": "CP",
+        "article": "310-1",
+        "label": "Refus d’obtempérer"
+      }
+    ],
+    "verdict": "condamnation",
+    "fine": 500000,
+    "prison": null,
+    "other": null,
+    "motifs": null,
+    "appeal_until": "2026-12-16",
+    "url": "https://doj.legifrat.fr/judgments",
+    "source": "veille",
+    "found_at": "2026-12-19T06:35:16.000Z"
+  },
+  {
+    "id": "DOJ-0874-2026-12-03",
+    "ref": "DOJ-0874",
+    "date": "2026-12-03",
+    "court": "Cour de District",
+    "procedure": "audience",
+    "procedure_label": "Audience de jugement",
+    "judge": "Ilyes Forbes",
+    "defendant": "Valentin Filiper",
+    "charges": [],
+    "verdict": "relaxe",
+    "fine": null,
+    "prison": null,
+    "other": null,
+    "motifs": null,
+    "appeal_until": "2026-12-13",
+    "url": "https://doj.legifrat.fr/judgments",
+    "source": "veille",
+    "found_at": "2026-12-19T06:35:16.000Z"
+  },
+  {
+    "id": "DOJ-9876-2026-12-01",
+    "ref": "DOJ-9876",
+    "date": "2026-12-01",
+    "court": "Cour de District",
+    "procedure": "condamnation_extraordinaire",
+    "procedure_label": "Condamnation extraordinaire",
+    "judge": "Kyle Turner",
+    "defendant": "Edoardo Santoro",
+    "charges": [
+      {
+        "code": "CP",
+        "article": "310-1",
+        "label": "Refus d’obtempérer"
+      },
+      {
+        "code": "CP",
+        "article": "440-5",
+        "label": "Braquage de la banque Fleeca"
+      }
+    ],
+    "verdict": "condamnation",
+    "fine": 450000,
+    "prison": null,
+    "other": null,
+    "motifs": null,
+    "appeal_until": "2026-12-11",
+    "url": "https://doj.legifrat.fr/judgments",
+    "source": "veille",
+    "found_at": "2026-12-19T06:35:16.000Z"
+  },
+  {
     "id": "DOJ-5132-2026-12-17",
     "ref": "DOJ-5132",
     "date": "2026-12-17",
