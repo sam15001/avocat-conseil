@@ -1,5 +1,5 @@
 {
-  "updated_at": "2026-12-19T06:35:16.000Z",
+  "updated_at": "2026-12-20T06:35:19.857Z",
   "baselined": [
     "texte",
     "decret",
@@ -19,6 +19,7 @@
       "FWX2600001A"
     ],
     "decret": [
+      "FWX2600059D",
       "FWX2600057D",
       "FWX2600056D",
       "FWX2600055D",
@@ -81,6 +82,7 @@
       "FWX2600005D"
     ],
     "journal": [
+      "https://legifrat.fr/jo/2026/41",
       "https://legifrat.fr/jo/2026/40",
       "https://legifrat.fr/jo/2026/39",
       "https://legifrat.fr/jo/2026/1",
@@ -123,6 +125,7 @@
       "https://legifrat.fr/jo/2026/38"
     ],
     "jurisprudence": [
+      "doj-judgment:2026-12-19|DOJ-3491|Audience de jugement",
       "doj-judgment:2026-12-17|DOJ-5132|Homologation de plaider-coupable",
       "doj-judgment:2026-12-17|DOJ-6038|Homologation de plaider-coupable",
       "doj-judgment:2026-12-13|DOJ-5976|Audience de jugement",
@@ -219,6 +222,7 @@
     "FWX2600043D": "2026-12-04",
     "FWX2600055D": "2026-12-15",
     "FWX2600056D": "2026-12-18",
-    "FWX2600057D": "2026-12-18"
+    "FWX2600057D": "2026-12-18",
+    "FWX2600059D": "2026-12-20"
   }
 }

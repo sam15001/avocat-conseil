@@ -1,5 +1,35 @@
 [
   {
+    "id": "decret-FWX2600059D",
+    "type": "decret",
+    "title": "Décret portant contrat de prestations de sécurité entre le Gouvernement et le Gruppe 6",
+    "date": "2026-12-20",
+    "url": "https://legifrat.fr/textes/decret-portant-contrat-de-prestations-de-securite-entre-le-gouvernement-et-le-gruppe-6",
+    "summary": "Le décret n° 2026-062 confie au Gruppe 6 (représenté par Camille O'Connor) la garde rapprochée et la sécurisation des membres du Gouvernement, la sécurité des convois de l'IRS (encaissement des sommes dues, qui appartiennent à l'État et doivent être remises sans délai à l'IRS, avec un registre en ligne réservé au Gouvernement et couvert par le secret) et l'escorte des VIP désignés par écrit par le Gouvernement. Les agents du Gruppe 6 agissent dans le respect des articles 360-1 à 360-3 du Code pénal, n'ont aucun pouvoir de police judiciaire et ne se substituent à aucun service (entrée en vigueur le 20 décembre 2026).",
+    "impact": "Argument de défense : un agent du Gruppe 6 n'a aucun pouvoir de police judiciaire (art. 8), donc toute interpellation, fouille ou saisie qu'il pratiquerait seul sur un client est contestable ; à rapprocher du décret FWX2600046D sur l'armement des agents de sécurité.",
+    "found_at": "2026-12-20T06:35:19.857Z"
+  },
+  {
+    "id": "journal-2026-41",
+    "type": "journal",
+    "title": "Journal officiel n° 41 du 20 décembre 2026",
+    "date": "2026-12-20",
+    "url": "https://legifrat.fr/jo/2026/41",
+    "summary": "Ce numéro publie le décret portant contrat de prestations de sécurité entre le Gouvernement et le Gruppe 6 (2026-062). L'en-tête annonce « 2 décrets » mais le sommaire n'en affiche qu'un seul.",
+    "impact": "Voir la fiche du décret.",
+    "found_at": "2026-12-20T06:35:19.857Z"
+  },
+  {
+    "id": "jurisprudence-DOJ-3491-2026-12-19-audience-de-jugement",
+    "type": "jurisprudence",
+    "title": "Cour de District, 19 décembre 2026, DOJ-3491 (Pablo Rodriguez) : audience de jugement",
+    "date": "2026-12-19",
+    "url": "https://doj.legifrat.fr/judgments",
+    "summary": "Le juge Daniel Brown a déclaré Pablo Rodriguez coupable de tous les chefs : refus d'identification (art. 310-5 du Code pénal), conduite dangereuse (380-2), délit de fuite (310-6), refus d'obtempérer (310-1), port illégal d'arme (360-2) et exhibition d'arme (360-3), avec une peine de 2 000 000 d'amende et 48 ans. Aucun motif n'est publié ; délai de recours affiché jusqu'au 29 décembre 2026.",
+    "impact": "Repère de peine à l'audience : le cumul des peines de chaque chef a été prononcé (2 000 000 et 48 ans = somme des maxima affichés), aucune réduction n'ayant été accordée faute de plaider-coupable.",
+    "found_at": "2026-12-20T06:35:19.857Z"
+  },
+  {
     "id": "decret-FWX2600056D-v20261218",
     "type": "decret",
     "title": "Modification : Décret portant fin des fonctions du Vice-Gouverneur",

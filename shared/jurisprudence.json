@@ -1,5 +1,59 @@
 [
   {
+    "id": "DOJ-3491-2026-12-19",
+    "ref": "DOJ-3491",
+    "date": "2026-12-19",
+    "court": "Cour de District",
+    "procedure": "audience",
+    "procedure_label": "Audience de jugement",
+    "judge": "Daniel Brown",
+    "defendant": "Pablo Rodriguez",
+    "charges": [
+      {
+        "code": "CP",
+        "article": "310-5",
+        "label": "Refus d’identification"
+      },
+      {
+        "code": "CP",
+        "article": "380-2",
+        "label": "Conduite dangereuse"
+      },
+      {
+        "code": "CP",
+        "article": "310-6",
+        "label": "Délit de fuite"
+      },
+      {
+        "code": "CP",
+        "article": "310-1",
+        "label": "Refus d’obtempérer"
+      },
+      {
+        "code": "CP",
+        "article": "360-2",
+        "label": "Port illégal d’arme"
+      },
+      {
+        "code": "CP",
+        "article": "360-3",
+        "label": "Exhibition d’arme"
+      }
+    ],
+    "verdict": "condamnation",
+    "fine": 2000000,
+    "prison": {
+      "value": 48,
+      "unit": "ans"
+    },
+    "other": null,
+    "motifs": null,
+    "appeal_until": "2026-12-29",
+    "url": "https://doj.legifrat.fr/judgments",
+    "source": "veille",
+    "found_at": "2026-12-20T06:35:19.857Z"
+  },
+  {
     "id": "DOJ-2718-2026-12-13",
     "ref": "DOJ-2718",
     "date": "2026-12-13",
