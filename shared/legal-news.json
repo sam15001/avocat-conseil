@@ -1,5 +1,15 @@
 [
   {
+    "id": "jurisprudence-DOJ-5307-2026-12-22-audience-de-jugement",
+    "type": "jurisprudence",
+    "title": "Cour de District, 22 décembre 2026, DOJ-5307 (Papy Ashford) : audience de jugement",
+    "date": "2026-12-22",
+    "url": "https://doj.legifrat.fr/judgments",
+    "summary": "Le juge Harvey Rosenbaum (juge à la Cour Suprême, siégeant en Cour de District) a déclaré Papy Ashford coupable de tous les chefs, soit un seul : port illégal d’arme (art. 360-2 du Code pénal), avec une peine de 150 000 d’amende et 10 ans. Aucun motif n’est publié ; délai de recours affiché jusqu’au 1er janvier 2027.",
+    "impact": "Repère de peine pour un port illégal d’arme seul à l’audience : la prison retenue (10 ans) égale le barème rattaché au chef, mais l’amende (150 000) est très inférieure aux 500 000 du barème, le juge ayant donc réduit l’amende sans réduire la prison.",
+    "found_at": "2026-12-23T06:35:40.000Z"
+  },
+  {
     "id": "decret-FWX2600059D",
     "type": "decret",
     "title": "Décret portant contrat de prestations de sécurité entre le Gouvernement et le Gruppe 6",

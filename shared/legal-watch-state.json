@@ -1,5 +1,5 @@
 {
-  "updated_at": "2026-12-20T06:35:19.857Z",
+  "updated_at": "2026-12-23T06:35:40.000Z",
   "baselined": [
     "texte",
     "decret",
@@ -125,6 +125,7 @@
       "https://legifrat.fr/jo/2026/38"
     ],
     "jurisprudence": [
+      "doj-judgment:2026-12-22|DOJ-5307|Audience de jugement",
       "doj-judgment:2026-12-19|DOJ-3491|Audience de jugement",
       "doj-judgment:2026-12-17|DOJ-5132|Homologation de plaider-coupable",
       "doj-judgment:2026-12-17|DOJ-6038|Homologation de plaider-coupable",

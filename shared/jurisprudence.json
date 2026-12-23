@@ -1,5 +1,34 @@
 [
   {
+    "id": "DOJ-5307-2026-12-22",
+    "ref": "DOJ-5307",
+    "date": "2026-12-22",
+    "court": "Cour de District",
+    "procedure": "audience",
+    "procedure_label": "Audience de jugement",
+    "judge": "Harvey Rosenbaum",
+    "defendant": "Papy Ashford",
+    "charges": [
+      {
+        "code": "CP",
+        "article": "360-2",
+        "label": "Port illégal d’arme"
+      }
+    ],
+    "verdict": "condamnation",
+    "fine": 150000,
+    "prison": {
+      "value": 10,
+      "unit": "ans"
+    },
+    "other": null,
+    "motifs": null,
+    "appeal_until": "2027-01-01",
+    "url": "https://doj.legifrat.fr/judgments",
+    "source": "veille",
+    "found_at": "2026-12-23T06:35:40.000Z"
+  },
+  {
     "id": "DOJ-3491-2026-12-19",
     "ref": "DOJ-3491",
     "date": "2026-12-19",
