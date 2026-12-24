@@ -1,5 +1,25 @@
 [
   {
+    "id": "decret-FWX2600060D",
+    "type": "decret",
+    "title": "Décret portant gel de l'impôt sur les sociétés au titre de la semaine fiscale du 21 au 27 décembre 2026",
+    "date": "2026-12-23",
+    "url": "https://legifrat.fr/textes/decret-portant-gel-de-l-impot-sur-les-societes-au-titre-de-la-semaine-fiscale-du-21-au-27-decembre-2026",
+    "summary": "Le décret n° 2026-063 gèle l'impôt sur les sociétés (art. 220-1 du Code général des impôts) pour la semaine fiscale du 21 au 27 décembre 2026 : aucune déclaration ni paiement n'est dû, sans pénalité ni ajustement, et pour les semaines fiscales décalées le gel porte sur la première semaine ouverte à compter du 21 décembre. L'impôt de la semaine du 14 au 20 décembre reste dû (échéance lundi 21 décembre 2026 à 23h59) et l'imposition reprend le 28 décembre 2026 ; par dérogation à l'art. 110-2 du CGI, le décret s'applique à la semaine en cours.",
+    "impact": "Conseil fiscal aux clients entreprises : rien à déclarer ni payer pour la semaine du 21 au 27 décembre, mais vérifier que l'impôt de la semaine précédente a bien été réglé avant le 21 décembre 23h59 ; même logique que le gel FWX2600028D de novembre.",
+    "found_at": "2026-12-24T06:35:28.093Z"
+  },
+  {
+    "id": "journal-2026-42",
+    "type": "journal",
+    "title": "Journal officiel n° 42 du 23 décembre 2026",
+    "date": "2026-12-23",
+    "url": "https://legifrat.fr/jo/2026/42",
+    "summary": "Ce numéro publie le décret portant gel de l'impôt sur les sociétés au titre de la semaine fiscale du 21 au 27 décembre 2026 (2026-063).",
+    "impact": "Voir la fiche du décret.",
+    "found_at": "2026-12-24T06:35:28.093Z"
+  },
+  {
     "id": "jurisprudence-DOJ-5307-2026-12-22-audience-de-jugement",
     "type": "jurisprudence",
     "title": "Cour de District, 22 décembre 2026, DOJ-5307 (Papy Ashford) : audience de jugement",
