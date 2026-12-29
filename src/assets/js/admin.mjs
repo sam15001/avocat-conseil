@@ -683,8 +683,9 @@ const loaders = {
         <div style="border-top:1px solid var(--line);margin-top:14px;padding-top:14px"><h3 style="margin:0 0 8px">Permissions du bot</h3><div id="bot-perms"><span class="loader">Vérification</span></div></div>
         <p class="muted" style="font-size:.88rem">Les secrets (token du bot, secret OAuth2) se règlent uniquement dans les variables d'environnement Vercel, jamais ici.</p>
         <p class="muted" style="font-size:.88rem">Correspondance des rôles : Citoyen (aucun rôle), ${ROLES.slice(1).map(esc).join(', ')}. Les rôles Discord sont relus à chaque connexion.</p>
-        <div style="border-top:1px solid var(--line);margin-top:18px;padding-top:18px;display:grid;gap:10px">
+        <div style="border-top:1px solid var(--line);margin-top:18px;padding-top:18px;display:grid;grid-template-columns:minmax(0,1fr);gap:10px" class="tools-col">
           <h3 style="margin:0">Outils</h3>
+          <button class="btn btn-sm" id="install-tickets">🎫 Installer les tickets</button>
           <button class="btn btn-ghost btn-sm" id="install-cmds">Installer les commandes Discord</button>
           <button class="btn btn-ghost btn-sm" id="test-channels">Tester les salons</button>
           <button class="btn btn-ghost btn-sm" id="post-welcome">Publier le message d'accueil</button>
@@ -707,6 +708,14 @@ const loaders = {
       } catch (err) { box.innerHTML = `<p class="form-error" style="margin:0">${esc(err.message)}</p>`; }
     };
     drawPerms();
+    $('#install-tickets').onclick = e => withLoading(e.currentTarget, async () => {
+      let msg;
+      try { const r = await api('/admin/discord/tickets', { method: 'POST' }); toast('Tickets installés.');
+        msg = `<p style="color:var(--ok)">Tickets ${r.created ? 'installés : le panneau est publié et épinglé' : 'mis à jour'} dans le salon « ouvrir-un-ticket ».${r.command ? ' La commande /ticket fonctionne aussi.' : ''}</p>${r.command ? '' : '<p class="form-error">La commande /ticket n’a pas pu être ajoutée : cliquez sur « Installer les commandes Discord ».</p>'}`;
+        await this.parametres(); }
+      catch (err) { msg = `<p class="form-error">${esc(err.message)}</p>`; }
+      $('#tools-out').innerHTML = msg;
+    });
     $('#install-cmds').onclick = e => withLoading(e.currentTarget, async () => {
       try { const r = await api('/admin/discord/commands', { method: 'POST' }); $('#tools-out').innerHTML = `<p style="color:var(--ok)">Commandes installées : ${esc(r.commands.join(', '))}.</p>`; toast('Commandes Discord installées.'); }
       catch (err) { $('#tools-out').innerHTML = `<p class="form-error">${esc(err.message)}</p>`; }

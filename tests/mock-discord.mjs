@@ -37,6 +37,7 @@ http.createServer(async (req, res) => {
   if (p === '/mock/pins') return send(res, 200, pins);
   if (p === '/mock/inbox' && req.method === 'POST') { const b = JSON.parse(body); (inbox[b.channel] ||= []).push(b.message); return send(res, 200, { ok: true }); }
   if (p === '/mock/messages') { if (req.method === 'DELETE') messages.length = 0; return send(res, 200, messages); }
+  if (p === '/mock/file') { res.writeHead(200, { 'content-type': 'image/png' }); return res.end('PNGDATA'); }
   if (p === '/oauth2/authorize') {
     const state = url.searchParams.get('state');
     res.writeHead(302, { location: `${url.searchParams.get('redirect_uri')}?code=${nextUser}&state=${state}` });
@@ -81,6 +82,10 @@ http.createServer(async (req, res) => {
   const gc = p.match(/^\/guilds\/(\d+)\/channels$/);
   if (gc && req.method === 'GET') return send(res, 200, guildChannels);
   if (gc && req.method === 'POST') { const ch = { id: String(700000000000000000n + BigInt(guildChannels.length + 1)), ...JSON.parse(body) }; guildChannels.push(ch); return send(res, 201, ch); }
+  // Lecture et suppression d'un salon (tickets) ; pièce jointe factice
+  const one = p.match(/^\/channels\/(\d+)$/), at = one ? guildChannels.findIndex(c => c.id === one[1]) : -1;
+  if (one && at >= 0 && req.method === 'GET') return send(res, 200, guildChannels[at]);
+  if (one && at >= 0 && req.method === 'DELETE') { guildChannels[at] = { id: 'supprime', type: -1, name: 'supprime', was: one[1] }; return send(res, 200, {}); }
   const perm = p.match(/^\/channels\/(\d+)\/permissions\/(\d+)$/);
   if (perm) { permLog.push({ channel: perm[1], id: perm[2], method: req.method }); res.writeHead(204); return res.end(); }
   // Messages « reçus » dans un salon (lus par l'assistant) : POST /mock/inbox { channel, message }

@@ -59,15 +59,16 @@ export function welcomeMessage() {
         '**Déposer une demande** : exposez votre situation et joignez vos preuves.',
         '**Mon espace** : vos dossiers, vos rendez-vous et les messages de votre avocat.',
         '',
-        'Connexion en un clic avec votre compte Discord. Les demandes envoyées ici en message ne sont pas traitées.'
+        'Connexion en un clic avec votre compte Discord. Une question ? **Ouvrez un ticket** : un salon privé avec nos avocats. Les demandes envoyées ici en message ne sont pas traitées.'
       ].join('\n'),
-      footer: { text: 'Assistant sur Discord : /cabinet, /rdv, /demande, /rediger' }
+      footer: { text: 'Assistant sur Discord : /cabinet, /rdv, /demande, /rediger, /ticket' }
     }],
     components: linkButtons(['Prendre rendez-vous', '/rendez-vous.html', '📅'], ['Déposer une demande', '/espace-client.html?nouvelle=1', '📝'],
       ['Mon espace', '/espace-client.html', '📂'], ['Nos honoraires', '/honoraires.html', '⚖️']).concat([{ type: 1, components: [
       // Assistant sur Discord : la réponse n'est visible que de la personne qui clique
       { type: 2, style: 1, label: 'Rendez-vous ici', emoji: { name: '📅' }, custom_id: 'wz:start:rdv' }, { type: 2, style: 1, label: 'Demande ici', emoji: { name: '📨' }, custom_id: 'wz:start:case' },
-      { type: 2, style: 2, label: 'Rédiger un document', emoji: { name: '📝' }, custom_id: 'wz:start:doc' }, { type: 2, style: 2, label: 'Mes archives', emoji: { name: '📂' }, custom_id: 'arch:open' }] }]),
+      { type: 2, style: 2, label: 'Rédiger un document', emoji: { name: '📝' }, custom_id: 'wz:start:doc' }, { type: 2, style: 2, label: 'Mes archives', emoji: { name: '📂' }, custom_id: 'arch:open' },
+      { type: 2, style: 3, label: 'Ouvrir un ticket', emoji: { name: '🎫' }, custom_id: 'tk:menu' }] }]),
     allowed_mentions: { parse: [] }
   };
 }

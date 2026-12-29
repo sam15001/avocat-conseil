@@ -514,6 +514,16 @@ route('GET', '/api/admin/discord/permissions', async () => {
     perms: BOT_PERMS.map(([key, b, label]) => ({ key, label, ok: admin || (bits & b) === b })) });
 }, { auth: 3 });
 
+// Tickets : crée les salons, publie le panneau et enregistre /ticket
+route('POST', '/api/admin/discord/tickets', async () => {
+  const r = await (await import('../tickets.mjs')).installTickets();
+  if (!r.ok) fail(502, r.reason);
+  const { DISCORD_APPLICATION_ID: app, DISCORD_GUILD_ID: guild } = process.env;
+  const { COMMANDS } = await import('../interactions.mjs');
+  const c = app ? await discordFetch(`/applications/${app}/guilds/${guild}/commands`, { method: 'PUT', body: COMMANDS }) : { ok: false };
+  return json({ ok: true, created: r.created, command: c.ok });
+}, { auth: 3 });
+
 route('POST', '/api/admin/discord/welcome', async () => {
   const settings = await getSettings({ fresh: true });
   if (!settings.channel_welcome) fail(400, "Renseignez d'abord le « Salon d’accueil des clients » ci-dessus, puis enregistrez.");

@@ -465,7 +465,7 @@ with sync_playwright() as p:
     pub.request.post(BASE + '/api/public/contact', headers=H, data=json.dumps({'name': 'Test', 'contact': 'x', 'subject': 'Salon modifié', 'message': 'Vérifie le nouveau salon admin.'}))
     check('Salon modifié dans l’administration pris en compte par le bot', any('Salon modifié' in m['embeds'][0]['title'] for m in messages('300000000000000099')))
     st, cm = api(d, '/admin/discord/commands', 'POST')
-    check('Bouton « Installer les commandes Discord » (13 commandes, dont l’assistant)', st == 200 and len(cm['commands']) == 13 and '/rediger' in cm['commands'] and '/contrat' in cm['commands'] and '/convocation' in cm['commands'], cm)
+    check('Bouton « Installer les commandes Discord » (14 commandes, dont l’assistant)', st == 200 and len(cm['commands']) == 14 and '/rediger' in cm['commands'] and '/contrat' in cm['commands'] and '/convocation' in cm['commands'], cm)
     st, tc = api(d, '/admin/discord/test', 'POST')
     check('Bouton « Tester les salons » : 5 salons joignables (+ #avis et #convocation signalés si vides)', st == 200 and all(x['ok'] for x in tc['results'][:5]) and [x['key'] for x in tc['results'][5:]] == ['reviews', 'convocations', 'archives'] and all(x['error'] == 'Identifiant non renseigné' for x in tc['results'][5:]), tc)
     check('Outils Discord réservés à la direction', api(r, '/admin/discord/commands', 'POST')[0] == 403)
@@ -487,6 +487,59 @@ with sync_playwright() as p:
     check('Messages privés avec bouton vers le dossier', any('/dossier.html?n=' in b['url'] for m in dms for b in m['components'][0]['components']))
     check('Identifiant de salon invalide refusé', api(d, '/admin/settings', 'PUT', {'settings': {'channel_admin': 'abc'}})[0] == 400)
     api(d, '/admin/settings', 'PUT', {'settings': {'channel_admin': ''}})
+
+    print('\n[Tickets Discord]')
+    T_CIT, T_AV, T_OUT = member('500000000000000002', [], 'tony_m'), member('500000000000000004', ['400000000000000001'], 'harvey'), member('599999999999999998', [], 'inconnu')
+    tk_tick = lambda cid, tk_who, vals=None, t=3: interaction({'type': 5 if vals is not None else t, 'member': tk_who, 'data': {'custom_id': cid, 'components': [{'components': [{'custom_id': k, 'value': v}]} for k, v in (vals or {}).items()]}})
+    tk_said = lambda: messages('webhook:' + LAST['token'])[-1]['content']
+    tk_chans = lambda: mock('/mock/guild-channels')['channels']
+    check('Tickets : installation réservée à la direction', api(c, '/admin/discord/tickets', 'POST')[0] in (401, 403))
+    st, tk_r = api(d, '/admin/discord/tickets', 'POST')
+    tk_pub = next((x for x in tk_chans() if x['name'].endswith('ouvrir-un-ticket')), None); tk_log = next((x for x in tk_chans() if x['name'].endswith('archives-tickets')), None)
+    check('Tickets : salons créés, panneau publié et /ticket ajouté', st == 200 and tk_r['created'] and tk_r['command'] and tk_pub and tk_log and messages(tk_pub['id']), (st, tk_r))
+    check('Tickets : archives invisibles des clients', any(o['id'] == '200000000000000001' and int(o['deny']) & 1024 for o in tk_log['permission_overwrites']))
+    tk_n = len(tk_chans()); st, tk_r = api(d, '/admin/discord/tickets', 'POST')
+    check('Tickets : réinstaller ne crée pas de doublon', st == 200 and not tk_r['created'] and len(tk_chans()) == tk_n and len(messages(tk_pub['id'])) == 1, tk_r)
+    tk_btns = [b for row in messages(tk_pub['id'])[0]['components'] for b in row['components']]
+    check('Tickets : six motifs sur le panneau', len(tk_btns) == 6, tk_btns)
+    check('/ticket : choix du motif en privé', interaction({'type': 2, 'data': {'name': 'ticket'}, 'member': T_CIT})['data']['flags'] == 64)
+    resp = tk_tick('tk:open:defense', T_CIT)
+    check('Tickets : le bouton ouvre un formulaire de trois questions', resp['type'] == 9 and len(resp['data']['components']) == 3, resp)
+    VALS = {'nom': 'Tony Moretti', 'objet': 'Refus d’obtempérer', 'details': 'J’ai été interpellé hier soir par le LSPD.'}
+    check('Tickets : réponse immédiate (différée)', tk_tick('tk:new:defense', T_CIT, VALS)['type'] == 5)
+    tk_tc = next((x for x in tk_chans() if x['name'].startswith('🎫') and 'tony-moretti' in x['name']), None)
+    tk_who = {o['id']: o for o in tk_tc['permission_overwrites']}
+    check('Tickets : salon privé (demandeur + cabinet)', int(tk_who['200000000000000001']['deny']) & 1024 and {'500000000000000002', '400000000000000001', '400000000000000003'} <= set(tk_who) and tk_tc['id'] in tk_said(), tk_tc)
+    tk_head = messages(tk_tc['id'])[0]; tk_tid = tk_head['components'][0]['components'][0]['custom_id'].split(':')[2]
+    check('Tickets : avocats et demandeur mentionnés', '500000000000000002' in tk_head['allowed_mentions']['users'] and '500000000000000004' in tk_head['allowed_mentions']['users'], tk_head['allowed_mentions'])
+    check('Tickets : un client ne peut pas prendre en charge', 'Réservé' in tk_tick(f'tk:take:{tk_tid}', T_CIT)['data']['content'])
+    resp = tk_tick(f'tk:take:{tk_tid}', T_AV)
+    check('Tickets : prise en charge par un avocat', resp['type'] == 7 and 'Harvey' in resp['data']['embeds'][0]['fields'][2]['value'], resp)
+    tk_tick('tk:new:question', T_CIT, VALS); tk_tick('tk:new:question', T_CIT, VALS)
+    check('Tickets : deux tickets ouverts au maximum', 'déjà 2 tickets' in tk_said(), tk_said())
+    mock('/mock/inbox', 'POST', {'channel': tk_tc['id'], 'message': {'id': '800000000000000001', 'type': 0, 'content': 'Voici ma preuve', 'timestamp': '2026-12-29T14:00:00Z', 'author': {'id': '500000000000000002', 'username': 'tony_m', 'global_name': 'Tony'}, 'attachments': [{'filename': 'preuve.png', 'size': 7, 'content_type': 'image/png', 'url': MOCK + '/mock/file'}, {'filename': 'video.mp4', 'size': 99999999, 'url': MOCK + '/mock/file'}]}})
+    tk_tick(f'tk:closem:{tk_tid}', T_OUT, {'motif': ''})
+    check('Tickets : un autre client ne peut pas fermer', 'Seuls' in tk_said(), tk_said())
+    check('Tickets : fermer demande un motif', tk_tick(f'tk:close:{tk_tid}', T_CIT)['type'] == 9)
+    tk_tick(f'tk:closem:{tk_tid}', T_AV, {'motif': 'Demande traitée'})
+    check('Tickets : fermé', 'Ticket fermé' in tk_said(), tk_said())
+    tk_files = [m['file']['filename'] for m in messages(tk_log['id']) if m.get('file')]
+    check('Tickets : conversation et pièce copiées dans les archives', tk_files == [f'ticket-{int(tk_tid):04d}.txt', 'preuve.png'], tk_files)
+    tk_end = messages(tk_tc['id'])[-1]
+    check('Tickets : pièce trop lourde signalée', 'video.mp4' in tk_end['embeds'][0]['description'], tk_end)
+    check('Tickets : copie envoyée au demandeur, accès retiré', any(m.get('file', {}).get('filename', '').startswith('ticket-') for m in messages('dm-500000000000000002') if m.get('file')) and any(p['channel'] == tk_tc['id'] and p['id'] == '500000000000000002' and p['method'] == 'DELETE' for p in mock('/mock/guild-channels')['perms']))
+    tk_tick(f'tk:closem:{tk_tid}', T_AV, {'motif': ''}); check('Tickets : double fermeture sans effet', 'déjà fermé' in tk_said(), tk_said())
+    tk_tick(f'tk:reopen:{tk_tid}', T_CIT); check('Tickets : un client ne peut pas rouvrir', 'Réservé' in tk_said(), tk_said())
+    tk_tick(f'tk:reopen:{tk_tid}', T_AV); check('Tickets : rouvert par un avocat', 'rouvert' in tk_said(), tk_said())
+    tk_tick(f'tk:del:{tk_tid}', T_AV); check('Tickets : un ticket ouvert ne se supprime pas', 'Fermez' in tk_said(), tk_said())
+    tk_tick(f'tk:closem:{tk_tid}', T_CIT, {'motif': ''}); check('Tickets : le demandeur peut fermer', 'Ticket fermé' in tk_said(), tk_said())
+    tk_tick(f'tk:del:{tk_tid}', T_CIT); check('Tickets : un client ne peut pas supprimer', 'Réservé' in tk_said(), tk_said())
+    tk_tick(f'tk:del:{tk_tid}', T_AV); check('Tickets : salon supprimé après archivage', not any(x['id'] == tk_tc['id'] for x in tk_chans()))
+    d.goto(BASE + '/administration.html#parametres'); d.wait_for_selector('#install-tickets'); d.click('#install-tickets')
+    d.wait_for_function("document.querySelector('#tools-out')?.textContent.includes('/ticket')", timeout=20000)
+    check('Tickets : bouton d’installation dans l’administration', 'ouvrir-un-ticket' in d.inner_text('#tools-out') and d.input_value('[name=channel_tickets]') == tk_pub['id'])
+    d.locator('#tools-out').scroll_into_view_if_needed(); d.screenshot(path=f'{SHOTS}/tickets-admin.png')
+
 
 
     pub.goto(BASE + '/expertises/penal.html'); pub.wait_for_selector('.price-row')

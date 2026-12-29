@@ -9,6 +9,7 @@ const recent = (a, b) => String(b.updated_at).localeCompare(String(a.updated_at)
 import { HttpError } from './http.mjs';
 import { STATUSES, STATUS_BY_KEY, DOMAIN_BY_SLUG } from '../shared/domains.mjs';
 import { formatDateFr, linkButtons, welcomeMessage } from './discord.mjs';
+import { TICKET_COMMAND, ticketInteraction } from './tickets.mjs';
 import { CONTRACT_COMMAND, contractCommand, contractModal, contractButton, contractEdit } from './contract-bot.mjs';
 
 // Commandes ouvertes à tous : elles renvoient vers le site
@@ -20,6 +21,7 @@ export const PUBLIC_COMMANDS = [
 
 export const COMMANDS = [
   ...PUBLIC_COMMANDS,
+  TICKET_COMMAND,
   { ...CONTRACT_COMMAND, description: 'Établir un contrat de travail (CDI, CDD, CTT) avec l’assistant', options: CONTRACT_COMMAND.options.map(o => ({ ...o, required: false })) },
   { name: 'rediger', description: 'Rédiger un document ou un contrat avec l’assistant (questions à remplir)' },
   { name: 'cabinet', description: 'Assistant du cabinet : document, rendez-vous, demande, archives' },
@@ -202,6 +204,7 @@ async function handleInner(interaction) {
   } catch (e) { console.error('[contrat]', e); return reply('Erreur lors du traitement du contrat, réessayez.'); }
   try {
     const cid = interaction.data?.custom_id || '';
+    if ((interaction.type === 2 && interaction.data?.name === 'ticket') || cid.startsWith('tk:')) return await ticketInteraction(interaction, actorFrom);
     if ((interaction.type === 3 || interaction.type === 5) && /^(dtake|dassign|drefuse|drefusem):/.test(cid)) return await caseComponent(interaction);
     if ((interaction.type === 3 || interaction.type === 5) && /^(review|reviewm):/.test(cid)) return await reviewComponent(interaction);
     if ((interaction.type === 3 || interaction.type === 5) && /^(payok|payno|paynom):/.test(cid)) return await paymentComponent(interaction);
