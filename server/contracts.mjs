@@ -248,12 +248,18 @@ export async function contractPdf(c) {
   page.drawText(st, { x: W / 2 - F.s.widthOfTextAtSize(st, 12) / 2, y: y - 12, size: 12, font: F.s, color: INK }); y -= 22;
   page.drawRectangle({ x: M, y, width: CW, height: 1, color: GOLD }); y -= 20;
   const cols = needsCounter(c) && !d?.cabinetFirst ? 3 : 2, colW = (CW - (cols - 1) * 16) / cols;
-  const sig = (k, label, name, sub, s, pending) => {
+  const { drawSignatureCard } = await import('./signatures.mjs');
+  const sig = async (k, label, name, sub, s, pending, cabinet = false) => {
     const x = M + k * (colW + 16);
     page.drawText(label, { x, y, size: 7.5, font: F.b, color: GOLD });
     const by = y - 76;
     page.drawRectangle({ x, y: by, width: colW, height: 64, borderColor: LINE, borderWidth: 0.8, borderDashArray: [3, 2], color: s ? SOFT : undefined });
-    if (s) {
+    // Signature d'un avocat pour le cabinet : sa carte de signature dans le cadre, la date en dessous
+    const card = cabinet && s && !s.offline ? await drawSignatureCard(pdf, page, s.name, { x: x + 3, y: by + 3, width: colW - 6, height: 58 }) : 0;
+    if (card) {
+      const d = `Signé électroniquement le ${dateFr(s.at)}`;
+      page.drawText(clean(d), { x: x + colW / 2 - F.r.widthOfTextAtSize(clean(d), 7) / 2, y: by - 40, size: 7, font: F.r, color: MUTED });
+    } else if (s) {
       const n = clean(s.name), d = s.offline ? `Signé hors site le ${dateFr(s.at)} (${clean(s.mode)}, attesté par ${clean(s.witness)})` : `Signé électroniquement le ${dateFr(s.at)}`;
       const fs = Math.min(15, ((colW - 14) / Math.max(1, F.si.widthOfTextAtSize(n, 15))) * 15);
       page.drawText(n, { x: x + colW / 2 - F.si.widthOfTextAtSize(n, fs) / 2, y: by + 36, size: fs, font: F.si, color: INK });
@@ -270,18 +276,18 @@ export async function contractPdf(c) {
   const via = c.source === 'site' ? 'En attente de signature en ligne' : 'En attente de signature sur Discord';
   if (d?.cabinetFirst) {
     // Convention du cabinet : le cabinet signe, puis l'entreprise cliente ; sa signature rend l'acte définitif
-    sig(0, 'POUR LE CABINET', c.employer_name, c.employer_title || 'Associé', S.employer, 'En attente de la signature du cabinet');
-    sig(1, clean(d.party.label).slice(0, 40), partyName(c), c.party?.title || (c.company ? 'Représentant' : 'En son nom propre'), S.employee, 'En attente de signature en ligne');
+    await sig(0, 'POUR LE CABINET', c.employer_name, c.employer_title || 'Associé', S.employer, 'En attente de la signature du cabinet', true);
+    await sig(1, clean(d.party.label).slice(0, 40), partyName(c), c.party?.title || (c.company ? 'Représentant' : 'En son nom propre'), S.employee, 'En attente de signature en ligne');
   } else {
   // Acte signé en son nom propre (particulier) : la qualité du signataire tient lieu de « pour l'entreprise »
-  if (c.individual) sig(0, clean(d?.selfLabel?.(c.fields) || 'PREMIÈRE PARTIE').slice(0, 40), c.employer_name, 'En son nom propre', S.employer, via);
-  else sig(0, "POUR L'ENTREPRISE", c.employer_name, c.employer_title || (d ? 'Représentant' : 'Employeur'), S.employer, via);
+  if (c.individual) await sig(0, clean(d?.selfLabel?.(c.fields) || 'PREMIÈRE PARTIE').slice(0, 40), c.employer_name, 'En son nom propre', S.employer, via);
+  else await sig(0, "POUR L'ENTREPRISE", c.employer_name, c.employer_title || (d ? 'Représentant' : 'Employeur'), S.employer, via);
   if (cols === 3) {
     const pt = d?.party, label = pt ? (pt.ack ? `${pt.label} — REÇU EN MAIN PROPRE` : pt.label) : 'LE SALARIÉ';
-    sig(1, clean(label).slice(0, 40), partyName(c), d ? (c.party?.title || (pt.kind === 'salarie' ? 'Salarié' : '')) : (postsOf(c).length > 1 ? postsOf(c).map(p => p.title).join(' / ') : c.position).slice(0, 60), S.employee, via);
+    await sig(1, clean(label).slice(0, 40), partyName(c), d ? (c.party?.title || (pt.kind === 'salarie' ? 'Salarié' : '')) : (postsOf(c).length > 1 ? postsOf(c).map(p => p.title).join(' / ') : c.position).slice(0, 60), S.employee, via);
   }
   }
-  if (!d?.cabinetFirst) sig(cols - 1, 'POUR LE CABINET', S.cabinet ? S.cabinet.name : site.name, S.cabinet ? 'Avocat — validation' : 'Validation du cabinet', S.cabinet && { ...S.cabinet, name: S.cabinet.name }, 'En attente de validation par un avocat du cabinet');
+  if (!d?.cabinetFirst) await sig(cols - 1, 'POUR LE CABINET', S.cabinet ? S.cabinet.name : site.name, S.cabinet ? 'Avocat — validation' : 'Validation du cabinet', S.cabinet && { ...S.cabinet, name: S.cabinet.name }, 'En attente de validation par un avocat du cabinet', true);
   y -= 128;
   page.drawRectangle({ x: M, y, width: CW, height: 1, color: GOLD }); y -= 16;
   const foot = `${clean(site.name)}  ·  Document ${c.ref}${c.tier === 'premium' ? '  ·  Édition Premium' : ''}  ·  Signatures recueillies ${c.source === 'site' ? 'sur le site du cabinet' : 'via Discord'}`;

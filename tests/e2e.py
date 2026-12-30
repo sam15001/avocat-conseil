@@ -1317,7 +1317,8 @@ with sync_playwright() as p:
     # Jurisprudence de la Cour de District : base des jugements et estimation de la sanction
     st, jp_ = api(a1, '/lawyer/jurisprudence')
     refs_ = [j['ref'] for j in jp_['items']] if st == 200 else []
-    check('Jurisprudence : jugements relevés par la veille (DOJ-5132, DOJ-6038) + fichier de test, plus récents d’abord', st == 200 and {'DOJ-5132', 'DOJ-6038', 'DOJ-9001', 'DOJ-9002'} <= set(refs_) and refs_[0] in ('DOJ-5132', 'DOJ-6038'), refs_)
+    dates_ = [j['date'] for j in jp_['items']] if st == 200 else []
+    check('Jurisprudence : jugements relevés par la veille (DOJ-5132, DOJ-6038) + fichier de test, plus récents d’abord', st == 200 and {'DOJ-5132', 'DOJ-6038', 'DOJ-9001', 'DOJ-9002'} <= set(refs_) and dates_ == sorted(dates_, reverse=True), refs_)
     check('… réservée au cabinet', api(c, '/lawyer/jurisprudence')[0] == 403)
     jb_ = {'ref': 'doj-9100', 'date': '2026-12-15', 'procedure': 'audience', 'verdict': 'condamnation', 'judge': 'Juge Test', 'defendant': 'Client du cabinet',
            'charges': 'CP 310-1 — Refus d\'obtempérer\n310-6 Délit de fuite', 'fine': '300.000', 'prison_value': '9', 'prison_unit': 'ans', 'case_number': 'AC-2026-0001'}
@@ -2223,6 +2224,16 @@ with sync_playwright() as p:
     # Rédaction libre → archives documentaires, rangée chez le client du dossier, avec le nom du dossier
     import datetime as _dt2
     st, lt_ = api(a1, '/lawyer/letters', 'POST', {'kind': 'Mise en demeure', 'title': 'Mise en demeure de payer', 'date': _dt2.date.today().isoformat(), 'case_number': cn_, 'recipient': 'FRPD', 'sections': [{'title': 'Faits', 'text': 'Le client attend la restitution.'}]})
+    # Carte de signature : un courrier signé par Michael Castellano porte sa carte (image), un autre signataire non
+    import subprocess as _sp, tempfile as _tf
+    def _imgs(path_):
+        raw_ = a1.request.get(BASE + path_, headers={'x-requested-with': 'avocat-conseil'}).body()
+        with _tf.NamedTemporaryFile(suffix='.pdf', delete=False) as f_: f_.write(raw_)
+        return len([l_ for l_ in _sp.run(['pdfimages', '-list', f_.name], capture_output=True, text=True).stdout.splitlines()[2:] if l_.strip()])
+    _, lsig_ = api(a1, '/lawyer/letters', 'POST', {'kind': 'Courrier', 'title': 'Test carte de signature', 'date': _dt2.date.today().isoformat(), 'recipient': 'Test', 'signer': 'Michael Castellano', 'signer_title': 'Associé gérant', 'sections': [{'title': 'Objet', 'text': 'Texte.'}]})
+    _, lnos_ = api(a1, '/lawyer/letters', 'POST', {'kind': 'Courrier', 'title': 'Test sans carte', 'date': _dt2.date.today().isoformat(), 'recipient': 'Test', 'signer': 'Ritchi Palestri', 'sections': [{'title': 'Objet', 'text': 'Texte.'}]})
+    check('Courrier signé par Michael Castellano : sa carte de signature est dans le PDF ; autre signataire : nom dans le cadre', _imgs(f"/api/lawyer/letters/{lsig_['letter']['id']}/pdf") >= 1 and _imgs(f"/api/lawyer/letters/{lnos_['letter']['id']}/pdf") == 0)
+    api(a1, f"/lawyer/letters/{lsig_['letter']['id']}", 'DELETE'); api(a1, f"/lawyer/letters/{lnos_['letter']['id']}", 'DELETE')
     st2, lt2_ = api(a1, '/lawyer/letters', 'POST', {'kind': 'Note', 'title': 'Note interne sans dossier', 'date': _dt2.date.today().isoformat(), 'sections': [{'title': 'Point', 'text': 'Texte.'}]})
     ga2_ = api(a1, '/doc-archives')[1]['groups']
     gl_ = next((g for g in ga2_ if any(x.get('letter_id') == lt_['letter']['id'] for x in g['docs'])), None)

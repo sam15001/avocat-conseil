@@ -106,12 +106,19 @@ export async function letterPdf(l) {
   y -= 10;
   const sx = M + CW - 220;
   page.drawText(`POUR ${clean(site.name.split(' - ')[0]).toUpperCase()}`, { x: sx, y: y - 8, size: 7.5, font: F.b, color: GOLD }); y -= 18;
-  page.drawRectangle({ x: sx, y: y - 52, width: 220, height: 52, borderColor: LINE, borderWidth: 0.8, borderDashArray: [3, 2] });
-  const sn = clean(l.signer || '');
-  if (sn) page.drawText(sn, { x: sx + 110 - F.si.widthOfTextAtSize(sn, 15) / 2, y: y - 32, size: 15, font: F.si, color: INK });
-  y -= 66;
-  const st = clean(l.signer_title || 'Avocat');
-  page.drawText(st, { x: sx + 110 - F.r.widthOfTextAtSize(st, 8.5) / 2, y, size: 8.5, font: F.r, color: MUTED });
+  // Carte de signature de l'avocat s'il en a une (shared/signatures), sinon son nom dans le cadre
+  const { drawSignatureCard } = await import('./signatures.mjs');
+  const cw = 280, cx = M + CW - cw;
+  const ch = await drawSignatureCard(pdf, page, l.signer, { x: cx, y: y - 72, width: cw, height: 72 });
+  if (ch) y -= 84;
+  else {
+    page.drawRectangle({ x: sx, y: y - 52, width: 220, height: 52, borderColor: LINE, borderWidth: 0.8, borderDashArray: [3, 2] });
+    const sn = clean(l.signer || '');
+    if (sn) page.drawText(sn, { x: sx + 110 - F.si.widthOfTextAtSize(sn, 15) / 2, y: y - 32, size: 15, font: F.si, color: INK });
+    y -= 66;
+    const st = clean(l.signer_title || 'Avocat');
+    page.drawText(st, { x: sx + 110 - F.r.widthOfTextAtSize(st, 8.5) / 2, y, size: 8.5, font: F.r, color: MUTED });
+  }
 
   y -= 18;
 

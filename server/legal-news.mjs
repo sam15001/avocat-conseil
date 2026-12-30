@@ -14,9 +14,11 @@ function readFile(url) {
   try { const v = JSON.parse(fs.readFileSync(url, 'utf8')); return Array.isArray(v) ? v : []; } catch { return []; }
 }
 // Publications connues, plus récentes d'abord (fichier de test ajouté en local uniquement)
+const STARTED = new Date().toISOString();
 export function legalNews() {
   const list = readFile(new URL('../shared/legal-news.json', import.meta.url));
-  if (process.env.VERCEL_EMULATE) list.push(...readFile(new URL('../tests/fixtures/legal-news.json', import.meta.url)));
+  // Tests : la publication fictive est datée du démarrage du serveur, pour rester la plus récente quel que soit le volume de la veille
+  if (process.env.VERCEL_EMULATE) list.push(...readFile(new URL('../tests/fixtures/legal-news.json', import.meta.url)).map(n => ({ ...n, found_at: STARTED })));
   return list.filter(n => n && n.id && n.title && NEWS_TYPES[n.type])
     .map(n => ({ id: String(n.id), type: n.type, type_label: NEWS_TYPES[n.type], title: String(n.title), date: n.date || null, url: n.url || null,
       summary: n.summary || '', impact: n.impact || '', found_at: n.found_at || n.date || null }))

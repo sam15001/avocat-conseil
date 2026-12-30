@@ -1,0 +1,4 @@
+{
+  "_doc": "Carte de signature de chaque avocat (image PNG de ce dossier), utilisée dans les PDF quand il signe pour le cabinet. Clé : nom de l'avocat en minuscules, sans accents ni « Me ».",
+  "michael castellano": "michael-castellano.png"
+}
