@@ -1213,7 +1213,7 @@ with sync_playwright() as p:
     st, kob = api(a1, '/documents', 'POST', PS)
     check('Entreprise dont le représentant a déjà le modèle : rien à facturer en plus', kob.get('fee_due') == 0, kob.get('fee_due'))
     st, kyj = api(a1, '/documents', 'POST', {**PS, 'company_id': yj[1]['company']['id'], 'employer_name': 'Nina Vance'})
-    check('Entreprise non abonnée : honoraires à facturer = 3 semaines du modèle (200.700 $), notés au dossier', st == 201 and kyj.get('fee_due') == 200700 and kyj.get('case_number'), (st, kyj.get('fee_due')))
+    check('Entreprise non abonnée : honoraires à facturer = 1 semaine du modèle (66.900 $), notés au dossier', st == 201 and kyj.get('fee_due') == 66900 and kyj.get('case_number'), (st, kyj.get('fee_due')))
     kid = kyj['contract']['id']
     check('Signature hors site : refusée à un client', api(c, f"/contracts/{kid}/offline-sign", 'POST', {'party': 'entreprise', 'name': 'Nina Vance', 'mode': 'presence'})[0] == 403)
     sto1, off1 = api(a1, f"/contracts/{kid}/offline-sign", 'POST', {'party': 'entreprise', 'name': 'Nina Vance', 'title': 'Gérante', 'mode': 'presence', 'note': 'Signé au cabinet'})

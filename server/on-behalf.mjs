@@ -11,11 +11,11 @@ const GOLD = 0xC5A16B;
 // Un membre du cabinet qui rédige pour une entreprise cliente : ce sont toujours ses représentants qui signent
 export const onBehalf = (user, co) => (user?.role ?? 0) >= 1 && !!co?.id && !co.internal;
 
-// Entreprise abonnée à ce modèle (un de ses représentants l'a souscrit) : compris ; sinon facturé à l'acte = 3 semaines du modèle
+// Entreprise abonnée à ce modèle (un de ses représentants l'a souscrit) : compris ; sinon facturé à l'acte = 1 semaine du modèle
 export async function feeDue(co, key) {
   const reps = (await Promise.all((co.rep_ids || []).map(id => get('users', id)))).filter(Boolean);
   if (reps.some(u => draftRights(u).modules[key]?.active)) return { subscribed: true, amount: 0 };
-  return { subscribed: false, amount: (offerPrice(await all('services'), key, 'semaine') || 0) * 3 };
+  return { subscribed: false, amount: offerPrice(await all('services'), key, 'semaine') || 0 };
 }
 
 // Met l'acte en attente de la signature de l'entreprise et prévient ses représentants (message privé + salon de l'entreprise)
