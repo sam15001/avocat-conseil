@@ -40,7 +40,8 @@ export const OFFER_BY_KEY = Object.fromEntries(OFFERS.map(o => [o.key, o]));
 //   - un particulier rédige lui-même : 1 acte = 1 semaine (Standard), 3 semaines (Premium) ;
 //   - le cabinet rédige l'acte pour le client (sans abonnement, convention) : 2 semaines (Standard), 4 semaines (Premium).
 export const CABINET_ACT_WEEKS = { standard: 2, premium: 4 };
-const MODEL_SERVICES = new Set(OFFERS.filter(o => o.family).map(o => o.service));
+// Seulement les modèles de documents : ni l'accès au service, ni les packs (abonnements à la semaine)
+const MODEL_SERVICES = new Set(OFFERS.filter(o => o.family && !o.required && !/^pack_/.test(o.key) && !o.families).map(o => o.service));
 export const isModelService = s => !!s && MODEL_SERVICES.has(s.name);
 // Prix d'un acte rédigé par le cabinet pour ce modèle (null si ce n'est pas un modèle ou s'il n'a pas de prix)
 export const cabinetActPrice = (s, tier = 'standard') => (isModelService(s) && weeklyPrice(s) != null ? weeklyPrice(s) * CABINET_ACT_WEEKS[tier === 'premium' ? 'premium' : 'standard'] : null);
