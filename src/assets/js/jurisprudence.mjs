@@ -136,7 +136,7 @@ export async function jurisprudencePanel(p, me) {
       </div>
       <div class="field"><label for="jf-oth">Autres peines ou mesures (facultatif)</label><input class="input" id="jf-oth" name="other" placeholder="Ex. : retrait de permis, confiscation de l’arme" value="${esc(j?.other || '')}"></div>
       <div class="field"><label for="jf-mot">Motifs (facultatif)</label><textarea class="input" id="jf-mot" name="motifs" rows="3">${esc(j?.motifs || '')}</textarea></div>
-      <div class="field"><label for="jf-url">Lien de la décision (facultatif)</label><input class="input" id="jf-url" name="url" placeholder="https://doj.legifrat.fr/judgments" value="${esc(j?.url || '')}"></div>`,
+      <div class="field"><label for="jf-url">Lien de la décision (facultatif)</label><input class="input" id="jf-url" name="url" placeholder="https://www.doj-fratworld.rh-web.fr/jugements" value="${esc(j?.url || '')}"></div>`,
     onSubmit: d => api(j ? `/lawyer/jurisprudence/${j.mid}` : '/lawyer/jurisprudence', { method: j ? 'PUT' : 'POST', body: d }) });
 
   $('#jp-add', p).onclick = async () => { if (await form(null)) { toast('Jugement ajouté à la base.'); reload(); } };
