@@ -34,6 +34,16 @@ export const PACKS = [
 ].sort((a, b) => (b.best ? 1 : 0) - (a.best ? 1 : 0)).map(p => ({ ...p, family: 'packs', pack: true, covers: OFFERS.filter(o => !o.required && p.families.includes(o.family)).map(o => o.key) }));
 OFFERS.push(...PACKS);
 export const OFFER_BY_KEY = Object.fromEntries(OFFERS.map(o => [o.key, o]));
+
+// ── Grille des modèles de documents (une seule règle, utilisée partout) :
+//   - l'entreprise rédige elle-même avec l'abonnement au modèle : 1 semaine = rédaction illimitée de ce modèle ;
+//   - un particulier rédige lui-même : 1 acte = 1 semaine (Standard), 3 semaines (Premium) ;
+//   - le cabinet rédige l'acte pour le client (sans abonnement, convention) : 2 semaines (Standard), 4 semaines (Premium).
+export const CABINET_ACT_WEEKS = { standard: 2, premium: 4 };
+const MODEL_SERVICES = new Set(OFFERS.filter(o => o.family).map(o => o.service));
+export const isModelService = s => !!s && MODEL_SERVICES.has(s.name);
+// Prix d'un acte rédigé par le cabinet pour ce modèle (null si ce n'est pas un modèle ou s'il n'a pas de prix)
+export const cabinetActPrice = (s, tier = 'standard') => (isModelService(s) && weeklyPrice(s) != null ? weeklyPrice(s) * CABINET_ACT_WEEKS[tier === 'premium' ? 'premium' : 'standard'] : null);
 export const MODULE_KEYS = OFFERS.filter(o => !o.required && !o.pack).map(o => o.key);
 // Ce que couvre un panier : les packs incluent l'accès et leurs modèles ; seuls les éléments non couverts sont payés en plus
 export function expandItems(items) {

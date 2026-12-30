@@ -202,7 +202,7 @@ export const DOC_TERMS = [
   ['Deux formules', 'Standard, 1 semaine : le document complet, les clauses imposées par la loi et 3 clauses proposées. Premium, 3 semaines : toutes les clauses modifiables, clause libre, clauses avancées, fiche de poste en annexe et mention « Édition Premium ».'],
   ['Tarification des modules', 'Standard : le prix d’une semaine. Premium : le prix de 3 semaines. Le Pack Intégral inclut les clauses Premium dès la 1re semaine. Quand un tarif est affiché au mois, une semaine en coûte le quart (arrondi à 100 $).'],
   ['Accès obligatoire', 'L’accès au service de rédaction est obligatoire pour les entreprises et ne donne pas accès aux documents : chaque type de document est souscrit séparément.'],
-  ['Sans abonnement', 'Le cabinet rédige l’acte pour vous et vous le signez dans votre espace client : il est facturé à l’acte, au prix d’une semaine du modèle (exemple : un CDI, 49.900 $).'],
+  ['Sans abonnement', 'Le cabinet rédige l’acte pour vous et vous le signez dans votre espace client : il est facturé à l’acte, au prix de 2 semaines du modèle en Standard, 4 en Premium (exemple : un CDI Standard, 99.800 $). Dès 2 actes du même modèle par semaine, l’abonnement revient moins cher.'],
   ['Particuliers : à l’acte', 'Les actes immobiliers (bail, état des lieux, quittance, congé, vente, mandat), les actes entre particuliers et les actes sur mesure se paient à l’acte, en votre nom propre, sans l’accès au service : chaque paiement validé donne droit à un document, en Standard ou en Premium.'],
   ['Entreprises : rédaction illimitée', 'Sur la durée de l’abonnement actif, autant de documents que nécessaire pour chaque modèle souscrit.'],
   ['Corrections', 'Possibles dans les 15 minutes suivant la livraison de chaque document.'],

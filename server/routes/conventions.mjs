@@ -1,5 +1,6 @@
 // Conventions entre le cabinet et ses entreprises clientes : prestations du catalogue, honoraires, durée, avocat référent.
 // Le cabinet signe à la rédaction ; le représentant de l'entreprise signe ensuite en ligne (lien, ou bouton Discord) : la convention est alors définitive.
+import { cabinetActPrice } from '../../shared/offers.mjs';
 import crypto from 'node:crypto';
 import { route } from '../router.mjs';
 import { json, readJson, str, int, fail } from '../http.mjs';
@@ -34,7 +35,8 @@ route('GET', '/api/conventions/form', async ({ user }) => {
       reps: c.rep_ids.map(id => U.get(id)).filter(Boolean).map(u => ({ id: u.id, name: u.rp_name || displayName(u), discord_id: /^\d{15,22}$/.test(u.discord_id || '') ? u.discord_id : null })) })),
     services: services.filter(s => s.active !== false && !/^Module |^Accès au service de rédaction/.test(s.name))
       .sort((a, b) => String(a.group_name).localeCompare(String(b.group_name), 'fr') || (a.sort_order - b.sort_order) || a.name.localeCompare(b.name, 'fr'))
-      .map(s => ({ id: s.id, name: s.name, group: s.group_name || 'Prestations', price: s.price ?? null, unit: s.price_unit || '' })),
+      // Modèle de document : proposé à l'acte, au prix d'un acte rédigé par le cabinet (2 semaines du modèle)
+      .map(s => cabinetActPrice(s) != null ? { id: s.id, name: s.name, group: s.group_name || 'Prestations', price: cabinetActPrice(s), unit: '/ acte' } : { id: s.id, name: s.name, group: s.group_name || 'Prestations', price: s.price ?? null, unit: s.price_unit || '' }),
     lawyers: lawyers.filter(l => l.active !== false).map(l => ({ id: l.user_id, name: l.display_name })),
     me: { name: me?.display_name || user.rp_name || displayName(user), title: user.role >= 3 ? 'Associé' : 'Avocat' },
     pay_when: CONV.payWhen
@@ -48,10 +50,10 @@ async function readConvention(req, user) {
   const raw = Array.isArray(b.prestations) ? b.prestations.slice(0, 30) : [];
   const prestations = raw.map(p => {
     const s = p.id ? services.find(x => x.id === Number(p.id)) : null;
-    const unit = s ? (s.price_unit || '') : str(p.unit, 'Unité', { optional: true, max: 30 }) || '';
+    const unit = s ? (cabinetActPrice(s) != null ? '/ acte' : s.price_unit || '') : str(p.unit, 'Unité', { optional: true, max: 30 }) || '';
     // Prestation à l'unité (acte, heure…) : nombre prévu (1 à 99)
     const qty = unit && !/semaine/i.test(unit) ? Math.min(99, Math.max(1, Number.parseInt(p.qty, 10) || 1)) : null;
-    return { name: s ? s.name : str(p.name, 'Prestation', { max: 120 }), price: amount(p.price, `Tarif de « ${s?.name || p.name} »`, true) ?? (s?.price ?? null),
+    return { name: s ? s.name : str(p.name, 'Prestation', { max: 120 }), price: amount(p.price, `Tarif de « ${s?.name || p.name} »`, true) ?? (s ? cabinetActPrice(s) ?? s.price ?? null : null),
       unit, qty, detail: str(p.detail, 'Précision', { optional: true, max: 200 }) || null };
   });
   const autres = str(b.autres, 'Autres prestations', { optional: true, max: 1500 }) || null;

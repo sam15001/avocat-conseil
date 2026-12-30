@@ -2,7 +2,7 @@
 // le relit et le signe depuis son espace client, puis l'autre partie signe et le cabinet valide.
 import crypto from 'node:crypto';
 import { all, get, update, now } from './store.mjs';
-import { offerPrice } from '../shared/offers.mjs';
+import { offerPrice, CABINET_ACT_WEEKS } from '../shared/offers.mjs';
 import { draftRights } from './payments.mjs';
 import { dm } from './discord.mjs';
 import { postToCompany } from './company-channel.mjs';
@@ -11,11 +11,15 @@ const GOLD = 0xC5A16B;
 // Un membre du cabinet qui rédige pour une entreprise cliente : ce sont toujours ses représentants qui signent
 export const onBehalf = (user, co) => (user?.role ?? 0) >= 1 && !!co?.id && !co.internal;
 
-// Entreprise abonnée à ce modèle (un de ses représentants l'a souscrit) : compris ; sinon facturé à l'acte = 1 semaine du modèle
-export async function feeDue(co, key) {
+// Entreprise abonnée à ce modèle (un de ses représentants l'a souscrit) : compris ; sinon acte rédigé par le cabinet,
+// facturé 2 semaines du modèle (Standard) ou 4 (Premium) : voir CABINET_ACT_WEEKS
+// Tarif Premium seulement si l'acte contient vraiment des clauses Premium ou une clause libre
+// (l'équipe du cabinet a accès à tout : le palier de l'acte ne suffit pas à le dire)
+export const usesPremium = d => (Array.isArray(d?.clause_list) && d.clause_list.length > 0) || !!String(d?.clauses || '').trim();
+export async function feeDue(co, key, tier = 'standard') {
   const reps = (await Promise.all((co.rep_ids || []).map(id => get('users', id)))).filter(Boolean);
   if (reps.some(u => draftRights(u).modules[key]?.active)) return { subscribed: true, amount: 0 };
-  return { subscribed: false, amount: offerPrice(await all('services'), key, 'semaine') || 0 };
+  return { subscribed: false, amount: (offerPrice(await all('services'), key, 'semaine') || 0) * CABINET_ACT_WEEKS[tier === 'premium' ? 'premium' : 'standard'] };
 }
 
 // Met l'acte en attente de la signature de l'entreprise et prévient ses représentants (message privé + salon de l'entreprise)

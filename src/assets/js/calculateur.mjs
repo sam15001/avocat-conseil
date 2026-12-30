@@ -3,6 +3,7 @@
 import { $, $$, esc, toast, dollars, loadServices } from './app.mjs';
 import { DOMAINS, fmtPrice } from './domains.mjs';
 import { ICONS } from './icons.mjs';
+import { cabinetActPrice } from './offers.mjs';
 
 const norm = s => String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
 // « / semaine » → « semaine(s) » ; « / acte » → « acte(s) »…
@@ -11,7 +12,8 @@ const domName = slug => DOMAINS.find(d => d.slug === slug)?.name || slug;
 
 export async function calculateurPanel(p) {
   p.innerHTML = '<span class="loader">Chargement</span>';
-  const services = (await loadServices()).filter(s => s.active !== false);
+  // Modèles de documents : au prix d'un acte rédigé par le cabinet (2 semaines du modèle) ; accès et packs restent à la semaine
+  const services = (await loadServices()).filter(s => s.active !== false).map(s => cabinetActPrice(s) != null ? { ...s, price: cabinetActPrice(s), price_unit: '/ acte', description: s.description || 'Acte rédigé par le cabinet (sans abonnement).' } : s);
   const doms = DOMAINS.filter(d => services.some(s => s.domain === d.slug));
   const cart = new Map(); // id → quantité
   let dom = '', q = '', remise = 0;

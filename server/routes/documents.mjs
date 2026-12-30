@@ -12,7 +12,7 @@ import { askCabinet, signButtons, filename } from '../contract-bot.mjs';
 import { dmFile, channelFile } from '../discord.mjs';
 import { displayName } from '../services.mjs';
 import { draftRights, useCredit } from '../payments.mjs';
-import { onBehalf, holdForCompany, feeDue } from '../on-behalf.mjs';
+import { onBehalf, holdForCompany, feeDue, usesPremium } from '../on-behalf.mjs';
 
 const GOLD = 0xB08D57;
 const SITE_URL = () => (process.env.SITE_URL || '').replace(/\/$/, '');
@@ -155,7 +155,7 @@ async function draftDocument(user, co, case_number, d, data) {
     let h = await createContract(data);
     h = found.kase ? await attachToCase(h, found.kase, user.id) : await autoFile(h, user.id);
     h = await holdForCompany(h, co, user);
-    const due = await feeDue(co, data.doc);
+    const due = await feeDue(co, data.doc, usesPremium(data) ? 'premium' : 'standard');
     await caseNote(h, `préparé par ${data.drafted_by} pour l’entreprise, en attente de la signature de son représentant${due.subscribed ? ' (compris dans son abonnement)' : due.amount ? ` — honoraires à facturer : ${String(due.amount).replace(/\B(?=(\d{3})+(?!\d))/g, '.')} $ (sans abonnement)` : ''}`);
     await update('contracts', h.id, { fee_due: due.subscribed ? 0 : due.amount });
     return json({ contract: contractSummary(h), sign_link: null, awaiting_company: true, fee_due: due.subscribed ? 0 : due.amount, case_number: h.case_id ? (await get('cases', h.case_id))?.number || null : null }, 201);
