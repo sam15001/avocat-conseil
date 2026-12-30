@@ -488,6 +488,24 @@ with sync_playwright() as p:
     check('Identifiant de salon invalide refusé', api(d, '/admin/settings', 'PUT', {'settings': {'channel_admin': 'abc'}})[0] == 400)
     api(d, '/admin/settings', 'PUT', {'settings': {'channel_admin': ''}})
 
+    print('\n[Bienvenue : donner mon nom]')
+    nm_new = member('599999999999999997', [], 'slayzix')
+    def nm(v, who=None):
+        interaction({'type': 5, 'member': who or nm_new, 'data': {'custom_id': 'nom:set', 'components': [{'components': [{'custom_id': 'nom', 'value': v}]}]}})
+        return messages('webhook:' + LAST['token'])[-1]['content']
+    st, nm_r = api(d, '/admin/discord/bienvenue', 'POST')
+    nm_ch = next((x for x in mock('/mock/guild-channels')['channels'] if x['name'].endswith('bienvenue')), None)
+    check('Bienvenue : salon créé et message publié', st == 200 and nm_r['created'] and nm_ch and len(messages(nm_ch['id'])) == 1, nm_r)
+    check('Bienvenue : pas de doublon', not api(d, '/admin/discord/bienvenue', 'POST')[1]['created'] and len(messages(nm_ch['id'])) == 1)
+    check('Bienvenue : image du message en ligne', c.request.get(messages(nm_ch['id'])[0]['embeds'][0]['image']['url']).headers['content-type'] == 'image/png')
+    check('Bienvenue : formulaire', interaction({'type': 3, 'member': nm_new, 'data': {'custom_id': 'nom:open'}})['type'] == 9)
+    check('Bienvenue : prénom seul refusé', 'prénom' in nm('Kennedy'))
+    check('Bienvenue : caractères spéciaux refusés', 'lettres' in nm('K3nnedy @everyone'))
+    check('Bienvenue : nom d’un avocat refusé', 'déjà utilisé' in nm('harvey collins'))
+    check('Bienvenue : pseudo mis à jour et mis en forme', 'Kennedy Tiago' in nm('kennedy TIAGO') and messages('nick:599999999999999997')[-1]['nick'] == 'Kennedy Tiago')
+    check('Bienvenue : nom définitif', 'déjà donné' in nm('Autre Nom'))
+    check('Bienvenue : refus de Discord expliqué, rien d’enregistré', 'pas le droit' in nm('Eleanor Vance', member('500000000000000001', [])) and 'pas le droit' in nm('Eleanor Vance', member('500000000000000001', [])))
+
     print('\n[Tickets Discord]')
     T_CIT, T_AV, T_OUT = member('500000000000000002', [], 'tony_m'), member('500000000000000004', ['400000000000000001'], 'harvey'), member('599999999999999998', [], 'inconnu')
     tk_tick = lambda cid, tk_who, vals=None, t=3: interaction({'type': 5 if vals is not None else t, 'member': tk_who, 'data': {'custom_id': cid, 'components': [{'components': [{'custom_id': k, 'value': v}]} for k, v in (vals or {}).items()]}})

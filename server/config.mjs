@@ -21,6 +21,7 @@ export const SETTING_KEYS = {
   channel_doc_archives: { env: 'DISCORD_CHANNEL_DOC_ARCHIVES', label: 'Salon « Mes archives » (bouton : chaque patron voit en privé les documents de ses entreprises)' },
   channel_veille:       { env: 'DISCORD_CHANNEL_VEILLE',       label: 'Salon « Nouveautés du droit » (veille LégiFrat, ping des avocats ; à défaut : salon des demandes)' },
   channel_archives:     { env: 'DISCORD_CHANNEL_ARCHIVES',     label: 'Salon privé des archives des dossiers (#archives-dossiers)' },
+  channel_bienvenue:    { env: 'DISCORD_CHANNEL_BIENVENUE',    label: 'Salon « Bienvenue » (bouton « Donner mon nom »)' },
   channel_tickets:      { env: 'DISCORD_CHANNEL_TICKETS',      label: 'Salon « Ouvrir un ticket » (créé par le bouton « Installer les tickets »)' },
   channel_tickets_log:  { env: 'DISCORD_CHANNEL_TICKETS_LOG',  label: 'Salon privé des archives des tickets (créé par le bouton « Installer les tickets »)' },
   category_tickets:     { env: 'DISCORD_CATEGORY_TICKETS',     label: 'Catégorie des tickets (créée automatiquement si vide)' },

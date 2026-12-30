@@ -204,6 +204,7 @@ async function handleInner(interaction) {
   } catch (e) { console.error('[contrat]', e); return reply('Erreur lors du traitement du contrat, réessayez.'); }
   try {
     const cid = interaction.data?.custom_id || '';
+    if (cid.startsWith('nom:')) return (await import('./welcome-name.mjs')).nameInteraction(interaction);
     if ((interaction.type === 2 && interaction.data?.name === 'ticket') || cid.startsWith('tk:')) return await ticketInteraction(interaction, actorFrom);
     if ((interaction.type === 3 || interaction.type === 5) && /^(dtake|dassign|drefuse|drefusem):/.test(cid)) return await caseComponent(interaction);
     if ((interaction.type === 3 || interaction.type === 5) && /^(review|reviewm):/.test(cid)) return await reviewComponent(interaction);

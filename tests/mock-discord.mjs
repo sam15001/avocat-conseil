@@ -76,6 +76,8 @@ http.createServer(async (req, res) => {
       { user: { id: '600000000000000099', username: 'bot', bot: true }, roles: [] }];
     return send(res, 200, all.filter(m => BigInt(m.user.id) > BigInt(after)).sort((a, b) => (BigInt(a.user.id) < BigInt(b.user.id) ? -1 : 1)));
   }
+  const nk = p.match(/^\/guilds\/\d+\/members\/(\d+)$/);
+  if (nk && req.method === 'PATCH') { if (nk[1] === '500000000000000001') return send(res, 403, { code: 50013 }); messages.push({ channel: 'nick:' + nk[1], ...JSON.parse(body) }); return send(res, 200, {}); }
   // Le bot sur le serveur et ses rôles (permissions du bot)
   if (/^\/guilds\/\d+\/members\/\d+$/.test(p) && req.method === 'GET') return send(res, 200, { roles: ['910000000000000001'], user: { id: p.split('/').pop() } });
   if (/^\/guilds\/\d+\/roles$/.test(p) && req.method === 'GET') return send(res, 200, [{ id: p.split('/')[2], permissions: '0' }, { id: '910000000000000001', permissions: process.env.MOCK_BOT_PERMS || String(1024 + 2048 + 16384 + 32768 + 65536) }]);

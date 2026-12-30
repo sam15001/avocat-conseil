@@ -132,6 +132,8 @@ Pour utiliser `/attribuer` et `/statut`, le membre doit s'être connecté une fo
 
 **Guider les clients vers le site** : créez un salon `#prendre-rendez-vous` en lecture seule, renseignez son identifiant dans Administration → Paramètres (« Salon d'accueil »), cliquez **Publier le message d'accueil**, puis épinglez le message. Tous les messages privés du bot portent aussi un bouton vers le dossier ou l'espace client.
 
+**Bienvenue** : Administration → Paramètres → **Installer le message de bienvenue** publie le bouton « Donner mon nom » (pseudo Discord + nom RP du site). Le bot a besoin de « Gérer les pseudos » et son rôle doit être au-dessus de ceux des clients.
+
 **Tickets** : Administration → Paramètres → **Installer les tickets** crée la catégorie, le salon public avec les boutons, le salon privé des archives et la commande `/ticket`. Chaque ticket est un salon privé (demandeur + cabinet) ; à la fermeture, la conversation et les pièces sont copiées dans les archives (`server/tickets.mjs`).
 
 Après chaque mise à jour du code, recliquez **Installer les commandes Discord**.

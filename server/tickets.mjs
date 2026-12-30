@@ -76,10 +76,10 @@ function header(t) {
 
 const staffRoles = s => [...new Set([...ids(s.role_avocat), ...ids(s.role_responsable), ...ids(s.role_direction)])];
 const botAccess = () => process.env.DISCORD_APPLICATION_ID ? [{ id: process.env.DISCORD_APPLICATION_ID, type: 1, allow: ALLOW }] : [];
-const refusal = r => r.status === 403 ? 'Le bot n’a pas les permissions « Gérer les salons » et « Gérer les permissions » : Administration › Paramètres › Permissions du bot.' : `Discord a refusé l’opération (erreur ${r.status}).`;
+export const refusal = r => r.status === 403 ? 'Le bot n’a pas les permissions « Gérer les salons » et « Gérer les permissions » : Administration › Paramètres › Permissions du bot.' : `Discord a refusé l’opération (erreur ${r.status}).`;
 
 // Salon ou catégorie enregistré, retrouvé par son nom, ou créé
-async function ensureChannel(guild, key, match, body) {
+export async function ensureChannel(guild, key, match, body) {
   const s = await getSettings({ fresh: true });
   const list = await call(`/guilds/${guild}/channels`);
   if (!list.ok || !Array.isArray(list.data)) return { ok: false, reason: refusal(list) };

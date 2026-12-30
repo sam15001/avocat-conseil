@@ -495,7 +495,8 @@ const BOT_PERMS = [
   ['VIEW_CHANNEL', 1n << 10n, 'Voir les salons'], ['SEND_MESSAGES', 1n << 11n, 'Envoyer des messages'], ['EMBED_LINKS', 1n << 14n, 'Intégrer des liens'],
   ['ATTACH_FILES', 1n << 15n, 'Joindre des fichiers (PDF)'], ['READ_MESSAGE_HISTORY', 1n << 16n, 'Voir les anciens messages'],
   ['MANAGE_MESSAGES', 1n << 13n, 'Gérer les messages (épingler les en-têtes)'], ['MANAGE_CHANNELS', 1n << 4n, 'Gérer les salons (créer les salons des entreprises)'],
-  ['MANAGE_ROLES', 1n << 28n, 'Gérer les permissions (salons privés)']];
+  ['MANAGE_ROLES', 1n << 28n, 'Gérer les permissions (salons privés)'],
+  ['MANAGE_NICKNAMES', 1n << 27n, 'Gérer les pseudos (bouton « Donner mon nom »)']];
 export const botInviteUrl = () => {
   const app = process.env.DISCORD_APPLICATION_ID, guild = process.env.DISCORD_GUILD_ID;
   const bits = BOT_PERMS.reduce((t, [, b]) => t | b, 0n);
@@ -512,6 +513,13 @@ route('GET', '/api/admin/discord/permissions', async () => {
   const members = await discordFetch(`/guilds/${guild}/members?limit=1`);
   return json({ in_guild: true, admin, invite_url: botInviteUrl(), members_intent: members.ok,
     perms: BOT_PERMS.map(([key, b, label]) => ({ key, label, ok: admin || (bits & b) === b })) });
+}, { auth: 3 });
+
+// Bienvenue : message avec le bouton « Donner mon nom »
+route('POST', '/api/admin/discord/bienvenue', async () => {
+  const r = await (await import('../welcome-name.mjs')).installWelcome();
+  if (!r.ok) fail(502, r.reason);
+  return json({ ok: true, created: r.created });
 }, { auth: 3 });
 
 // Tickets : crée les salons, publie le panneau et enregistre /ticket

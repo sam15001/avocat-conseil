@@ -685,6 +685,7 @@ const loaders = {
         <p class="muted" style="font-size:.88rem">Correspondance des rôles : Citoyen (aucun rôle), ${ROLES.slice(1).map(esc).join(', ')}. Les rôles Discord sont relus à chaque connexion.</p>
         <div style="border-top:1px solid var(--line);margin-top:18px;padding-top:18px;display:grid;grid-template-columns:minmax(0,1fr);gap:10px" class="tools-col">
           <h3 style="margin:0">Outils</h3>
+          <button class="btn btn-sm" id="install-bienvenue">👋 Installer le message de bienvenue</button>
           <button class="btn btn-sm" id="install-tickets">🎫 Installer les tickets</button>
           <button class="btn btn-ghost btn-sm" id="install-cmds">Installer les commandes Discord</button>
           <button class="btn btn-ghost btn-sm" id="test-channels">Tester les salons</button>
@@ -708,6 +709,15 @@ const loaders = {
       } catch (err) { box.innerHTML = `<p class="form-error" style="margin:0">${esc(err.message)}</p>`; }
     };
     drawPerms();
+    $('#install-bienvenue').onclick = e => withLoading(e.currentTarget, async () => {
+      let msg;
+      try { const r = await api('/admin/discord/bienvenue', { method: 'POST' }); const p = await api('/admin/discord/permissions').catch(() => null);
+        const no = p?.perms?.some(x => x.key === 'MANAGE_NICKNAMES' && !x.ok);
+        msg = `<p style="color:var(--ok)">Message de bienvenue ${r.created ? 'publié et épinglé' : 'mis à jour'} dans le salon « bienvenue ».</p>${no ? '<p class="form-error">Il manque au bot la permission « Gérer les pseudos » : cliquez sur « Donner les permissions au bot » ci-dessus.</p>' : ''}`;
+        await this.parametres(); }
+      catch (err) { msg = `<p class="form-error">${esc(err.message)}</p>`; }
+      $('#tools-out').innerHTML = msg;
+    });
     $('#install-tickets').onclick = e => withLoading(e.currentTarget, async () => {
       let msg;
       try { const r = await api('/admin/discord/tickets', { method: 'POST' }); toast('Tickets installés.');
