@@ -7,6 +7,8 @@ export async function conventionModal(companyId = null, edit = null, preset = nu
   const groups = [...new Set(F.services.map(s => s.group))];
   // preset : prestations reprises du calculateur des honoraires ({ fields: { prestations: [{ name, price, unit }] } })
   const EF = edit?.fields || preset?.fields || {};
+  // Prestation facturée à l'unité (acte, heure…) : on en choisit le nombre ; seule une prestation à la semaine a une durée
+  const perAct = u => !!u && !/semaine/i.test(u);
   // Prestations de la version à modifier : celles du catalogue sont recochées, les autres restent listées à part
   const known = new Map(F.services.map(s => [s.name, s]));
   const outside = (EF.prestations || []).filter(x => !known.has(x.name));
@@ -26,23 +28,27 @@ export async function conventionModal(companyId = null, edit = null, preset = nu
 Litiges dont l’enjeu dépasse 1.000.000 $
 Affaires nécessitant plusieurs audiences devant le juge</textarea></div>
     <div class="field"><span class="label" id="cv-pl">Prestations du catalogue <span class="muted" style="font-weight:400">(cochez, le tarif est modifiable)</span></span>
+      <div class="conv-tools"><select class="input" id="cv-g" aria-label="Rubrique"><option value="">Toutes les rubriques</option><option value="__sel">Seulement les prestations cochées</option>${groups.map(g => `<option value="${esc(g)}">${esc(g)}</option>`).join('')}</select>
+        <input class="input" type="search" id="cv-q" placeholder="Rechercher une prestation…" autocomplete="off" aria-label="Rechercher une prestation"></div>
+      <div class="conv-picked" id="cv-picked"></div>
       <div class="conv-list">${outside.length ? `<div class="conv-group"><b>${edit ? "Hors catalogue (version actuelle)" : "Hors catalogue (repris du calculateur)"}</b>${outside.map((x, i) => `<label class="conv-line">
         <input type="checkbox" data-xp="${i}" checked> <span>${esc(x.name)}</span>
-        <input class="input" data-xprice="${i}" data-money inputmode="numeric" value="${x.price != null ? fmtDots(x.price) : ''}" placeholder="Tarif"><span class="muted">${esc(x.unit || '')}</span></label>`).join('')}</div>` : ''}${groups.map(g => `<div class="conv-group"><b>${esc(g)}</b>${F.services.filter(s => s.group === g).map(s => `<label class="conv-line">
+        <input class="input" data-xprice="${i}" data-money inputmode="numeric" value="${x.price != null ? fmtDots(x.price) : ''}" placeholder="Tarif"><span class="muted">${esc(x.unit || '')}</span>${perAct(x.unit) ? `<span class="conv-qty"><span>×</span><input class="input" type="number" min="1" max="99" data-xqty="${i}" value="${x.qty || 1}" aria-label="Quantité"></span>` : ''}</label>`).join('')}</div>` : ''}${groups.map(g => `<div class="conv-group"><b>${esc(g)}</b>${F.services.filter(s => s.group === g).map(s => `<label class="conv-line">
         <input type="checkbox" data-sv="${s.id}"> <span>${esc(s.name)}</span>
-        <input class="input" data-price="${s.id}" data-money inputmode="numeric" value="${s.price != null ? fmtDots(s.price) : ''}" placeholder="Tarif" aria-label="Tarif de ${esc(s.name)}"><span class="muted">${esc(s.unit || '')}</span></label>`).join('')}</div>`).join('') || '<p class="muted">Le catalogue est vide.</p>'}</div></div>
+        <input class="input" data-price="${s.id}" data-money inputmode="numeric" value="${s.price != null ? fmtDots(s.price) : ''}" placeholder="Tarif" aria-label="Tarif de ${esc(s.name)}"><span class="muted">${esc(s.unit || '')}</span>${perAct(s.unit) ? `<span class="conv-qty"><span>×</span><input class="input" type="number" min="1" max="99" data-qty="${s.id}" value="1" aria-label="Nombre de ${esc(s.name)}"></span>` : ''}</label>`).join('')}</div>`).join('') || '<p class="muted">Le catalogue est vide.</p>'}</div></div>
     <div class="field"><label for="cv-au">Autres prestations (une par ligne, facultatif)</label><textarea class="input" id="cv-au" name="autres" maxlength="1500" style="min-height:70px" placeholder="Ex. : relecture des contrats fournisseurs"></textarea></div>
     <div class="cf-grid">
-      <div class="field"><label for="cv-fo">Forfait par semaine ($, facultatif)</label><input class="input" id="cv-fo" name="forfait" data-money inputmode="numeric" placeholder="Vide = au tarif de chaque prestation"></div>
+      <div class="field" data-weekly><label for="cv-fo">Forfait par semaine ($, facultatif)</label><input class="input" id="cv-fo" name="forfait" data-money inputmode="numeric" placeholder="Vide = au tarif de chaque prestation"></div>
       <div class="field"><label for="cv-pa">Paiement</label><select class="input" id="cv-pa" name="paiement">${F.pay_when.map(p => `<option>${esc(p)}</option>`).join('')}</select></div>
       <div class="field"><label for="cv-db">Prise d’effet</label><input class="input" type="date" id="cv-db" name="debut" required value="${ymd(new Date())}"></div>
-      <div class="field"><label for="cv-se">Durée (semaines)</label><input class="input" type="number" id="cv-se" name="semaines" min="1" max="52" value="3"></div>
-      <div class="field"><label for="cv-re">Renouvellement</label><select class="input" id="cv-re" name="renouvellement"><option value="oui">Automatique (préavis 48 h)</option><option value="non">Non, fin au terme</option></select></div>
+      <div class="field" data-weekly><label for="cv-se">Durée (semaines)</label><input class="input" type="number" id="cv-se" name="semaines" min="1" max="52" value="3"></div>
+      <div class="field" data-weekly><label for="cv-re">Renouvellement</label><select class="input" id="cv-re" name="renouvellement"><option value="oui">Automatique (préavis 48 h)</option><option value="non">Non, fin au terme</option></select></div>
       <div class="field"><label for="cv-rf">Avocat référent</label><select class="input" id="cv-rf" name="referent_id"><option value="">—</option>${F.lawyers.map(l => `<option value="${l.id}" ${l.name === F.me.name ? 'selected' : ''}>${esc(l.name)}</option>`).join('')}</select></div>
       <div class="field"><label for="cv-cn">Signataire pour le cabinet</label><input class="input" id="cv-cn" name="cabinet_name" maxlength="80" value="${esc(F.me.name)}"></div>
       <div class="field"><label for="cv-ct">Sa fonction</label><input class="input" id="cv-ct" name="cabinet_title" maxlength="60" value="${esc(F.me.title)}"></div>
     </div>
     <div class="field"><label for="cv-pt">Clauses particulières (facultatif, une par ligne)</label><textarea class="input" id="cv-pt" name="particulieres" maxlength="1500" style="min-height:60px"></textarea></div>
+    <p class="cf-note" id="cv-acte" hidden style="margin:0">Convention <b>à l’acte</b> : pas de durée ni de renouvellement. Elle couvre les actes cochés, dans les quantités indiquées, et prend fin quand ils sont réalisés et réglés.</p>
     <p class="conv-total" id="cv-total"></p>
     <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center"><button type="button" class="btn btn-ghost btn-sm" id="cv-prev">Aperçu du PDF</button>
       <span class="hint" style="margin:0">Vous signez pour le cabinet en créant la convention ; elle est définitive dès que l’entreprise signe à son tour.</span></div>
@@ -51,8 +57,8 @@ Affaires nécessitant plusieurs audiences devant le juge</textarea></div>
   const read = () => {
     const d = Object.fromEntries(new FormData(form));
     return { mission: d.mission, exclusions: d.exclusions, company_id: d.company_id, party: { name: d.party_name, title: d.party_title, discord_id: d.party_discord },
-      prestations: [...$$('[data-sv]:checked', form).map(c => ({ id: +c.dataset.sv, price: $(`[data-price="${c.dataset.sv}"]`, form).value })),
-        ...$$('[data-xp]:checked', form).map(c => ({ ...outside[+c.dataset.xp], price: $(`[data-xprice="${c.dataset.xp}"]`, form).value }))],
+      prestations: [...$$('[data-sv]:checked', form).map(c => ({ id: +c.dataset.sv, price: $(`[data-price="${c.dataset.sv}"]`, form).value, qty: $(`[data-qty="${c.dataset.sv}"]`, form)?.value || 1 })),
+        ...$$('[data-xp]:checked', form).map(c => ({ ...outside[+c.dataset.xp], price: $(`[data-xprice="${c.dataset.xp}"]`, form).value, qty: $(`[data-xqty="${c.dataset.xp}"]`, form)?.value || 1 }))],
       autres: d.autres, forfait: d.forfait, paiement: d.paiement, debut: d.debut, semaines: d.semaines, renouvellement: d.renouvellement, referent_id: d.referent_id,
       cabinet_name: d.cabinet_name, cabinet_title: d.cabinet_title, particulieres: d.particulieres };
   };
@@ -67,7 +73,7 @@ Affaires nécessitant plusieurs audiences devant le juge</textarea></div>
       };
       co.onchange = pickCo; pickCo();
       if (!edit && preset) {
-        for (const x of EF.prestations || []) { const s2 = known.get(x.name); if (!s2) continue; $(`[data-sv="${s2.id}"]`, form).checked = true; if (x.price != null) $(`[data-price="${s2.id}"]`, form).value = fmtDots(x.price); }
+        for (const x of EF.prestations || []) { const s2 = known.get(x.name); if (!s2) continue; $(`[data-sv="${s2.id}"]`, form).checked = true; if (x.price != null) $(`[data-price="${s2.id}"]`, form).value = fmtDots(x.price); if (x.qty && $(`[data-qty="${s2.id}"]`, form)) $(`[data-qty="${s2.id}"]`, form).value = x.qty; }
         if (preset.particulieres) form.particulieres.value = preset.particulieres;
       }
       if (edit) {
@@ -76,7 +82,7 @@ Affaires nécessitant plusieurs audiences devant le juge</textarea></div>
         set('party_name', edit.party?.name); set('party_title', edit.party?.title); set('party_discord', edit.party?.discord_id);
         $$('input[name=mission]', form).forEach(r => { r.checked = r.value === (EF.mission || 'liste'); });
         if (EF.exclusions != null) set('exclusions', EF.exclusions);
-        for (const x of EF.prestations || []) { const s2 = known.get(x.name); if (!s2) continue; $(`[data-sv="${s2.id}"]`, form).checked = true; if (x.price != null) $(`[data-price="${s2.id}"]`, form).value = fmtDots(x.price); }
+        for (const x of EF.prestations || []) { const s2 = known.get(x.name); if (!s2) continue; $(`[data-sv="${s2.id}"]`, form).checked = true; if (x.price != null) $(`[data-price="${s2.id}"]`, form).value = fmtDots(x.price); if (x.qty && $(`[data-qty="${s2.id}"]`, form)) $(`[data-qty="${s2.id}"]`, form).value = x.qty; }
         set('autres', EF.autres || ''); set('forfait', EF.forfait != null ? fmtDots(EF.forfait) : ''); set('paiement', EF.paiement); set('debut', EF.debut); set('semaines', EF.semaines);
         set('renouvellement', EF.renouvellement); set('referent_id', edit.referent_id || ''); set('cabinet_name', edit.cabinet_name); set('cabinet_title', edit.cabinet_title); set('particulieres', EF.particulieres || '');
         $('.hint', $('#cv-prev', form).parentElement).textContent = 'Les signatures repartent de zéro : vous re-signez pour le cabinet, puis l’entreprise signe la nouvelle version (même lien). L’ancienne version reste dans l’historique.';
@@ -90,12 +96,39 @@ Affaires nécessitant plusieurs audiences devant le juge</textarea></div>
       };
       $$('input[name=mission]', form).forEach(r => r.onchange = mode); mode();
       $('#cv-rep', form).onchange = e => { const r = F.companies.find(x => x.id === +co.value)?.reps.find(x => x.name === e.target.value); if (r) $('#cv-dc', form).value = r.discord_id || ''; };
-      const total = () => {
-        const sel = $$('[data-sv]:checked', form), n = sel.length, w = Number(form.semaines.value) || 1;
-        const fo = Number(String(form.forfait.value).replace(/\./g, '')) || 0;
-        $('#cv-total', form).innerHTML = n ? `${n} prestation${n > 1 ? 's' : ''} choisie${n > 1 ? 's' : ''}${fo ? ` · forfait ${dollars(fo)} par semaine, soit <b>${dollars(fo * w)}</b> sur ${w} semaine${w > 1 ? 's' : ''}` : ' · facturées au tarif de chacune'}` : '';
+      // Recherche et rubriques : on filtre la liste, les prestations cochées restent toujours enregistrées
+      const lineName = l => (l.querySelector('span')?.textContent || '').toLowerCase();
+      const filter = () => {
+        const g = $('#cv-g', form).value, q = $('#cv-q', form).value.trim().toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+        $$('.conv-group', form).forEach(grp => {
+          let any = false;
+          $$('.conv-line', grp).forEach(l => {
+            const on = l.querySelector('input[type=checkbox]').checked;
+            const ok = (g === '__sel' ? on : !g || grp.querySelector('b').textContent === g || (g && grp.querySelector('b').textContent.startsWith('Hors catalogue') && on))
+              && (!q || lineName(l).normalize('NFD').replace(/[\u0300-\u036f]/g, '').includes(q));
+            l.hidden = !ok; any ||= ok;
+          });
+          grp.hidden = !any;
+        });
       };
-      form.addEventListener('input', total); form.addEventListener('change', total);
+      $('#cv-g', form).onchange = filter; $('#cv-q', form).oninput = filter;
+      const money = v => Number(String(v || '').replace(/[^\d]/g, '')) || 0;
+      const total = () => {
+        const sel = [...$$('[data-sv]:checked', form).map(c => ({ name: c.nextElementSibling.textContent, unit: c.closest('label').querySelector('.muted')?.textContent || '', price: money($(`[data-price="${c.dataset.sv}"]`, form).value), qty: Number($(`[data-qty="${c.dataset.sv}"]`, form)?.value) || 1 })),
+          ...$$('[data-xp]:checked', form).map(c => ({ name: outside[+c.dataset.xp].name, unit: outside[+c.dataset.xp].unit || '', price: money($(`[data-xprice="${c.dataset.xp}"]`, form).value), qty: Number($(`[data-xqty="${c.dataset.xp}"]`, form)?.value) || 1 }))];
+        $$('.conv-qty', form).forEach(q => { q.hidden = !q.closest('label').querySelector('input[type=checkbox]').checked; });
+        $('#cv-picked', form).innerHTML = sel.length ? sel.map(x => `<span class="conv-chip">${esc(x.name)}${perAct(x.unit) && x.qty > 1 ? ` ×${x.qty}` : ''}</span>`).join('') : '';
+        const n = sel.length, w = Number(form.semaines.value) || 1, fo = money(form.forfait.value);
+        // À l'acte : uniquement des prestations à l'unité, sans forfait → pas de durée ni de renouvellement
+        const acte = form.mission.value === 'liste' && n > 0 && sel.every(x => perAct(x.unit)) && !fo;
+        $$('[data-weekly]', form).forEach(f => { f.hidden = acte && f.querySelector('#cv-fo') === null; });
+        $('#cv-acte', form).hidden = !acte;
+        const sum = sel.reduce((t, x) => t + x.price * (perAct(x.unit) ? x.qty : 1), 0);
+        $('#cv-total', form).innerHTML = !n ? '' : fo ? `${n} prestation${n > 1 ? 's' : ''} · forfait ${dollars(fo)} par semaine, soit <b>${dollars(fo * w)}</b> sur ${w} semaine${w > 1 ? 's' : ''}`
+          : acte ? `${n} prestation${n > 1 ? 's' : ''} à l’acte · total <b>${dollars(sum)}</b>`
+          : `${n} prestation${n > 1 ? 's' : ''} · facturées au tarif de chacune${sel.some(x => perAct(x.unit)) ? ` (actes : ${dollars(sel.filter(x => perAct(x.unit)).reduce((t, x) => t + x.price * x.qty, 0))})` : ''}`;
+      };
+      form.addEventListener('input', total); form.addEventListener('change', total); total();
       $('#cv-prev', form).onclick = async () => {
         const w = window.open('', '_blank');
         try {

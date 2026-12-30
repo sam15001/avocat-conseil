@@ -94,7 +94,7 @@ export async function calculateurPanel(p) {
     try {
       const C = await import('./convention.mjs');
       if (b.dataset.to === 'conv-co') {
-        if (await C.conventionModal(null, null, { fields: { prestations: L.map(l => ({ name: l.s.name, price: l.s.price != null ? Math.round(l.s.price * (100 - remise) / 100) : null, unit: l.s.price_unit || '' })) }, particulieres })) toast('Convention envoyée à l’entreprise.');
+        if (await C.conventionModal(null, null, { fields: { prestations: L.map(l => ({ name: l.s.name, price: l.s.price != null ? Math.round(l.s.price * (100 - remise) / 100) : null, unit: l.s.price_unit || '', qty: l.n })) }, particulieres })) toast('Convention envoyée à l’entreprise.');
       } else if (await C.conventionParticulierModal({ preset: { honoraires: total, detail, particulieres } })) toast('Convention envoyée au client.');
     } catch (err) { toast(err.message, 'error'); }
   });

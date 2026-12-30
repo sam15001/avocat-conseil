@@ -48,8 +48,11 @@ async function readConvention(req, user) {
   const raw = Array.isArray(b.prestations) ? b.prestations.slice(0, 30) : [];
   const prestations = raw.map(p => {
     const s = p.id ? services.find(x => x.id === Number(p.id)) : null;
+    const unit = s ? (s.price_unit || '') : str(p.unit, 'Unité', { optional: true, max: 30 }) || '';
+    // Prestation à l'unité (acte, heure…) : nombre prévu (1 à 99)
+    const qty = unit && !/semaine/i.test(unit) ? Math.min(99, Math.max(1, Number.parseInt(p.qty, 10) || 1)) : null;
     return { name: s ? s.name : str(p.name, 'Prestation', { max: 120 }), price: amount(p.price, `Tarif de « ${s?.name || p.name} »`, true) ?? (s?.price ?? null),
-      unit: s ? (s.price_unit || '') : str(p.unit, 'Unité', { optional: true, max: 30 }) || '', detail: str(p.detail, 'Précision', { optional: true, max: 200 }) || null };
+      unit, qty, detail: str(p.detail, 'Précision', { optional: true, max: 200 }) || null };
   });
   const autres = str(b.autres, 'Autres prestations', { optional: true, max: 1500 }) || null;
   const mission = b.mission === 'generale' ? 'generale' : 'liste';
@@ -59,11 +62,14 @@ async function readConvention(req, user) {
   const discord = String(p.discord_id || '').trim();
   if (discord && !/^\d{15,22}$/.test(discord)) fail(400, 'Identifiant Discord du représentant : 15 à 22 chiffres.');
   const party = { name: str(p.name, 'Représentant de l’entreprise', { min: 2, max: 80 }), title: str(p.title, 'Sa fonction', { optional: true, max: 60 }) || 'Gérant', address: null, discord_id: discord || null };
-  const semaines = int(b.semaines ?? 1, 'Durée (semaines)');
-  if (semaines < 1 || semaines > 52) fail(400, 'Durée : 1 à 52 semaines.');
+  // Convention à l'acte : prestations listées, toutes à l'unité, sans forfait → ni durée ni renouvellement
+  const forfait = amount(b.forfait, 'Forfait par semaine', true);
+  const acte = mission === 'liste' && prestations.length > 0 && !forfait && prestations.every(x => x.qty != null);
+  const semaines = acte ? null : int(b.semaines ?? 1, 'Durée (semaines)');
+  if (!acte && (semaines < 1 || semaines > 52)) fail(400, 'Durée : 1 à 52 semaines.');
   const referent = b.referent_id ? (await get('lawyers', int(b.referent_id, 'Avocat référent')))?.display_name || null : null;
-  const fields = { mission, exclusions, prestations, autres, forfait: amount(b.forfait, 'Forfait par semaine', true), paiement: CONV.payWhen.includes(b.paiement) ? b.paiement : CONV.payWhen[0],
-    debut: parseBirth(b.debut) || fail(400, 'Date de prise d’effet invalide.'), semaines, renouvellement: b.renouvellement === 'non' ? 'non' : 'oui',
+  const fields = { mission, exclusions, prestations, autres, forfait, a_lacte: acte, paiement: CONV.payWhen.includes(b.paiement) ? b.paiement : CONV.payWhen[0],
+    debut: parseBirth(b.debut) || fail(400, 'Date de prise d’effet invalide.'), semaines, renouvellement: acte ? 'non' : b.renouvellement === 'non' ? 'non' : 'oui',
     referent, particulieres: str(b.particulieres, 'Clauses particulières', { optional: true, max: 1500 }) || null };
   const signer = str(b.cabinet_name, 'Signataire pour le cabinet', { optional: true, max: 80 }) || user.rp_name || displayName(user);
   return { co, data: {

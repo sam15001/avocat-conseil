@@ -599,15 +599,19 @@ export const CABINET_DOCS = [
             ...(P.length || f.autres ? ['La mission comprend en particulier :', ...P.map(p => `• ${p.name}${p.detail ? ` : ${p.detail}` : ''}`), ...(f.autres ? bullets(f.autres) : [])] : []),
             ...(f.exclusions ? ['Sont exclues de la mission et facturées en plus, sur devis accepté par écrit par le Client :', ...bullets(f.exclusions)] : []),
             'En cas de doute sur l’appartenance d’une affaire à la mission, le Cabinet en informe le Client par écrit avant d’engager des frais supplémentaires.']]
-          : ['Prestations confiées au Cabinet', [...P.map(p => `• ${p.name}${p.price != null ? ` — ${$$(p.price)}${p.unit ? ` ${p.unit}` : ''}` : ''}${p.detail ? ` : ${p.detail}` : ''}`),
+          : ['Prestations confiées au Cabinet', [...P.map(p => `• ${p.name}${p.price != null ? ` — ${$$(p.price)}${p.unit ? ` ${p.unit}` : ''}${p.qty ? ` × ${p.qty} = ${$$(p.price * p.qty)}` : ''}` : p.qty > 1 ? ` (× ${p.qty})` : ''}${p.detail ? ` : ${p.detail}` : ''}`),
           ...(f.autres ? bullets(f.autres) : []),
           'Toute prestation non listée ci-dessus fait l’objet d’un accord écrit préalable, au tarif en vigueur du Cabinet.']],
         ['Honoraires et paiement', [
           f.forfait ? `En contrepartie, le Client verse au Cabinet un forfait de ${$$(f.forfait)} par semaine, couvrant ${f.mission === 'generale' ? 'la mission de l’article 3, hors exclusions' : 'l’ensemble des prestations de l’article 3'}, soit ${$$(f.forfait * weeks)} pour la durée de la convention.`
-            : f.mission === 'generale' ? 'Les honoraires de la mission sont fixés d’un commun accord, par écrit, avant chaque intervention.' : 'Chaque prestation est facturée au tarif indiqué à l’article 3.',
+            : f.mission === 'generale' ? 'Les honoraires de la mission sont fixés d’un commun accord, par écrit, avant chaque intervention.'
+            : f.a_lacte ? `Les honoraires correspondent au tarif de chaque acte multiplié par le nombre d’actes prévus à l’article 3, soit ${$$(P.reduce((t, p) => t + (p.price || 0) * (p.qty || 1), 0))} au total. Un acte non réalisé n’est pas dû.`
+            : 'Chaque prestation est facturée au tarif indiqué à l’article 3.',
           `Modalités de paiement : ${String(f.paiement || PAY_WHEN[0]).replace(/^./, x => x.toLowerCase())}. Chaque paiement donne lieu à une facture inscrite au registre des deux parties (CGI, art. 220-3).`,
           'Toute somme non réglée à son échéance suspend les prestations du Cabinet jusqu’au paiement, après un rappel écrit resté sans effet pendant 48 heures.']],
-        ['Durée', [`La convention prend effet le ${dFr(f.debut)} pour une durée de ${weeks} semaine${weeks > 1 ? 's' : ''}.`,
+        ['Durée', f.a_lacte ? [`La convention prend effet le ${dFr(f.debut)}. Elle porte sur les actes énumérés à l’article 3 et prend fin lorsqu’ils ont été réalisés et réglés, sans renouvellement.`,
+          'Tout acte supplémentaire fait l’objet d’un avenant ou d’une nouvelle convention signée par les parties.']
+          : [`La convention prend effet le ${dFr(f.debut)} pour une durée de ${weeks} semaine${weeks > 1 ? 's' : ''}.`,
           f.renouvellement === 'oui' ? 'Elle se renouvelle ensuite par périodes identiques, sauf dénonciation écrite par l’une des parties au moins 48 heures avant son échéance.' : 'Elle prend fin à son terme, sauf nouvelle convention signée par les parties.']],
         ['Avocat référent', [`${f.referent || 'Un avocat du Cabinet'} est l’avocat référent du Client. Il est son interlocuteur pour toute demande et coordonne l’intervention des autres avocats du Cabinet.`]],
         ['Obligations du Cabinet', ['Le Cabinet conseille le Client avec loyauté, l’informe des risques de chaque démarche et respecte le secret professionnel sur toutes les informations reçues.',

@@ -1138,7 +1138,8 @@ table.compta tr.total td { border-top: 2px solid var(--bronze); color: var(--bro
 .conv-list { display: grid; gap: 14px; max-height: 340px; overflow: auto; border: 1px solid var(--line); padding: 12px 14px; }
 .conv-group { display: grid; gap: 6px; }
 .conv-group > b { font-size: .8rem; letter-spacing: .06em; text-transform: uppercase; color: var(--bronze-hi); }
-.conv-form .conv-line { display: grid; margin: 0; grid-template-columns: auto 1fr 120px minmax(60px, auto); gap: 10px; align-items: center; font-size: .9rem; }
+.conv-form .conv-line { display: grid; margin: 0; grid-template-columns: auto 1fr 120px minmax(60px, auto) 74px; gap: 10px; align-items: center; font-size: .9rem; }
+.conv-form .conv-line[hidden], .conv-group[hidden] { display: none; }
 .conv-form .conv-line .input { padding: 6px 10px; font-size: .88rem; }
 .conv-total { margin: 0; font-size: .92rem; color: var(--paper-dim); }
 @media (max-width: 560px) { .conv-form .conv-line { grid-template-columns: auto 1fr; } .conv-line .input { grid-column: 2; } .conv-line .muted { grid-column: 2; } }
@@ -1858,3 +1859,13 @@ html.dash-locked .site-header, html.dash-locked .topbar, html.dash-locked .top-b
 @media (max-width: 900px) { .calc-cart:not(.open) .calc-to, .calc-cart:not(.open) .calc-to-k { display: none; } }
 
 .tools-col .btn { white-space: normal; text-align: center; }
+
+/* Convention : recherche dans le catalogue, prestations choisies, quantité des actes */
+.conv-tools { display: grid; grid-template-columns: minmax(180px, 260px) 1fr; gap: 8px; margin: 6px 0 8px; }
+.conv-picked { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px; }
+.conv-picked:empty { display: none; }
+.conv-chip { font-size: .8rem; padding: 3px 10px; border-radius: 999px; border: 1px solid var(--bronze-lo); background: color-mix(in srgb, var(--bronze) 10%, transparent); }
+.conv-qty { display: inline-flex; align-items: center; gap: 4px; }
+.conv-qty[hidden] { display: none; }
+.conv-qty .input { width: 56px; padding: 6px 6px !important; text-align: center; }
+@media (max-width: 640px) { .conv-tools { grid-template-columns: 1fr; } .conv-form .conv-line { grid-template-columns: auto 1fr 96px; } }

@@ -2080,6 +2080,25 @@ with sync_playwright() as p:
     d.goto(BASE + '/espace-avocat.html#contrats'); d.wait_for_selector(f'[data-modify="{cgid_}"]'); d.click(f'[data-modify="{cgid_}"]'); d.wait_for_selector('dialog[open] #cv-fo')
     check('… le formulaire s’ouvre prérempli (mission générale, forfait, entreprise verrouillée)', d.input_value('dialog[open] #cv-fo') == '650.000' and d.is_checked('dialog[open] input[name=mission][value=generale]') and d.is_disabled('dialog[open] #cv-co'))
     d.locator('dialog[open] .modal, dialog[open]').first.screenshot(path=f'{SHOTS}/48-modifier-convention.png'); d.keyboard.press('Escape')
+    # Convention à l'acte : quantité par acte, total, ni durée ni renouvellement
+    act_ = [x for x in cf['services'] if x.get('unit') and 'semaine' not in x['unit'] and x.get('price')][:2]
+    st, ca_ = api(d, '/conventions/preview', 'POST', {**body_, 'forfait': '', 'autres': '', 'prestations': [{'id': act_[0]['id'], 'qty': 3}, {'id': act_[1]['id'], 'qty': 2}]})
+    st2, cr_ = api(d, '/conventions', 'POST', {**body_, 'forfait': '', 'autres': '', 'prestations': [{'id': act_[0]['id'], 'qty': 3}, {'id': act_[1]['id'], 'qty': 2}]})
+    tca_ = flat(pdf_text(d, f"/contracts/{cr_['contract']['id']}/pdf")) if st2 == 201 else ''
+    sum_ = 3 * act_[0]['price'] + 2 * act_[1]['price']; f_ = lambda n: f"{n:,}".replace(',', '.') + ' $'
+    check('Convention à l’acte : « × 3 » au PDF, total des actes, ni durée en semaines ni renouvellement', st2 == 201 and f"× 3 = {f_(3 * act_[0]['price'])}" in tca_ and f_(sum_) in tca_
+          and 'sans renouvellement' in tca_ and 'pour une durée de' not in tca_, (st2, tca_[tca_.find('ARTICLE 3'):tca_.find('ARTICLE 3') + 500]))
+    d.goto(BASE + '/espace-avocat.html#contrats'); d.wait_for_selector('#new-conv'); d.click('#new-conv'); d.wait_for_selector('dialog[open] #cv-q')
+    d.check(f'dialog[open] [data-sv="{act_[0]["id"]}"]'); d.fill(f'dialog[open] [data-qty="{act_[0]["id"]}"]', '4'); d.wait_for_timeout(150)
+    check('… formulaire : quantité sur l’acte, durée et renouvellement masqués, mention « à l’acte » et total', d.locator('dialog[open] #cv-se').is_hidden() and d.locator('dialog[open] #cv-re').is_hidden()
+          and d.locator('dialog[open] #cv-acte').is_visible() and f_(4 * act_[0]['price']) in d.inner_text('dialog[open] #cv-total') and '×4' in d.inner_text('dialog[open] #cv-picked'))
+    d.fill('dialog[open] #cv-q', act_[1]['name'][:12]); d.wait_for_timeout(150)
+    check('… barre de recherche : seules les prestations correspondantes restent affichées', d.locator('dialog[open] .conv-line:visible').count() >= 1 and d.locator(f'dialog[open] [data-sv="{act_[1]["id"]}"]').is_visible()
+          and d.locator('dialog[open] .conv-line:visible').count() < d.locator('dialog[open] .conv-line').count())
+    d.fill('dialog[open] #cv-q', ''); d.select_option('dialog[open] #cv-g', '__sel'); d.wait_for_timeout(150)
+    check('… menu déroulant « Seulement les prestations cochées »', d.locator('dialog[open] .conv-line:visible').count() == 1)
+    d.select_option('dialog[open] #cv-g', ''); d.wait_for_timeout(100); d.locator('dialog[open] .conv-tools').scroll_into_view_if_needed()
+    d.locator('dialog[open]').first.screenshot(path=f'{SHOTS}/49-convention-acte.png'); d.keyboard.press('Escape'); d.wait_for_timeout(300)
 
     # Salon « espace client » d'un particulier (facultatif) : on colle l'identifiant, le bot vérifie
     print('\n[Conv. particulier] Salon espace client et convention d’honoraires')
