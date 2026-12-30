@@ -248,12 +248,13 @@ export async function contractPdf(c) {
   page.drawText(st, { x: W / 2 - F.s.widthOfTextAtSize(st, 12) / 2, y: y - 12, size: 12, font: F.s, color: INK }); y -= 22;
   page.drawRectangle({ x: M, y, width: CW, height: 1, color: GOLD }); y -= 20;
   const cols = needsCounter(c) && !d?.cabinetFirst ? 3 : 2, colW = (CW - (cols - 1) * 16) / cols;
-  const { drawSignatureCard } = await import('./signatures.mjs');
+  const { drawSignatureCard, signatureCard } = await import('./signatures.mjs');
   const sig = async (k, label, name, sub, s, pending, cabinet = false) => {
     const x = M + k * (colW + 16);
     page.drawText(label, { x, y, size: 7.5, font: F.b, color: GOLD });
     const by = y - 76;
-    page.drawRectangle({ x, y: by, width: colW, height: 64, borderColor: LINE, borderWidth: 0.8, borderDashArray: [3, 2], color: s ? SOFT : undefined });
+    // Carte de signature (fondu) : posée directement sur la page, sans cadre ni fond
+    if (!(cabinet && s && !s.offline && signatureCard(s.name))) page.drawRectangle({ x, y: by, width: colW, height: 64, borderColor: LINE, borderWidth: 0.8, borderDashArray: [3, 2], color: s ? SOFT : undefined });
     // Signature d'un avocat pour le cabinet : sa carte de signature dans le cadre, la date en dessous
     const card = cabinet && s && !s.offline ? await drawSignatureCard(pdf, page, s.name, { x: x + 3, y: by + 3, width: colW - 6, height: 58 }) : 0;
     if (card) {
