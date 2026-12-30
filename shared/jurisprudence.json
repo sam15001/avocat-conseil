@@ -1,5 +1,199 @@
 [
   {
+    "id": "DOJ-5821-2026-12-29",
+    "ref": "DOJ-5821",
+    "date": "2026-12-29",
+    "court": "Cour de District",
+    "procedure": "audience",
+    "procedure_label": "Audience de jugement",
+    "judge": "Mickael Ba",
+    "defendant": "Malo Garcia",
+    "charges": [
+      {
+        "code": "CP",
+        "article": "310-1",
+        "label": "Refus d’obtempérer"
+      },
+      {
+        "code": "CP",
+        "article": "440-6",
+        "label": "Braquage de la banque Pacific"
+      }
+    ],
+    "verdict": "condamnation",
+    "fine": 800000,
+    "prison": {
+      "value": 23,
+      "unit": "ans"
+    },
+    "other": null,
+    "motifs": null,
+    "appeal_until": "2027-01-08",
+    "url": "https://doj.legifrat.fr/judgments",
+    "source": "veille",
+    "found_at": "2026-12-30T06:35:37.962Z"
+  },
+  {
+    "id": "DOJ-2705-2026-12-29",
+    "ref": "DOJ-2705",
+    "date": "2026-12-29",
+    "court": "Cour de District",
+    "procedure": "audience",
+    "procedure_label": "Audience de jugement",
+    "judge": "Mickael Ba",
+    "defendant": "Pablo Fager",
+    "charges": [
+      {
+        "code": "CP",
+        "article": "310-1",
+        "label": "Refus d’obtempérer"
+      },
+      {
+        "code": "CP",
+        "article": "440-6",
+        "label": "Braquage de la banque Pacific"
+      }
+    ],
+    "verdict": "condamnation",
+    "fine": 800000,
+    "prison": {
+      "value": 23,
+      "unit": "ans"
+    },
+    "other": null,
+    "motifs": null,
+    "appeal_until": "2027-01-08",
+    "url": "https://doj.legifrat.fr/judgments",
+    "source": "veille",
+    "found_at": "2026-12-30T06:35:37.962Z"
+  },
+  {
+    "id": "DOJ-1601-2026-12-29",
+    "ref": "DOJ-1601",
+    "date": "2026-12-29",
+    "court": "Cour de District",
+    "procedure": "audience",
+    "procedure_label": "Audience de jugement",
+    "judge": "Mickael Ba",
+    "defendant": "Dante Russo",
+    "charges": [
+      {
+        "code": "CP",
+        "article": "310-1",
+        "label": "Refus d’obtempérer"
+      },
+      {
+        "code": "CP",
+        "article": "440-6",
+        "label": "Braquage de la banque Pacific"
+      }
+    ],
+    "verdict": "condamnation",
+    "fine": 800000,
+    "prison": {
+      "value": 23,
+      "unit": "ans"
+    },
+    "other": null,
+    "motifs": null,
+    "appeal_until": "2027-01-08",
+    "url": "https://doj.legifrat.fr/judgments",
+    "source": "veille",
+    "found_at": "2026-12-30T06:35:37.962Z"
+  },
+  {
+    "id": "DOJ-3993-2026-12-29",
+    "ref": "DOJ-3993",
+    "date": "2026-12-29",
+    "court": "Cour de District",
+    "procedure": "audience",
+    "procedure_label": "Audience de jugement",
+    "judge": "Mickael Ba",
+    "defendant": "Isaiha Mazzacai",
+    "charges": [
+      {
+        "code": "CP",
+        "article": "340-2",
+        "label": "Usurpation d’identité ou de fonction"
+      }
+    ],
+    "verdict": "condamnation",
+    "fine": 400000,
+    "prison": {
+      "value": 8,
+      "unit": "ans"
+    },
+    "other": null,
+    "motifs": null,
+    "appeal_until": "2027-01-08",
+    "url": "https://doj.legifrat.fr/judgments",
+    "source": "veille",
+    "found_at": "2026-12-30T06:35:37.962Z"
+  },
+  {
+    "id": "DOJ-6475-2026-12-29",
+    "ref": "DOJ-6475",
+    "date": "2026-12-29",
+    "court": "Cour de District",
+    "procedure": "audience",
+    "procedure_label": "Audience de jugement",
+    "judge": "Mickael Ba",
+    "defendant": "Emilio Miller",
+    "charges": [
+      {
+        "code": "CP",
+        "article": "340-2",
+        "label": "Usurpation d’identité ou de fonction"
+      }
+    ],
+    "verdict": "condamnation",
+    "fine": 500000,
+    "prison": {
+      "value": 10,
+      "unit": "ans"
+    },
+    "other": null,
+    "motifs": null,
+    "appeal_until": "2027-01-08",
+    "url": "https://doj.legifrat.fr/judgments",
+    "source": "veille",
+    "found_at": "2026-12-30T06:35:37.962Z"
+  },
+  {
+    "id": "DOJ-2735-2026-12-29",
+    "ref": "DOJ-2735",
+    "date": "2026-12-29",
+    "court": "Cour de District",
+    "procedure": "audience",
+    "procedure_label": "Audience de jugement",
+    "judge": "Mickael Ba",
+    "defendant": "Bogdan Leroux",
+    "charges": [
+      {
+        "code": "CP",
+        "article": "310-1",
+        "label": "Refus d’obtempérer"
+      },
+      {
+        "code": "CP",
+        "article": "440-2",
+        "label": "Braquage de containers"
+      }
+    ],
+    "verdict": "condamnation",
+    "fine": 225000,
+    "prison": {
+      "value": 5,
+      "unit": "ans"
+    },
+    "other": null,
+    "motifs": null,
+    "appeal_until": "2027-01-08",
+    "url": "https://doj.legifrat.fr/judgments",
+    "source": "veille",
+    "found_at": "2026-12-30T06:35:37.962Z"
+  },
+  {
     "id": "DOJ-5307-2026-12-22",
     "ref": "DOJ-5307",
     "date": "2026-12-22",

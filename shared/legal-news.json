@@ -1,5 +1,65 @@
 [
   {
+    "id": "jurisprudence-DOJ-5821-2026-12-29-audience-de-jugement",
+    "type": "jurisprudence",
+    "title": "Cour de District, 29 décembre 2026, DOJ-5821 (Malo Garcia) : audience de jugement",
+    "date": "2026-12-29",
+    "url": "https://doj.legifrat.fr/judgments",
+    "summary": "Le juge Mickael Ba a déclaré Malo Garcia coupable de tous les chefs : refus d’obtempérer (art. 310-1 du Code pénal) et braquage de la banque Pacific (440-6), avec une peine de 800 000 d'amende et 23 ans. Aucun motif n'est publié ; délai de recours affiché jusqu'au 8 janvier 2027.",
+    "impact": "Repère de peine à l'audience pour refus d'obtempérer + braquage de la banque Pacific : 800 000 et 23 ans prononcés contre 1 750 000 et 35 ans au barème rattaché aux chefs (environ −54 % sur l'amende, −34 % sur la prison) ; même peine pour les trois co-prévenus jugés le même jour (DOJ-5821, DOJ-2705, DOJ-1601).",
+    "found_at": "2026-12-30T06:35:37.962Z"
+  },
+  {
+    "id": "jurisprudence-DOJ-2705-2026-12-29-audience-de-jugement",
+    "type": "jurisprudence",
+    "title": "Cour de District, 29 décembre 2026, DOJ-2705 (Pablo Fager) : audience de jugement",
+    "date": "2026-12-29",
+    "url": "https://doj.legifrat.fr/judgments",
+    "summary": "Le juge Mickael Ba a déclaré Pablo Fager coupable de tous les chefs : refus d’obtempérer (art. 310-1 du Code pénal) et braquage de la banque Pacific (440-6), avec une peine de 800 000 d'amende et 23 ans. Aucun motif n'est publié ; délai de recours affiché jusqu'au 8 janvier 2027.",
+    "impact": "Même affaire de fait que DOJ-5821 et DOJ-1601 : peine identique (800 000 et 23 ans pour 1 750 000 et 35 ans au barème), ce qui indique une peine uniforme entre co-prévenus devant le juge Mickael Ba.",
+    "found_at": "2026-12-30T06:35:37.962Z"
+  },
+  {
+    "id": "jurisprudence-DOJ-1601-2026-12-29-audience-de-jugement",
+    "type": "jurisprudence",
+    "title": "Cour de District, 29 décembre 2026, DOJ-1601 (Dante Russo) : audience de jugement",
+    "date": "2026-12-29",
+    "url": "https://doj.legifrat.fr/judgments",
+    "summary": "Le juge Mickael Ba a déclaré Dante Russo coupable de tous les chefs : refus d’obtempérer (art. 310-1 du Code pénal) et braquage de la banque Pacific (440-6), avec une peine de 800 000 d'amende et 23 ans. Aucun motif n'est publié ; délai de recours affiché jusqu'au 8 janvier 2027.",
+    "impact": "Même affaire de fait que DOJ-5821 et DOJ-2705 : peine identique (800 000 et 23 ans pour 1 750 000 et 35 ans au barème) ; repère utile pour un braquage de banque sans plaider-coupable.",
+    "found_at": "2026-12-30T06:35:37.962Z"
+  },
+  {
+    "id": "jurisprudence-DOJ-3993-2026-12-29-audience-de-jugement",
+    "type": "jurisprudence",
+    "title": "Cour de District, 29 décembre 2026, DOJ-3993 (Isaiha Mazzacai) : audience de jugement",
+    "date": "2026-12-29",
+    "url": "https://doj.legifrat.fr/judgments",
+    "summary": "Le juge Mickael Ba a déclaré Isaiha Mazzacai coupable de tous les chefs, soit un seul : usurpation d’identité ou de fonction (art. 340-2 du Code pénal), avec une peine de 400 000 d'amende et 8 ans. Aucun motif n'est publié ; délai de recours affiché jusqu'au 8 janvier 2027.",
+    "impact": "Repère pour une usurpation d'identité ou de fonction seule : 400 000 et 8 ans, soit 80 % du barème (500 000 et 10 ans), alors que DOJ-6475, jugé le même jour par le même juge pour la même infraction, a reçu le maximum.",
+    "found_at": "2026-12-30T06:35:37.962Z"
+  },
+  {
+    "id": "jurisprudence-DOJ-6475-2026-12-29-audience-de-jugement",
+    "type": "jurisprudence",
+    "title": "Cour de District, 29 décembre 2026, DOJ-6475 (Emilio Miller) : audience de jugement",
+    "date": "2026-12-29",
+    "url": "https://doj.legifrat.fr/judgments",
+    "summary": "Le juge Mickael Ba a déclaré Emilio Miller coupable de tous les chefs, soit un seul : usurpation d’identité ou de fonction (art. 340-2 du Code pénal), avec une peine de 500 000 d'amende et 10 ans. Aucun motif n'est publié ; délai de recours affiché jusqu'au 8 janvier 2027.",
+    "impact": "Repère pour une usurpation d'identité ou de fonction seule : le barème entier a été prononcé (500 000 et 10 ans), contre 400 000 et 8 ans dans DOJ-3993 le même jour ; les motifs n'étant pas publiés, l'écart ne s'explique pas.",
+    "found_at": "2026-12-30T06:35:37.962Z"
+  },
+  {
+    "id": "jurisprudence-DOJ-2735-2026-12-29-audience-de-jugement",
+    "type": "jurisprudence",
+    "title": "Cour de District, 29 décembre 2026, DOJ-2735 (Bogdan Leroux) : audience de jugement",
+    "date": "2026-12-29",
+    "url": "https://doj.legifrat.fr/judgments",
+    "summary": "Le juge Mickael Ba a déclaré Bogdan Leroux (défendu par Kael Virelli et Tsireya Mendoza Flores) coupable de tous les chefs : refus d’obtempérer (art. 310-1 du Code pénal) et braquage de containers (440-2), avec une peine de 225 000 d'amende et 5 ans. Aucun motif n'est publié ; délai de recours affiché jusqu'au 8 janvier 2027.",
+    "impact": "Seule décision du jour avec avocats (Kael Virelli et Tsireya Mendoza Flores) : 225 000 et 5 ans pour 750 000 et 18 ans au barème (−70 % sur l'amende, −72 % sur la prison), la réduction la plus forte de la série, à citer comme exemple de défense efficace à l'audience.",
+    "found_at": "2026-12-30T06:35:37.962Z"
+  },
+  {
     "id": "decret-FWX2600060D",
     "type": "decret",
     "title": "Décret portant gel de l'impôt sur les sociétés au titre de la semaine fiscale du 21 au 27 décembre 2026",
