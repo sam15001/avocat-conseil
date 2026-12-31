@@ -214,3 +214,27 @@ route('GET', '/api/lawyer/compta', async ({ user }) => {
 }, { auth: 1 });
 
 export { weekLabel };
+
+// ── Pro bono : défense rémunérée par le DOJ (50.000 $ par défaut), sans client ni dossier — saisie rapide par l'avocat
+export const PRO_BONO_DEFAULT = 50000;
+route('GET', '/api/lawyer/pro-bono', async ({ user }) => {
+  const mine = (await all('fees')).filter(f => f.pro_bono && (f.lawyer_id === user.id || user.role >= 2)).sort((a, b) => b.at.localeCompare(a.at)).slice(0, 12);
+  return json({ default_amount: PRO_BONO_DEFAULT, week: weekOf(), entries: mine.map(f => ({ ...feeView(f), mine: f.lawyer_id === user.id })) });
+}, { auth: 1 });
+route('POST', '/api/lawyer/pro-bono', async ({ req, user }) => {
+  const b = await readJson(req);
+  const amount = b.amount == null || b.amount === '' ? PRO_BONO_DEFAULT : money(b.amount, 'Montant');
+  const lawyer = (await all('lawyers')).find(l => l.user_id === user.id);
+  const detail = str(b.label, 'Objet', { optional: true, max: 100 });
+  const row = await insert('fees', { case_id: null, case_number: null, case_title: null, pro_bono: true, lawyer_id: user.id, lawyer_name: lawyer?.display_name || who(user),
+    amount, label: `Pro bono — rémunération DOJ${detail ? ` · ${detail}` : ''}`, at: now(), created_by: user.id, created_by_name: who(user), created_at: now() });
+  return json({ ok: true, fee: feeView(row) }, 201);
+}, { auth: 1 });
+route('DELETE', '/api/lawyer/pro-bono/:id', async ({ params, user }) => {
+  const f = await get('fees', int(params.id, 'id'));
+  if (!f || !f.pro_bono) fail(404, 'Saisie introuvable.');
+  if (isClosedWeek(await comptaConfig(), weekOf(f.at))) fail(409, 'Semaine clôturée : cette saisie est figée dans la comptabilité.');
+  if (user.role < 2 && (f.created_by !== user.id || weekOf(f.at) !== weekOf())) fail(403, 'Semaine close : demandez à un responsable de corriger cette saisie.');
+  await remove('fees', f.id);
+  return json({ ok: true });
+}, { auth: 1 });

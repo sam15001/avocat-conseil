@@ -7,7 +7,7 @@ import { servicePicker, bindServicePicker } from './service-picker.mjs';
 import { newCaseModal } from './case-new.mjs';
 import { NOTE_TAGS, NOTE_TAG_BY_KEY } from './note-tags.mjs';
 import { convocationModal, rescheduleModal, rdvPill, placeOf } from './convocation.mjs';
-import { api, $, $$, esc, toast, tabs, requireRole, statusPill, domainName, fmtDate, fmtDateTime, fmtDay, withLoading, confirmModal, modal, dashShell, discordBadge, kpiCard, sendToEmployee, dollars } from './app.mjs';
+import { api, $, $$, esc, toast, tabs, requireRole, statusPill, domainName, fmtDate, fmtDateTime, fmtDay, withLoading, confirmModal, modal, dashShell, discordBadge, kpiCard, sendToEmployee, dollars, fmtDots, bindMoney } from './app.mjs';
 import { conventionModal, conventionParticulierModal } from './convention.mjs';
 import { subscriptionModal, subscriptionToast } from './subscription.mjs';
 import { archivesPanel } from './doc-archives.mjs';
@@ -566,11 +566,12 @@ const loaders = {
         ${kpiCard('clock', active.filter(c => c.status === 'attente_docs').length, 'En attente de documents')}
         ${kpiCard('check', profile.closed, 'Dossiers clôturés')}
       </div>
-      <div class="card-head" style="margin:6px 0 18px"><p class="muted" style="margin:0">Un client vous expose son affaire en jeu ? Ouvrez son dossier vous-même, il est prévenu sur Discord.</p><button class="btn btn-sm" id="nc-open">Ouvrir un dossier</button></div>
+      <div class="card-head" style="margin:6px 0 18px"><p class="muted" style="margin:0">Un client vous expose son affaire en jeu ? Ouvrez son dossier vous-même, il est prévenu sur Discord.</p><button class="btn btn-sm" id="nc-open">Ouvrir un dossier</button><button class="btn btn-ghost btn-sm" id="pb-open" title="Défense rémunérée par le DOJ, sans client">Pro bono (DOJ)</button></div>
       ${pending.length ? `<h2 style="font-size:1.6rem">Nouvelles attributions</h2><p class="muted">Ouvrez le dossier pour accepter ou refuser la prise en charge.</p>${table(pending)}<div style="height:40px"></div>` : ''}
       <h2 style="font-size:1.6rem">Affaires en cours</h2>
       ${affaires.length ? table(affaires) : '<div class="empty"><h3>Aucune affaire en cours</h3><p>Les dossiers qui vous sont attribués apparaissent ici.</p></div>'}
       ${suivis.length ? `<h2 style="font-size:1.6rem;margin-top:40px">Contrats de suivi</h2><p class="muted" style="margin-top:-6px">Entreprises clientes accompagnées en continu (contrats, documents) : ces dossiers restent ouverts.</p>${table(suivis)}` : ''}`;
+    $('#pb-open', p).onclick = () => proBonoModal();
     $('#nc-open', p).onclick = async () => { const r = await newCaseModal(); if (r?.case) location.href = `/dossier.html?n=${r.case.number}`; };
   },
 
@@ -685,3 +686,22 @@ const loaders = {
 };
 
 document.addEventListener('click', e => { const b = e.target.closest?.('[data-nc-client]'); if (b) newCaseModal({ clientId: +b.dataset.ncClient }).then(r => { if (r?.case) location.href = `/dossier.html?n=${r.case.number}`; }); });
+
+// Pro bono : saisie rapide de la rémunération versée par le DOJ (aucun client à indiquer), écrite aussitôt en comptabilité
+async function proBonoModal() {
+  const { default_amount, entries } = await api('/lawyer/pro-bono');
+  const list = () => entries.length ? `<p class="label" style="margin:6px 0 4px">Dernières saisies</p><ul class="list-plain fee-list">${entries.map(f => `<li><span><b>${dollars(f.amount)}</b> · ${esc(f.label.replace(/^Pro bono — rémunération DOJ( · )?/, '') || 'Pro bono')}<br><span class="muted" style="font-size:.8rem">${fmtDate(f.at)} · ${esc(f.lawyer_name)}</span></span>${f.mine || me.role >= 2 ? `<button type="button" class="btn btn-quiet btn-sm" data-pb-del="${f.id}">Annuler</button>` : ''}</li>`).join('')}</ul>` : '';
+  const r = await modal({ title: 'Pro bono — rémunération DOJ', confirm: 'Encaisser',
+    body: `<div class="form" style="gap:14px">
+      <p class="muted" style="margin:0">Défense pro bono payée par le DOJ : pas de client à indiquer. Le montant est enregistré tout de suite dans la comptabilité de la semaine, à votre nom (commission habituelle sur les honoraires).</p>
+      <div class="field"><label for="pb-a">Montant reçu ($)</label><input class="input" id="pb-a" name="amount" data-money inputmode="numeric" value="${fmtDots(default_amount)}" required></div>
+      <div class="field"><label for="pb-l">Objet (facultatif)</label><input class="input" id="pb-l" name="label" maxlength="100" placeholder="Ex. : audience du 31/12, commis d’office"></div>
+      <div id="pb-list">${list()}</div></div>`,
+    onOpen: d => {
+      bindMoney(d); $('#pb-a', d).select();
+      d.addEventListener('click', async e => { const b = e.target.closest('[data-pb-del]'); if (!b) return;
+        try { await api(`/lawyer/pro-bono/${b.dataset.pbDel}`, { method: 'DELETE' }); entries.splice(entries.findIndex(x => x.id === +b.dataset.pbDel), 1); $('#pb-list', d).innerHTML = list(); toast('Saisie annulée.'); } catch (ex) { toast(ex.message, 'error'); } });
+    },
+    onSubmit: d => api('/lawyer/pro-bono', { method: 'POST', body: { amount: String(d.amount).replace(/\D/g, ''), label: d.label } }) });
+  if (r?.fee) toast(`Pro bono : ${dollars(r.fee.amount)} enregistrés dans la comptabilité.`);
+}

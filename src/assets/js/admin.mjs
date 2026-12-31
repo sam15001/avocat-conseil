@@ -463,7 +463,7 @@ const loaders = {
             <td data-label="Montant"><b>${dollars(o.amount)}</b></td><td><button class="btn btn-sm" data-owed="${o.week}|${o.id}|${o.kind}">Marquer versée</button>${o.kind === 'associe' ? ` <button class="btn btn-ghost btn-sm" data-owed-w="${o.week}|${o.id}">Laisser au cabinet</button>` : ''}</td></tr>`).join('')}
         </tbody></table></div></div>` : ''}`;
     const recettes = `<div class="card"><h2>Recettes de la semaine</h2>
-      ${r.entries.fees.length + r.entries.subs.length ? `<ul class="list-plain fee-list">${[...r.entries.fees.map(f => ({ ...f, t: 'Honoraires', href: `/dossier.html?n=${encodeURIComponent(f.case_number)}`, sub: `${f.case_number} · ${f.lawyer}` })), ...r.entries.subs.map(s_ => ({ ...s_, t: 'Abonnement', sub: `crédité à ${s_.lawyer}` }))]
+      ${r.entries.fees.length + r.entries.subs.length ? `<ul class="list-plain fee-list">${[...r.entries.fees.map(f => f.case_number ? ({ ...f, t: 'Honoraires', href: `/dossier.html?n=${encodeURIComponent(f.case_number)}`, sub: `${f.case_number} · ${f.lawyer}` }) : ({ ...f, t: 'Pro bono (DOJ)', sub: `crédité à ${f.lawyer}` })), ...r.entries.subs.map(s_ => ({ ...s_, t: 'Abonnement', sub: `crédité à ${s_.lawyer}` }))]
         .sort((a, b) => b.at.localeCompare(a.at)).map(x => `<li><span>${x.href ? `<a href="${x.href}">${esc(x.label)}</a>` : esc(x.label)}<br><span class="muted" style="font-size:.8rem">${x.t} · ${esc(x.sub)} · ${fmtDate(x.at)}</span></span><b>${dollars(x.amount)}</b></li>`).join('')}</ul>`
         : '<p class="muted">Aucune recette cette semaine. Les honoraires se saisissent dans chaque dossier (« Honoraires encaissés »), les abonnements arrivent seuls quand un paiement est validé.</p>'}</div>`;
     const depenses = `<div class="grid-2">

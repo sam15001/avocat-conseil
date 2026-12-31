@@ -505,6 +505,17 @@ with sync_playwright() as p:
     check('Administration : menu rangé par thèmes', caps_[:4] == ['pilotage', 'activité du cabinet', 'équipe', 'site et catalogue'], caps_)
     d.goto(BASE + '/espace-avocat.html'); d.wait_for_selector('.dash-side .side-link')
     check('Espace avocat (direction) : raccourcis « Gestion du cabinet »', d.locator('.dash-side a[href="/administration.html#comptabilite"]').count() == 1 and d.locator('.dash-side a[href="/administration.html#dossiers"]').count() == 1)
+    # Pro bono : rémunération du DOJ, saisie rapide sans client, directement en comptabilité
+    fees_before_ = api(d, '/admin/compta')[1]['report']['revenue']['fees']
+    a1.goto(BASE + '/espace-avocat.html#dossiers'); a1.wait_for_selector('#pb-open'); a1.click('#pb-open'); a1.wait_for_selector('dialog[open] #pb-a')
+    check('Pro bono : fenêtre rapide, 50.000 $ proposés d’office', a1.input_value('#pb-a') == '50.000', a1.input_value('#pb-a'))
+    a1.fill('#pb-l', 'Audience du 31/12'); a1.locator('dialog[open]').screenshot(path=f'{SHOTS}/85-pro-bono.png')
+    a1.click('dialog[open] button[type=submit]'); a1.wait_for_selector('.toast:has-text("Pro bono")')
+    rep_ = api(d, '/admin/compta')[1]['report']
+    check('… 50.000 $ ajoutés au CA de la semaine (honoraires), crédités à l’avocat', rep_['revenue']['fees'] == fees_before_ + 50000 and any(f['label'].startswith('Pro bono') and f['amount'] == 50000 for f in rep_['entries']['fees']))
+    pb_ = api(a1, '/lawyer/pro-bono')[1]['entries'][0]
+    check('… annulable par son auteur pendant la semaine', api(c, f"/lawyer/pro-bono/{pb_['id']}", 'DELETE')[0] == 403 and api(a1, f"/lawyer/pro-bono/{pb_['id']}", 'DELETE')[0] == 200 and api(d, '/admin/compta')[1]['report']['revenue']['fees'] == fees_before_)
+    api(a1, '/lawyer/pro-bono', 'POST', {})
     # Page dossier en onglets : une section à la fois, « Tout voir » pour la page complète
     fx_ = _new_ctx(viewport={'width': 1440, 'height': 900}, storage_state={**a1.context.storage_state(), 'origins': []}).new_page()
     fx_.goto(f'{BASE}/dossier.html?n={num}'); fx_.wait_for_selector('.dos-tabs')
