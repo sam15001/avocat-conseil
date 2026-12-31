@@ -168,6 +168,18 @@ route('GET', '/api/lawyer/companies', async () => {
   return json({ companies });
 }, { auth: 1 });
 
+// Renouvellement : reprend la formule en cours (ou qui vient d'expirer) des représentants de l'entreprise
+route('GET', '/api/lawyer/companies/:id/renewal', async ({ params }) => {
+  const co = await get('companies', int(params.id, 'id'));
+  if (!co) fail(404, 'Entreprise introuvable.');
+  const { renewalOf } = await import('../renewals.mjs');
+  const services = await all('services');
+  const reps = (Array.isArray(co.rep_ids) ? co.rep_ids : Object.values(co.rep_ids || {})).map(Number).filter(Boolean);
+  const list = (await Promise.all(reps.map(id => get('users', id)))).filter(Boolean).map(u => renewalOf(u, services)).filter(r => r && r.items.some(k => k !== 'acces'));
+  const r = list.sort((a, b) => b.end - a.end)[0];
+  return json({ renewal: r ? { items: r.items.filter(k => k !== 'acces'), period: r.period, amount: r.amount, label: r.label, until: r.until } : null });
+}, { auth: 1 });
+
 route('POST', '/api/admin/companies/:id/subscription', async ({ req, params, user }) => {
   const b = await readJson(req, 10000);
   const co = await get('companies', int(params.id, 'id'));
@@ -175,13 +187,13 @@ route('POST', '/api/admin/companies/:id/subscription', async ({ req, params, use
   const reps = (Array.isArray(co.rep_ids) ? co.rep_ids : Object.values(co.rep_ids || {})).map(Number).filter(Boolean);
   if (!reps.length) fail(400, 'Ajoutez d’abord un représentant à cette entreprise (bouton Modifier) : l’abonnement est attaché à son compte.');
   const r = await grantSubscription(reps, b, user, co.name);
-  return json({ ok: true, amount: r.amount, reps: r.users });
+  return json({ ok: true, amount: r.amount, reps: r.users, compta: r.amount > 0 });
 }, { auth: 1 });
 
 route('POST', '/api/admin/users/:id/subscription', async ({ req, params, user }) => {
   const b = await readJson(req, 10000);
   const r = await grantSubscription([int(params.id, 'id')], b, user, str(b.company, 'Entreprise', { optional: true, max: 80 }) || null);
-  return json({ ok: true, amount: r.amount });
+  return json({ ok: true, amount: r.amount, compta: r.amount > 0 });
 }, { auth: 1 });
 
 // ── Avocats : liste et décision

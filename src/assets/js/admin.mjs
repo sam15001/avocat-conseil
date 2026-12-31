@@ -4,7 +4,7 @@ import { ficheClientInline, ficheValues, ficheCompany } from './fiche.mjs';
 import { api, $, $$, esc, toast, resizeImage, tabs, requireRole, roleName, statusPill, domainName, fmtDate, fmtDateTime, fmtDay, fmtShort, withLoading, modal, confirmModal, dashShell, discordBadge, kpiCard, initials, ICONS, sendToEmployee, dollars, bindMoney, fmtDots } from './app.mjs';
 import { offlineSign, offlineLabel, offlineParty } from './offline-sign.mjs';
 import { conventionModal, conventionParticulierModal } from './convention.mjs';
-import { subscriptionModal } from './subscription.mjs';
+import { subscriptionModal, subscriptionToast } from './subscription.mjs';
 import { lawyerFields, bindPhoto, readLawyerForm } from './lawyer-form.mjs';
 import { DOMAINS, STATUSES, WEEKDAYS, ROLES, PRICE_UNITS, PRICE_DISPLAY, fmtPrice, SITE_PHOTOS, CASE_CATEGORIES, categoryPill } from './domains.mjs';
 import { SECTORS, SECTOR_BY_KEY } from './sectors.mjs';
@@ -315,7 +315,8 @@ const loaders = {
     $$('[data-co-sub]', p).forEach(b => b.onclick = async () => {
       const c = companies.find(x => x.id === +b.dataset.coSub);
       if (!c.reps.length) { toast('Ajoutez d’abord un représentant à cette entreprise (bouton Modifier).', 'error'); return; }
-      if (await subscriptionModal({ title: `Abonnement — ${c.name}`, who: c.reps.map(x => x.name).join(', '), url: `/admin/companies/${c.id}/subscription` })) { toast(`Abonnement activé pour ${c.name}.`); loaders.entreprises(); }
+      const r = await subscriptionModal({ title: `Abonnement — ${c.name}`, who: c.reps.map(x => x.name).join(', '), url: `/admin/companies/${c.id}/subscription`, renewalUrl: `/lawyer/companies/${c.id}/renewal` });
+      if (r) { toast(subscriptionToast(r, c.name)); loaders.entreprises(); }
     });
     $$('[data-co-del]', p).forEach(b => b.onclick = async () => {
       const c = companies.find(x => x.id === +b.dataset.coDel);
@@ -896,8 +897,9 @@ async function clientModal(id) {
       const b = $('#cl-sub', d); if (b) b.onclick = async () => {
       const name = c.rp_name || c.global_name || c.username;
       const { companies } = await api('/admin/companies');
-      if (await subscriptionModal({ title: `Abonnement — ${name}`, who: name, url: `/admin/users/${c.id}/subscription`, companies: companies.filter(x => x.reps.some(r => r.id === c.id)).map(x => x.name) })) {
-        toast(`Abonnement enregistré pour ${name}.`); d.close(); d.remove(); clientModal(c.id); } }; },
+      const sr = await subscriptionModal({ title: `Abonnement — ${name}`, who: name, url: `/admin/users/${c.id}/subscription`, companies: companies.filter(x => x.reps.some(r => r.id === c.id)).map(x => x.name) });
+      if (sr) {
+        toast(subscriptionToast(sr, name)); d.close(); d.remove(); clientModal(c.id); } }; },
     body: `<p class="muted" style="margin-top:0">@${esc(c.username)} · Discord ${esc(c.discord_id)}${c.phone ? ` · Tél. ${esc(c.phone)}` : ''}<br>Inscrit le ${fmtDate(c.created_at)}</p>
       <p style="margin:-4px 0 18px;display:flex;gap:8px;flex-wrap:wrap"><button type="button" class="btn btn-ghost btn-sm" id="cl-nc">Ouvrir un dossier</button>${c.role >= 1 ? '' : '<button type="button" class="btn btn-ghost btn-sm" id="cl-conv">Convention d’honoraires</button>'}</p>
       <h3 class="nd-h" style="margin:4px 0 10px">Renseignements</h3><div id="cl-fiche-box" style="margin-bottom:24px"><span class="loader">Chargement de la fiche</span></div>

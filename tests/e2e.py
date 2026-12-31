@@ -1822,6 +1822,15 @@ with sync_playwright() as p:
     r.locator('.modal').screenshot(path=f'{SHOTS}/65-abonnement-pack.png')
     r.screenshot(path=f'{SHOTS}/36-abonnement-entreprise.png')
     r.keyboard.press('Escape')
+    # Renouvellement : la formule en cours est reprise d'office ; valider = paiement reçu, écrit en comptabilité
+    st, rn_ = api(r, f'/lawyer/companies/{pdm_id}/renewal')
+    check('Renouvellement : formule actuelle reprise (CDI + CDD, Premium)', st == 200 and rn_['renewal'] and sorted(rn_['renewal']['items']) == ['CDD', 'CDI'] and rn_['renewal']['period'] == '3semaines', rn_)
+    n_pay_ = len([x for x in api(r, '/lawyer/payments')[1]['payments'] if x.get('company') == 'Premium Deluxe Motorsport' and x['status'] == 'valide'])
+    r.wait_for_timeout(400); r.click(f'[data-co-sub="{pdm_id}"]'); r.wait_for_selector('.modal .sub-renew')
+    check('… fenêtre préremplie (CDI et CDD cochés, Premium) et bouton « Paiement reçu — renouveler »', r.is_checked('[data-sub-item="CDI"]') and r.is_checked('[data-sub-item="CDD"]') and r.is_checked('input[name=period][value="3semaines"]') and 'renouveler' in r.inner_text('.modal button[type=submit]'))
+    r.locator('.modal').screenshot(path=f'{SHOTS}/84-renouvellement.png')
+    r.click('.modal button[type=submit]'); r.wait_for_selector('.toast:has-text("comptabilité")')
+    check('… validé : paiement enregistré (comptabilité) et confirmé à l’écran', len([x for x in api(r, '/lawyer/payments')[1]['payments'] if x.get('company') == 'Premium Deluxe Motorsport' and x['status'] == 'valide']) == n_pay_ + 1 and '578100' in r.inner_text('.toast:has-text("comptabilité")').replace('\u202f', ' ').replace('\xa0', ' ').replace(' ', ''), r.inner_text('.toasts'))
     jid_ = api(j3, '/me')[1]['user']['id']
     check('Paiement direct sur un client : interdit à un client', api(c, f'/admin/users/{jid_}/subscription', 'POST', {'period': 'semaine', 'items': ['CTT']})[0] == 403)
     mock('/mock/messages', 'DELETE')

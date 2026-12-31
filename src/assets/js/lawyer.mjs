@@ -9,7 +9,7 @@ import { NOTE_TAGS, NOTE_TAG_BY_KEY } from './note-tags.mjs';
 import { convocationModal, rescheduleModal, rdvPill, placeOf } from './convocation.mjs';
 import { api, $, $$, esc, toast, tabs, requireRole, statusPill, domainName, fmtDate, fmtDateTime, fmtDay, withLoading, confirmModal, modal, dashShell, discordBadge, kpiCard, sendToEmployee, dollars } from './app.mjs';
 import { conventionModal, conventionParticulierModal } from './convention.mjs';
-import { subscriptionModal } from './subscription.mjs';
+import { subscriptionModal, subscriptionToast } from './subscription.mjs';
 import { archivesPanel } from './doc-archives.mjs';
 import { profileModal } from './profile.mjs';
 import { contractsPanel } from './contrats.mjs';
@@ -322,13 +322,14 @@ const loaders = {
         ${c.active.length ? `<div class="co-mods">${c.active.map(a => `<span class="pill ${a.pack ? 's-cloture' : ''}" title="jusqu’au ${day(a.until)}">${esc(a.label)}${a.premium ? ' · Premium' : ''} · ${day(a.until)}</span>`).join(' ')}</div>` : ''}
         <p class="muted" style="margin:8px 0 0;font-size:.85rem">Profil : ${c.profile?.updated_at ? `complété le ${day(c.profile.updated_at)}` : '<b>à compléter</b> (règlement intérieur et contrats adaptés à l’activité)'}</p>
         <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:12px">
-          <button class="btn btn-sm" data-sub="${c.id}" ${c.reps.length ? '' : 'disabled'}>Activer ou prolonger</button>
+          <button class="btn btn-sm" data-sub="${c.id}" ${c.reps.length ? '' : 'disabled'}>${c.access?.until ? 'Renouveler' : 'Activer'}</button>
           <button class="btn btn-quiet btn-sm" data-prof="${c.id}">Profil de l’entreprise</button>
           <a class="btn btn-quiet btn-sm" href="#rediger" data-goto-tab="rediger">Rédiger pour elle</a>
         </div></div>`).join('') || '<div class="empty"><h3>Aucune entreprise</h3><p>Les entreprises clientes enregistrées apparaissent ici.</p></div>';
       $$('[data-sub]', p).forEach(b => b.onclick = async () => {
         const c = companies.find(x => x.id === +b.dataset.sub);
-        if (await subscriptionModal({ title: `Abonnement — ${c.name}`, who: c.reps.map(x => x.name).join(', '), url: `/admin/companies/${c.id}/subscription` })) { toast(`Abonnement activé pour ${c.name}.`); loaders.entreprises(); }
+        const r = await subscriptionModal({ title: `Abonnement — ${c.name}`, who: c.reps.map(x => x.name).join(', '), url: `/admin/companies/${c.id}/subscription`, renewalUrl: c.access?.until ? `/lawyer/companies/${c.id}/renewal` : null });
+        if (r) { toast(subscriptionToast(r, c.name)); loaders.entreprises(); }
       });
       $$('[data-prof]', p).forEach(b => b.onclick = async () => {
         const c = companies.find(x => x.id === +b.dataset.prof);
