@@ -14,6 +14,7 @@ const USERS = {
   citoyen3:    { id: '500000000000000008', username: 'jade', global_name: 'Jade Morel', roles: [] },
   citoyen4:    { id: '500000000000000009', username: 'owen', global_name: 'Owen Price', roles: [] },
   citoyen5:    { id: '500000000000000010', username: 'nina', global_name: 'Nina Vance', roles: [] },
+  citoyen6:    { id: '500000000000000011', username: 'paul', global_name: 'xX_paul_Xx', roles: [] },
   outsider:    { id: '500000000000000007', username: 'random', global_name: 'Random', roles: null }
 };
 let nextUser = 'citoyen';

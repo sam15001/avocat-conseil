@@ -95,11 +95,16 @@ function initLogin() {
     etat: 'La session de connexion a expiré. Réessayez.',
     discord: "Discord n'a pas répondu correctement. Réessayez dans un instant.",
     expire: 'Le lien de connexion a expiré ou a déjà servi (page rechargée, double clic). Cliquez à nouveau sur « Se connecter avec Discord ».',
+    nom: 'Votre nom RP manque. Allez dans le salon « bienvenue » de notre Discord, appuyez sur « Donner mon nom », puis revenez vous connecter ici.',
     serveur: "Vous devez être membre du serveur Discord du cabinet pour vous connecter : rejoignez-le avec le bouton ci-dessous, puis reconnectez-vous.",
     desactive: 'Ce compte a été désactivé par le cabinet.'
   };
   const err = params.get('erreur');
   if (err && msgs[err]) { const c = params.get('code'); $('#login-error').textContent = msgs[err] + (c ? ` (code ${c === 'secret' ? 'secret OAuth2 refusé' : c})` : ''); $('#login-error').hidden = false; }
+  // Nom RP manquant : bouton direct vers le salon « bienvenue » du serveur
+  const salon = (params.get('salon') || '').match(/^(\d{15,22})-(\d{15,22})$/);
+  if (err === 'nom' && salon) $('#login-error').insertAdjacentHTML('afterend', `<a class="btn" id="go-name" href="https://discord.com/channels/${salon[1]}/${salon[2]}" target="_blank" rel="noopener">1. Donner mon nom sur Discord</a>`);
+  if (err === 'nom') $('#login-btn').lastChild.textContent = ' 2. Se connecter avec Discord';
 }
 
 loadTeams();

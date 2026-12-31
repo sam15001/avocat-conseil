@@ -37,6 +37,16 @@ export async function installWelcome() {
   return { ok: true, created: true };
 }
 
+// Connexion au site : le client doit d'abord avoir donné son nom RP dans le salon « bienvenue ».
+// Renvoie { ok, name, channel }. Sans message de bienvenue publié, rien n'est exigé (sinon plus personne ne pourrait entrer).
+// Un client déjà inscrit avec un prénom et un nom valables n'a rien à refaire.
+export async function nameGate(discordId, existing) {
+  const [panel, given] = await Promise.all([rtdb.get('meta/welcome_name_panel'), rtdb.get(`discord_names/${discordId}`)]);
+  if (given?.name) return { ok: true, name: given.name };
+  if (!panel?.message_id) return { ok: true };
+  return { ok: !!(existing?.rp_name && cleanName(existing.rp_name).name), channel: panel.channel_id };
+}
+
 // « tony MORETTI » → « Tony Moretti » ; un nom déjà mis en forme (McCoy, de la Vega) reste tel quel
 export function cleanName(raw) {
   const s = String(raw || '').replace(/[’`]/g, '\'').replace(/\s+/g, ' ').trim();
@@ -80,7 +90,7 @@ async function setName(interaction, raw) {
   await rtdb.put(`discord_names/${me}`, { name, at: new Date().toISOString() });
   if (mine) await update('users', mine.id, { rp_name: name });
   const role = await giveCitizen(guild, interaction.member);
-  return `✅ Bienvenue, **${name}** ! Votre pseudo est à jour${role ? ' et vous avez le rôle **Citoyen**' : ''}. Pour nous contacter, ouvrez un ticket.${role ? '' : NO_ROLE}`;
+  return `✅ Bienvenue, **${name}** ! Votre pseudo est à jour${role ? ' et vous avez le rôle **Citoyen**' : ''}. Vous pouvez maintenant vous connecter au site : ${SITE_URL()}/connexion.html${role ? '' : NO_ROLE}`;
 }
 
 export function nameInteraction(interaction) {

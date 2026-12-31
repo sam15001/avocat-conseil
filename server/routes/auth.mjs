@@ -5,6 +5,7 @@ import { json, redirect, parseCookies, cookie, readJson, str } from '../http.mjs
 import { DISCORD_AUTHORIZE, SITE_URL, IS_HTTPS, getSettings, roleFromDiscordRoles, badgesFromRoles } from '../config.mjs';
 import { discordFetch } from '../discord.mjs';
 import { sessionCookie, clearSessionCookie, publicUser } from '../session.mjs';
+import { nameGate } from '../welcome-name.mjs';
 import { all, insert, update, now } from '../store.mjs';
 
 const STATE_COOKIE = 'ac_oauth';
@@ -82,10 +83,17 @@ route('GET', '/api/auth/callback', async ({ req, query }) => {
   const d = me.data;
   const users = await all('users');
   const existing = users.find(u => u.discord_id === d.id);
+  // Nom RP obligatoire avant la première connexion (l'équipe du cabinet n'est pas concernée)
+  let given = null;
+  if (Math.max(discordRole, existing?.site_role || 0) < 1) {
+    const gate = await nameGate(d.id, existing);
+    if (!gate.ok) return fail(`nom${process.env.DISCORD_GUILD_ID && gate.channel ? `&salon=${process.env.DISCORD_GUILD_ID}-${gate.channel}` : ''}`);
+    given = gate.name || null;
+  }
   const fields = { discord_id: d.id, username: d.username, global_name: d.global_name || null, avatar: d.avatar || null, discord_role: discordRole, last_login: now(), ...(badges ? { badges } : {}) };
   let user;
   // Pseudo sur le serveur du cabinet = nom RP, tant que la personne n'a pas choisi le sien sur le site
-  if (nick && !existing?.rp_name) fields.rp_name = nick;
+  if ((given || nick) && !existing?.rp_name) fields.rp_name = given || nick;
   if (existing) { await update('users', existing.id, fields); user = { ...existing, ...fields }; }
   else user = await insert('users', fields);
 
