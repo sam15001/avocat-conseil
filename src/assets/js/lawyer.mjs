@@ -35,6 +35,7 @@ function render() {
         { key: 'notes', icon: 'note', label: 'Mes notes' },
         { key: 'calculateur', icon: 'calculator', label: 'Calculateur des honoraires' },
         { key: 'portefeuille', icon: 'briefcase', label: 'Mon portefeuille' },
+        { key: 'contact', icon: 'message', label: 'Demandes de contact' },
         { key: 'historique', icon: 'history', label: 'Historique' }] },
       { group: 'Agenda', icon: 'calendar', items: [
         { key: 'calendrier', icon: 'calendar', label: 'Agenda' },
@@ -54,13 +55,20 @@ function render() {
       { group: 'Mon compte', icon: 'user', items: [
         { key: 'remuneration', icon: 'coins', label: 'Ma rémunération' },
         { key: 'fiche', icon: 'user', label: 'Ma fiche' }] },
+      // Responsables et direction : les outils de gestion à portée de clic, sans changer d'espace pour les chercher
+      ...(me.role >= 2 ? [{ group: 'Gestion du cabinet', icon: 'settings', items: [
+        { href: '/administration.html#tableau', icon: 'dashboard', label: 'Tableau de bord du cabinet' },
+        { href: '/administration.html#dossiers', icon: 'folder', label: 'Tous les dossiers' },
+        { href: '/administration.html#comptabilite', icon: 'coins', label: 'Comptabilité' },
+        { href: '/administration.html#avocats', icon: 'scales', label: 'Avocats' },
+        { href: '/administration.html', icon: 'settings', label: 'Toute l’administration' }] }] : []),
       { sep: true },
-      { href: '/espace-client.html', icon: 'home', label: 'Espace client' },
-      ...(me.role >= 2 ? [{ href: '/administration.html', icon: 'settings', label: 'Administration' }] : [])
+      { href: '/espace-client.html', icon: 'home', label: 'Espace client' }
     ]
   });
   const show = tabs(app, name => loaders[name]());
   app.addEventListener('click', e => { const g = e.target.closest('[data-goto-tab]'); if (g && show) { e.preventDefault(); show(g.dataset.gotoTab); } });
+  api('/lawyer/contact-messages').then(({ messages }) => setCount('contact', messages.filter(m => !m.handled).length)).catch(() => {});
   api('/lawyer/payments').then(({ payments }) => setPayCount(payments.filter(x => x.status === 'attente').length)).catch(() => {});
   api('/lawyer/contracts').then(({ contracts }) => setCount('contrats', contracts.filter(x => x.status === 'validation').length)).catch(() => {});
 }
@@ -84,6 +92,18 @@ const table = list => `<div class="table-wrap"><table class="data stack"><thead>
 document.addEventListener('click', e => { const tr = e.target.closest('tr[data-href]'); if (tr && !e.target.closest('a,button')) location.href = tr.dataset.href; });
 
 const loaders = {
+  // Messages laissés via le formulaire « Contact » du site : le premier avocat disponible les prend en charge
+  async contact() {
+    const p = $('[data-panel="contact"]');
+    p.innerHTML = '<span class="loader">Chargement</span>';
+    const { messages } = await api('/lawyer/contact-messages');
+    setCount('contact', messages.filter(m => !m.handled).length);
+    p.innerHTML = `<p class="muted" style="margin:0 0 16px">Messages du formulaire « Contact » du site. Cochez « Traité » une fois la personne recontactée : l’équipe voit qui s’en est occupé.</p>` + (messages.length ? messages.map(m => `<div class="card contact-msg${m.handled ? ' done' : ''}">
+      <div class="card-head"><div><h3 style="margin:0">${esc(m.subject)}</h3><span class="muted" style="font-size:.85rem">${esc(m.name)} · ${esc(m.contact)} · ${fmtDateTime(m.created_at)}${m.handled && m.handled_by ? ` · traité par ${esc(m.handled_by)}` : ''}</span></div>
+        <label class="check"><input type="checkbox" data-msg="${m.id}" ${m.handled ? 'checked' : ''}> Traité</label></div>
+      <p style="white-space:pre-wrap;color:var(--paper-dim);margin:0">${esc(m.message)}</p></div>`).join('') : '<div class="empty"><h3>Aucune demande de contact</h3><p>Les messages envoyés depuis la page Contact apparaissent ici.</p></div>');
+    $$('[data-msg]', p).forEach(c => c.onchange = async () => { await api(`/lawyer/contact-messages/${c.dataset.msg}`, { method: 'PATCH', body: { handled: c.checked } }).catch(e => toast(e.message, 'error')); loaders.contact(); });
+  },
   // Nouveautés du droit : veille quotidienne de LégiFrat (textes, décrets, Journal officiel, jurisprudence, glossaire)
   // Notes de préparation (DOJ, commissariat, audience) : objet, client, dossier, prestations à proposer, notes
   async notes() {

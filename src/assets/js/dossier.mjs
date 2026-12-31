@@ -89,6 +89,8 @@ function render({ case: c, events, documents, piece_natures: NATURES = ['Autre']
     ${pendingMine ? `<div class="card" style="border-color:var(--bronze);margin-bottom:24px"><div class="card-head" style="margin:0"><div><h3 style="margin:0 0 4px">Ce dossier vous a été attribué</h3><span class="muted">Acceptez-vous la prise en charge ?</span></div>
       <div style="display:flex;gap:10px"><button class="btn btn-sm" id="accept">Accepter le dossier</button><button class="btn btn-danger btn-sm" id="refuse">Refuser</button></div></div></div>` : ''}
     <div class="card" style="margin-bottom:24px">${progress(c.status)}</div>
+    ${staff ? `<nav class="dos-toc" aria-label="Sommaire du dossier"><a href="#pieces">Pièces <b>${documents.length}</b></a><a href="#contracts">Contrats et documents <b>${contracts.length}</b></a><a href="#letters">Courriers</a><a href="#history">Historique</a><a href="#manage">Gestion</a><a href="#notes-card">Notes internes <b>${(c.notes || []).length}</b></a>
+      <button type="button" class="dos-toc-all" id="folds-all">${foldsOpen() ? 'Tout replier' : 'Tout déplier'}</button></nav>` : ''}
     <div class="grid-main">
       <div>
         <div class="card"><h2>Exposé de la situation</h2><p style="white-space:pre-wrap;max-width:none;color:var(--paper-dim)">${esc(c.description)}</p></div>
@@ -98,21 +100,22 @@ function render({ case: c, events, documents, piece_natures: NATURES = ['Autre']
             <div class="pc-main">${pieceLink(`/api/documents/${d.id}`, d, ICON_DOC)}
               <span class="muted pc-meta"><span class="pill pill-muted">${esc(d.nature)}</span>${d.internal ? ' <span class="badge-internal">Interne</span>' : ''}${d.fact_date ? ` · fait du ${esc(d.fact_date.split('-').reverse().join('/'))}` : ''} · ${esc(d.uploader)} · ${fmtSize(d.size)} · ajoutée le ${fmtDate(d.created_at)}${d.label ? ` · ${esc(d.filename)}` : ''}</span></div>
             ${staff ? `<span class="pc-tools"><button class="btn btn-quiet btn-sm" data-pc-edit="${d.id}">Modifier</button><button class="btn btn-quiet btn-sm" data-pc-del="${d.id}">Retirer</button></span>` : ''}</li>`).join('')}</ul>` : '<p class="muted">Aucune pièce pour le moment.</p>'}
-          ${!closed || staff ? `<div class="pc-add"><h3 style="font-size:1.05rem;margin:22px 0 10px">Ajouter des pièces</h3>
+          ${!closed || staff ? `<details class="pc-add"${!staff || !documents.length || foldsOpen() ? ' open' : ''}><summary class="pc-add-sum">＋ Ajouter des pièces</summary>
             <div class="form-row" style="gap:12px"><div class="field"><label for="pc-nature">Nature</label><select class="input" id="pc-nature">${NATURES.map(n => `<option>${esc(n)}</option>`).join('')}</select></div>
               <div class="field"><label for="pc-date">Date du fait (facultatif)</label><input class="input" type="date" id="pc-date"></div></div>
             <div class="field" style="margin-top:12px"><label for="pc-label">Intitulé (facultatif)</label><input class="input" id="pc-label" maxlength="160" placeholder="Ex. : Relevé de paie PAIE-0001 — virement de 0 $"><p class="hint">Avec plusieurs fichiers, chacun reçoit cet intitulé suivi de son numéro ; vide, le nom du fichier sert d’intitulé.</p></div>
             <div id="upload" style="margin-top:12px"></div>
             ${staff ? '<label class="check" style="margin-top:12px"><input type="checkbox" id="up-internal"> Pièce interne (invisible pour le client, hors bordereau)</label>' : ''}
-            <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:14px"><button class="btn btn-sm" id="up-send">Ajouter les pièces</button><button class="btn btn-ghost btn-sm" id="pc-text">Pièce sans fichier (témoignage, lien…)</button></div></div>` : ''}
+            <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:14px"><button class="btn btn-sm" id="up-send">Ajouter les pièces</button><button class="btn btn-ghost btn-sm" id="pc-text">Pièce sans fichier (témoignage, lien…)</button></div></details>` : ''}
         </div>
         ${contractsCard(c, contracts, staff)}
         ${lettersCard(c)}
-        <div class="card"><h2>Historique</h2>
+        <div class="card" id="history"><h2>Historique</h2>
           <ol class="timeline">${events.map(e => `<li><div class="when">${fmtDateTime(e.created_at)} · ${esc(e.actor || 'Cabinet')}${e.internal ? '<span class="internal">interne</span>' : ''}</div><div class="what">${eventText(e)}</div></li>`).join('')}</ol>
         </div>
       </div>
       <div>
+        ${staff ? staffPanel(c) : ''}
         <div class="card"><h3>Informations</h3>
           <dl class="recap" style="border:0;margin:0">
             <div><dt>Client</dt><dd>${c.client_kind === 'entreprise' ? `${esc(c.company)}<br>${c.client_name ? `<span class="muted" style="font-size:.82rem">Entreprise représentée par ${esc(c.client_name)}</span>` : ''}` : esc(c.client_name)}</dd></div>
@@ -130,9 +133,9 @@ function render({ case: c, events, documents, piece_natures: NATURES = ['Autre']
         <div class="card"><div class="card-head" style="margin-bottom:8px"><h3>Rendez-vous</h3>${!closed ? (staff ? '<button class="btn btn-ghost btn-sm" id="schedule">Programmer</button>' : `<a class="btn btn-ghost btn-sm" href="/rendez-vous.html?dossier=${encodeURIComponent(c.number)}&domaine=${c.domain}${c.lawyer_id ? '&avocat=' + c.lawyer_id : ''}">Prendre rendez-vous</a>`) : ''}</div>
           ${appointments.length ? appointments.map(a => `<div class="appt" style="grid-template-columns:1fr auto"><div class="w"><b>${esc(fmtDay(a.date))} · ${esc(a.time)}</b><small>${esc(a.lawyer_name)} — ${esc(a.reason)}</small></div><span class="pill s-${a.status}">${{ confirme: 'Confirmé', annule: 'Annulé', termine: 'Terminé' }[a.status]}</span></div>`).join('') : '<p class="muted">Aucun rendez-vous lié à ce dossier.</p>'}
         </div>
-        ${staff && fees ? feesCard(fees) : ''}
-        ${staff && archive_options ? archiveCard(c, archive) : ''}
-        ${staff ? staffPanel(c) : ''}
+        ${staff ? notesPanel(c) : ''}
+        ${staff && fees ? fold(feesCard(fees), 'Honoraires encaissés', dollars(fees.reduce((t, f) => t + f.amount, 0))) : ''}
+        ${staff && archive_options ? fold(archiveCard(c, archive), 'Archives', archive ? 'Compte-rendu publié' : CLOSED.includes(c.status) ? 'À publier' : 'À la clôture', CLOSED.includes(c.status) && !archive) : ''}
       </div>
     </div>
   </div>`;
@@ -199,7 +202,7 @@ async function archiveModal(c, opts, done, intro = '') {
 
 function staffPanel(c) {
   return `
-  <div class="card"><h3>Gestion du dossier</h3>
+  <div class="card" id="manage"><h3>Gestion du dossier</h3>
     <form class="form" id="status-form" style="gap:14px">
       <div class="field"><label for="st">Statut</label><select class="input" id="st" name="status">${STATUSES.map(s => `<option value="${s.key}" ${s.key === c.status ? 'selected' : ''}>${esc(s.label)}</option>`).join('')}</select></div>
       <div class="field"><label for="st-msg">Message au client (facultatif)</label><textarea class="input" id="st-msg" name="message" maxlength="1000" style="min-height:80px"></textarea></div>
@@ -212,21 +215,31 @@ function staffPanel(c) {
       <button class="btn btn-ghost btn-sm" id="assign">${c.lawyer_id ? 'Réattribuer le dossier' : 'Attribuer à un avocat'}</button>
       <button class="btn btn-ghost btn-sm" id="edit">Modifier les informations</button>
       <button class="btn btn-quiet btn-sm" id="archive">${c.archived ? 'Désarchiver' : 'Archiver le dossier'}</button></div>` : ''}
+  </div>`;
+}
+function notesPanel(c) {
+  return `
+  <div class="card" id="notes-card"><div class="card-head" style="margin-bottom:12px"><h3>Notes internes</h3><span class="badge-internal">Invisible pour le client</span></div>
+    <form id="note-form" style="margin-bottom:18px"><textarea class="input" name="body" required maxlength="4000" style="min-height:90px" placeholder="Stratégie, échanges, points à vérifier…"></textarea><button class="btn btn-sm" style="margin-top:10px">Ajouter la note</button></form>
+    <div id="notes">${(c.notes || []).map(n => `<div class="note"><div class="meta">${esc(n.author)} · ${fmtDateTime(n.created_at)}</div><p>${esc(n.body)}</p></div>`).join('') || '<p class="muted">Aucune note.</p>'}</div>
   </div>
-  <div class="card" id="prep-notes"><div class="card-head" style="margin-bottom:12px"><h3>Notes de préparation</h3><span class="badge-internal">Invisible pour le client</span></div>
+  ${fold(`<div class="card" id="prep-notes"><div class="card-head" style="margin-bottom:12px"><h3>Notes de préparation</h3><span class="badge-internal">Invisible pour le client</span></div>
     <p class="hint" style="margin:0 0 14px">Versées au dossier : l’avocat qui reprend le dossier et la direction y ont accès. Chaque modification est conservée.${CLOSED.includes(c.status) ? ' Dossier clôturé : notes archivées en lecture seule.' : ''}</p>
     ${(c.prep_notes || []).map(n => `<div class="prep-note"><h4>${esc(n.title)}</h4><div class="meta muted" style="font-size:.82rem;margin-bottom:8px">${esc(n.author)} · ${fmtDateTime(n.created_at)}${n.updated_at !== n.created_at ? ` · modifiée le ${fmtDateTime(n.updated_at)}${n.updated_by ? ` par ${esc(n.updated_by)}` : ''}` : ''}${n.versions ? ` · ${n.versions} version${n.versions > 1 ? 's' : ''} antérieure${n.versions > 1 ? 's' : ''}` : ''}</div>
       ${n.services.length ? `<p style="margin:0 0 8px"><b>Prestations à proposer :</b> ${n.services.map(esc).join(' · ')}</p>` : ''}
       ${n.body ? `<div class="note-body">${esc(n.body).replace(/^## (.*)$/gm, '<b class="note-k" style="display:block;margin-top:8px">$1</b>').replace(/^- (.*)$/gm, '• $1').replace(/\n/g, '<br>')}</div>` : ''}</div>`).join('') || '<p class="muted" style="margin:0">Aucune note de préparation.</p>'}
     <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:14px">${CLOSED.includes(c.status) ? '' : `<a class="btn btn-ghost btn-sm" href="/espace-avocat.html?note_case=${encodeURIComponent(c.number)}&note_client=${encodeURIComponent(c.client_display || c.client_name || '')}#notes">Rédiger une note de préparation</a>`}${(c.prep_notes || []).length ? '<a class="btn btn-quiet btn-sm" href="/espace-avocat.html#notes">Modifier / historique</a>' : ''}</div>
   </div>
-  <div class="card"><div class="card-head" style="margin-bottom:12px"><h3>Notes internes</h3><span class="badge-internal">Invisible pour le client</span></div>
-    <form id="note-form" style="margin-bottom:18px"><textarea class="input" name="body" required maxlength="4000" style="min-height:90px" placeholder="Stratégie, échanges, points à vérifier…"></textarea><button class="btn btn-sm" style="margin-top:10px">Ajouter la note</button></form>
-    <div id="notes">${(c.notes || []).map(n => `<div class="note"><div class="meta">${esc(n.author)} · ${fmtDateTime(n.created_at)}</div><p>${esc(n.body)}</p></div>`).join('') || '<p class="muted">Aucune note.</p>'}</div>
-  </div>`;
+`, 'Notes de préparation', `${(c.prep_notes || []).length} note${(c.prep_notes || []).length > 1 ? 's' : ''}`)}`;
 }
 
 const CLOSED = ['cloture', 'refuse'];
+// Sections secondaires repliées : un clic sur l'intitulé les ouvre ; « Tout déplier » est mémorisé sur cet appareil
+const FOLD_KEY = 'dossier_folds';
+function foldsOpen() { try { return localStorage.getItem(FOLD_KEY) === 'open'; } catch { return false; } }
+function fold(card, title, summary, open = false) {
+  return `<details class="fold"${open || foldsOpen() ? ' open' : ''}><summary class="fold-sum"><b>${esc(title)}</b><span>${esc(summary)}</span></summary>${card}</details>`;
+}
 
 async function convokeModal(c, done) {
   const today = ymd(new Date());
@@ -243,6 +256,13 @@ async function convokeModal(c, done) {
 }
 
 function bind(c, { documents = [], NATURES = ["Autre"], staff = false } = {}) {
+  $('#folds-all')?.addEventListener('click', e => {
+    const open = !foldsOpen();
+    try { localStorage.setItem(FOLD_KEY, open ? 'open' : 'closed'); } catch {}
+    $$('details.fold, details.pc-add').forEach(d => d.open = open); e.currentTarget.textContent = open ? 'Tout replier' : 'Tout déplier';
+  });
+  // Sommaire : ouvrir la section visée si elle est repliée
+  $$('.dos-toc a').forEach(a => a.addEventListener('click', () => { const t = $(a.getAttribute('href')); t?.closest('details')?.setAttribute('open', ''); }));
   const reload = () => load();
   $('#arch-new')?.addEventListener('click', () => archiveModal(c, window.__archOpts, reload));
   const ff = $('#fee-form');

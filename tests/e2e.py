@@ -70,6 +70,10 @@ def followup():  # contenu envoyé après une réponse différée
     return m[-1] if m else {}
 with sync_playwright() as p:
     browser = p.chromium.launch(executable_path='/usr/bin/google-chrome', args=['--no-sandbox'])
+    _new_ctx = browser.new_context
+    def _ctx_open(*a_, **k_):
+        cx_ = _new_ctx(*a_, **k_); cx_.add_init_script("try { if (!sessionStorage.getItem('e2e-folds')) { localStorage.setItem('dossier_folds', 'open'); sessionStorage.setItem('e2e-folds', '1'); } } catch (e) {}"); return cx_
+    browser.new_context = _ctx_open
     mock('/mock/messages', 'DELETE')
 
     print('\n[1] Connexion Discord et rôles')
@@ -488,6 +492,28 @@ with sync_playwright() as p:
     d.screenshot(path=f'{SHOTS}/11-admin-parametres.png', full_page=True)
     pub.request.post(BASE + '/api/public/contact', headers=H, data=json.dumps({'name': 'Test', 'contact': 'x', 'subject': 'Salon modifié', 'message': 'Vérifie le nouveau salon admin.'}))
     check('Salon modifié dans l’administration pris en compte par le bot', any('Salon modifié' in m['embeds'][0]['title'] for m in messages('300000000000000099')))
+    # Demandes de contact : traitées depuis l'espace avocat (tout avocat), avec le nom de qui s'en est occupé
+    st, cms_ = api(a1, '/lawyer/contact-messages')
+    m_ = next((x for x in cms_['messages'] if x['subject'] == 'Salon modifié'), None) if st == 200 else None
+    check('Espace avocat : demandes de contact visibles par un avocat', m_ is not None, st)
+    check('… refusé à un client', api(c, '/lawyer/contact-messages')[0] == 403)
+    a1.goto(BASE + '/espace-avocat.html#contact'); a1.wait_for_selector('[data-panel="contact"] [data-msg]')
+    a1.locator(f'[data-msg="{m_["id"]}"]').check(); a1.wait_for_selector('.contact-msg.done')
+    check('… « Traité » : nom de l’avocat affiché', 'traité par Harvey Collins' in a1.inner_text('[data-panel="contact"]'))
+    d.goto(BASE + '/administration.html'); d.wait_for_selector('.dash-side .side-cap')
+    caps_ = [x.inner_text().strip().lower() for x in d.query_selector_all('.dash-side .side-cap')]
+    check('Administration : menu rangé par thèmes', caps_[:4] == ['pilotage', 'activité du cabinet', 'équipe', 'site et catalogue'], caps_)
+    d.goto(BASE + '/espace-avocat.html'); d.wait_for_selector('.dash-side .side-link')
+    check('Espace avocat (direction) : raccourcis « Gestion du cabinet »', d.locator('.dash-side a[href="/administration.html#comptabilite"]').count() == 1 and d.locator('.dash-side a[href="/administration.html#dossiers"]').count() == 1)
+    # Page dossier épurée : sommaire, sections secondaires repliées par défaut
+    fx_ = _new_ctx(viewport={'width': 1440, 'height': 900}, storage_state={**a1.context.storage_state(), 'origins': []}).new_page()
+    fx_.goto(f'{BASE}/dossier.html?n={num}'); fx_.wait_for_selector('.dos-toc')
+    check('Dossier : sommaire cliquable (pièces, contrats, courriers, historique, gestion, notes)', fx_.locator('.dos-toc a').count() == 6)
+    check('… Honoraires et notes de préparation repliés, « Archives » ouvert sur un dossier clôturé non publié', fx_.evaluate("[...document.querySelectorAll('details.fold')].map(d => d.open)") == [False, False, True], fx_.evaluate("[...document.querySelectorAll('details.fold')].map(d => d.querySelector('b').textContent + ':' + d.open)"))
+    fx_.screenshot(path=f'{SHOTS}/82-dossier-epure.png', full_page=True)
+    fx_.click('#folds-all'); fx_.wait_for_timeout(150)
+    check('… « Tout déplier » ouvre toutes les sections', fx_.evaluate("[...document.querySelectorAll('details.fold')].every(d => d.open)"))
+    fx_.context.close()
     st, cm = api(d, '/admin/discord/commands', 'POST')
     check('Bouton « Installer les commandes Discord » (14 commandes, dont l’assistant)', st == 200 and len(cm['commands']) == 14 and '/rediger' in cm['commands'] and '/contrat' in cm['commands'] and '/convocation' in cm['commands'], cm)
     st, tc = api(d, '/admin/discord/test', 'POST')

@@ -358,6 +358,16 @@ route('PATCH', '/api/admin/messages/:id', async ({ req, params }) => {
   return json({ ok: true });
 }, { auth: 2 });
 
+// Demandes de contact traitées depuis l'espace avocat : tout avocat du cabinet peut les prendre en charge
+route('GET', '/api/lawyer/contact-messages', async () => json({ messages: (await all('contact_messages')).sort((a, b) => (a.handled - b.handled) || newest(a, b)).slice(0, 200) }), { auth: 1 });
+route('PATCH', '/api/lawyer/contact-messages/:id', async ({ req, params, user }) => {
+  const b = await readJson(req, 1000);
+  const id = int(params.id, 'id');
+  if (!await get('contact_messages', id)) fail(404, 'Message introuvable.');
+  await update('contact_messages', id, b.handled ? { handled: true, handled_by: user.rp_name || displayName(user), handled_at: now() } : { handled: false, handled_by: null, handled_at: null });
+  return json({ ok: true });
+}, { auth: 1 });
+
 // ── Actualités
 const slugify = s => s.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 80);
 const newsRow = n => ({ id: n.id, slug: n.slug, title: n.title, category: n.category, excerpt: n.excerpt, body: n.body, published: n.published, created_at: n.created_at,

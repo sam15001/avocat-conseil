@@ -13,8 +13,11 @@ const app = $('#app');
 const me = await requireRole(2, app);
 
 const TABS = [['tableau', 'Tableau de bord', 'dashboard'], ['dossiers', 'Dossiers', 'folder'], ['rendez-vous', 'Rendez-vous', 'calendar'], ['avocats', 'Avocats', 'scales'], ['prestations', 'Prestations', 'briefcase'], ['entreprises', 'Entreprises', 'building'], ['contrats', 'Contrats', 'pen'], ['comptabilite', 'Comptabilité', 'coins'],
-  ['clients', 'Clients', 'users'], ['candidatures', 'Candidatures', 'inbox'], ['messages', 'Messages', 'message'], ['actualites', 'Actualités', 'news'], ['photos', 'Photos du site', 'camera'],
+  ['clients', 'Clients', 'users'], ['candidatures', 'Candidatures', 'inbox'], ['actualites', 'Actualités', 'news'], ['photos', 'Photos du site', 'camera'],
   ...(me?.role >= 3 ? [['parametres', 'Paramètres', 'settings']] : [])];
+// Menu rangé par thème (même logique que l'espace avocat), pour retrouver chaque outil sans chercher
+const GROUPS = [['Pilotage', ['tableau', 'comptabilite']], ['Activité du cabinet', ['dossiers', 'rendez-vous', 'clients', 'entreprises', 'contrats']],
+  ['Équipe', ['avocats', 'candidatures']], ['Site et catalogue', ['prestations', 'actualites', 'photos']], ['Réglages', ['parametres']]];
 
 function render() {
   app.innerHTML = dashShell({
@@ -22,7 +25,8 @@ function render() {
     title: 'Tableau de bord',
     sub: `Vue d'ensemble du cabinet · ${esc(roleName(me.role))}`,
     actions: `${discordBadge()}<a class="btn btn-ghost btn-sm" href="/espace-avocat.html">Espace avocat</a>`,
-    nav: TABS.map(([key, label, icon]) => ({ key, label, icon }))
+    nav: [...GROUPS.map(([group, keys]) => ({ group, items: TABS.filter(t => keys.includes(t[0])).map(([key, label, icon]) => ({ key, label, icon })) })).filter(g => g.items.length),
+      { sep: true }, { href: '/espace-avocat.html', icon: 'scales', label: 'Espace avocat' }, { href: '/espace-avocat.html#contact', icon: 'message', label: 'Demandes de contact' }]
   });
   const titles = Object.fromEntries(TABS.map(([k, l]) => [k, l]));
   const subs = { tableau: "Vue d'ensemble du cabinet", dossiers: 'Recherche, filtres et attribution', 'rendez-vous': 'Agenda de tous les avocats', avocats: 'Fiches, coordonnées, photos et accès', prestations: 'Catalogue et tarifs, par module',
