@@ -15,7 +15,6 @@ Le guide pas à pas pour débutant est le document « Guide de mise en ligne —
 | Pages publiques | Accueil, Le cabinet, Expertises + 6 pages domaines, Notre équipe, Honoraires, Actualités (liste + article), Contact, FAQ, Recrutement, Connexion, 404 |
 | Espace client | Tableau de bord, dépôt de demande avec pièces jointes, suivi des dossiers (progression + historique), rendez-vous, profil RP |
 | Prestations | Catalogue par module avec prix, géré depuis l'administration (ajout, modification, masquage, suppression). Module pénal complet : 30 prestations tarifées |
-| Textes | Administration : générateur de textes (présentation, appel, rendez-vous, message, proposition, relance, refus) selon le client et le domaine, aux prix du catalogue. Modèles dans `server/text-models.mjs` |
 | Prise de rendez-vous | Domaine → prestation précise (avec prix) → avocat → date → créneau libre → confirmation (site + Discord). Anti double réservation en base |
 | Portefeuilles | Chaque client a un avocat référent unique : fixé à son 1er rendez-vous ou à la 1re attribution d'un dossier. Ensuite : rendez-vous uniquement avec lui, nouveaux dossiers confiés automatiquement, attribution à un autre avocat bloquée. Transfert possible depuis Administration → Clients (avec ou sans ses dossiers en cours) |
 | Espace avocat | Portefeuille de clients, dossiers attribués, accepter / refuser, statut, notes internes, documents internes, calendrier, historique, disponibilités, fiche pro |

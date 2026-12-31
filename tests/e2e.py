@@ -386,22 +386,6 @@ with sync_playwright() as p:
     print('\n[10a] Catalogue des prestations (administration)')
     check('Module pénal : 30 prestations facturées à l’acte', len([x for x in api(pub, '/public/services?domain=penal')[1]['services'] if x['price_unit'] == '/ acte' and x['price']]) == 30)
     check('Citoyen → ajout de prestation : 403', api(c, '/admin/services', 'POST', {'domain': 'civil', 'name': 'Test', 'price': 10})[0] == 403)
-    print('\n[10a0] Générateur de textes (administration)')
-    check('Textes : citoyen et avocat → 403', api(c, '/admin/text-models')[0] == 403 and api(a1, '/admin/text-models')[0] == 403)
-    r.goto(BASE + '/administration.html#textes'); r.wait_for_selector('#tx-txt')
-    r.fill('#tx-nom', 'le Bahamas'); tx = r.input_value('#tx-txt')
-    check('Textes : nom et prix du catalogue repris', 'pour le Bahamas' in tx and 'Pack Employeur : 299.900 $ par semaine' in tx and 'Un CDI, sans abonnement : 99.800 $' in tx, tx[:900])
-    bad = []
-    for ty in ['e', 'p']:
-        r.click(f'[data-k=type][data-v={ty}]'); r.fill('#tx-nom', 'Tony')
-        for dr in ['penal', 'civil', 'affaires', 'immobilier', 'administratif-routier', 'conseil']:
-            r.click(f'[data-k=droit][data-v={dr}]')
-            for oc in ['pres', 'appel', 'rdv', 'conf', 'msg', 'prop', 'rel', 'refus']:
-                r.click(f'[data-k=occ][data-v={oc}]'); v = r.input_value('#tx-txt')
-                if len(v) < 200 or re.search('undefined|NaN|null|false', v): bad.append((ty, dr, oc))
-    check('Textes : 96 combinaisons sans trou', not bad, bad)
-    import urllib.request as _u
-    check('Textes : aucune note interne dans le script public', 'Night Event' not in _u.urlopen(BASE + '/assets/js/textes.mjs').read().decode())
     r.goto(BASE + '/administration.html#prestations'); r.wait_for_selector('#add-svc'); r.screenshot(path=f'{SHOTS}/10a-admin-prestations.png')
     r.click('#add-svc'); r.wait_for_selector('dialog #sv-name')
     r.select_option('#sv-dom', 'civil'); r.fill('#sv-grp', 'Litiges du quotidien'); r.fill('#sv-name', 'Recouvrement de loyers impayés')

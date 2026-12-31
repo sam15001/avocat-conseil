@@ -1869,24 +1869,3 @@ html.dash-locked .site-header, html.dash-locked .topbar, html.dash-locked .top-b
 .conv-qty[hidden] { display: none; }
 .conv-qty .input { width: 56px; padding: 6px 6px !important; text-align: center; }
 @media (max-width: 640px) { .conv-tools { grid-template-columns: 1fr; } .conv-form .conv-line { grid-template-columns: auto 1fr 96px; } }
-
-/* Générateur de textes (administration) */
-.tx { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr); gap: 24px; align-items: start; }
-.tx-form .field { margin-bottom: 20px; }
-.tx-two { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 200px), 1fr)); gap: 0 16px; }
-.tx-chips { margin: 0; }
-.calc-chips button[aria-pressed="true"] { background: var(--bronze); border-color: var(--bronze); color: var(--ink); font-weight: 600; }
-:root[data-theme="light"] .calc-chips button[aria-pressed="true"] { color: #fff; }
-.tx-p { display: grid; grid-template-columns: minmax(0, 1fr) 130px; gap: 12px; align-items: center; padding: 8px 0; border-bottom: 1px solid var(--line-soft); }
-.field .tx-p label { margin: 0; display: flex; font-size: .92rem; }
-.tx-p .check input { flex: none; }
-.tx-p small { display: block; color: var(--muted); font-size: .8rem; }
-.tx-p .input[data-x] { text-align: right; padding: 9px 12px; }
-.tx-act { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 18px; }
-.tx-see { display: none; }
-#tx-txt { min-height: 440px; line-height: 1.6; field-sizing: content; resize: vertical; }
-#tx-info { font-size: .85rem; }
-.tx-side ul { margin: 0; padding-left: 20px; } .tx-side li { margin-bottom: 8px; }
-.tx-side dl { margin: 0; } .tx-side dt { font-weight: 600; } .tx-side dd { margin: 2px 0 14px; color: var(--paper-dim); }
-#tx-out { scroll-margin-top: calc(var(--header-h) + 18px); }
-@media (max-width: 1080px) { .tx { grid-template-columns: minmax(0, 1fr); } .tx-see { display: inline-flex; } }
