@@ -516,6 +516,16 @@ with sync_playwright() as p:
     pb_ = api(a1, '/lawyer/pro-bono')[1]['entries'][0]
     check('… annulable par son auteur pendant la semaine', api(c, f"/lawyer/pro-bono/{pb_['id']}", 'DELETE')[0] == 403 and api(a1, f"/lawyer/pro-bono/{pb_['id']}", 'DELETE')[0] == 200 and api(d, '/admin/compta')[1]['report']['revenue']['fees'] == fees_before_)
     api(a1, '/lawyer/pro-bono', 'POST', {})
+    # Honoraires déclarés depuis l'espace avocat, avec la photo de la facture
+    fb2_ = api(d, '/admin/compta')[1]['report']['revenue']['fees']
+    check('Honoraires déclarés : photo de la facture obligatoire', api(a1, '/lawyer/fees', 'POST', {'client': 'Lucia Castellano', 'amount': '120000'})[0] == 400)
+    st, hf_ = api(a1, '/lawyer/fees', 'POST', {'client': 'Lucia Castellano', 'amount': '120000', 'label': 'Conseil juridique', 'proof': {'mime': 'image/png', 'data': base64.b64encode(png(80, 60)).decode()}})
+    rep2_ = api(d, '/admin/compta')[1]['report']
+    check('… déclarés hors dossier : 120.000 $ en comptabilité, facture jointe', st == 201 and rep2_['revenue']['fees'] == fb2_ + 120000 and any(f['id'] == hf_['fee']['id'] and f['proof'] and f['client'] == 'Lucia Castellano' for f in rep2_['entries']['fees']), (st, hf_))
+    check('… facture visible par l’auteur et la direction, pas par un autre avocat', a1.request.get(f"{BASE}/api/fees/{hf_['fee']['id']}/proof").status == 200 and d.request.get(f"{BASE}/api/fees/{hf_['fee']['id']}/proof").status == 200 and a2.request.get(f"{BASE}/api/fees/{hf_['fee']['id']}/proof").status == 404)
+    a1.goto(BASE + '/espace-avocat.html#honoraires'); a1.wait_for_selector('#hf-form')
+    check('… onglet « Déclarer des honoraires » : formulaire et encaissements', 'Lucia Castellano' in a1.inner_text('[data-panel="honoraires"]') and a1.locator('[data-panel="honoraires"] [data-preview]').count() >= 1)
+    a1.screenshot(path=f'{SHOTS}/86-declarer-honoraires.png')
     # Page dossier en onglets : une section à la fois, « Tout voir » pour la page complète
     fx_ = _new_ctx(viewport={'width': 1440, 'height': 900}, storage_state={**a1.context.storage_state(), 'origins': []}).new_page()
     fx_.goto(f'{BASE}/dossier.html?n={num}'); fx_.wait_for_selector('.dos-tabs')

@@ -1,5 +1,6 @@
 // Administration du cabinet (responsable juridique et direction)
 import './print-gta.mjs';
+import './preview.mjs';
 import { ficheClientInline, ficheValues, ficheCompany } from './fiche.mjs';
 import { api, $, $$, esc, toast, resizeImage, tabs, requireRole, roleName, statusPill, domainName, fmtDate, fmtDateTime, fmtDay, fmtShort, withLoading, modal, confirmModal, dashShell, discordBadge, kpiCard, initials, ICONS, sendToEmployee, dollars, bindMoney, fmtDots } from './app.mjs';
 import { offlineSign, offlineLabel, offlineParty } from './offline-sign.mjs';
@@ -463,8 +464,8 @@ const loaders = {
             <td data-label="Montant"><b>${dollars(o.amount)}</b></td><td><button class="btn btn-sm" data-owed="${o.week}|${o.id}|${o.kind}">Marquer versée</button>${o.kind === 'associe' ? ` <button class="btn btn-ghost btn-sm" data-owed-w="${o.week}|${o.id}">Laisser au cabinet</button>` : ''}</td></tr>`).join('')}
         </tbody></table></div></div>` : ''}`;
     const recettes = `<div class="card"><h2>Recettes de la semaine</h2>
-      ${r.entries.fees.length + r.entries.subs.length ? `<ul class="list-plain fee-list">${[...r.entries.fees.map(f => f.case_number ? ({ ...f, t: 'Honoraires', href: `/dossier.html?n=${encodeURIComponent(f.case_number)}`, sub: `${f.case_number} · ${f.lawyer}` }) : ({ ...f, t: 'Pro bono (DOJ)', sub: `crédité à ${f.lawyer}` })), ...r.entries.subs.map(s_ => ({ ...s_, t: 'Abonnement', sub: `crédité à ${s_.lawyer}` }))]
-        .sort((a, b) => b.at.localeCompare(a.at)).map(x => `<li><span>${x.href ? `<a href="${x.href}">${esc(x.label)}</a>` : esc(x.label)}<br><span class="muted" style="font-size:.8rem">${x.t} · ${esc(x.sub)} · ${fmtDate(x.at)}</span></span><b>${dollars(x.amount)}</b></li>`).join('')}</ul>`
+      ${r.entries.fees.length + r.entries.subs.length ? `<ul class="list-plain fee-list">${[...r.entries.fees.map(f => f.pro_bono ? ({ ...f, t: 'Pro bono (DOJ)', sub: `crédité à ${f.lawyer}` }) : f.case_number ? ({ ...f, t: 'Honoraires', href: `/dossier.html?n=${encodeURIComponent(f.case_number)}`, sub: `${f.case_number} · ${f.lawyer}` }) : ({ ...f, t: 'Honoraires hors dossier', sub: `${f.client || 'client'} · ${f.lawyer}` })), ...r.entries.subs.map(s_ => ({ ...s_, t: 'Abonnement', sub: `crédité à ${s_.lawyer}` }))]
+        .sort((a, b) => b.at.localeCompare(a.at)).map(x => `<li><span>${x.href ? `<a href="${x.href}">${esc(x.label)}</a>` : esc(x.label)}<br><span class="muted" style="font-size:.8rem">${x.t} · ${esc(x.sub)} · ${fmtDate(x.at)}${x.proof ? ` · <a href="/api/fees/${x.id}/proof" target="_blank" rel="noopener" data-preview="/api/fees/${x.id}/proof" data-pv-title="Facture — ${esc(x.label)}">facture</a>` : ''}</span></span><b>${dollars(x.amount)}</b></li>`).join('')}</ul>`
         : '<p class="muted">Aucune recette cette semaine. Les honoraires se saisissent dans chaque dossier (« Honoraires encaissés »), les abonnements arrivent seuls quand un paiement est validé.</p>'}</div>`;
     const depenses = `<div class="grid-2">
       ${locked ? '<div class="card"><h2>Semaine clôturée</h2><p class="muted">Les dépenses de cette semaine sont figées. Rouvrez-la pour en ajouter ou en supprimer.</p></div>' : `<div class="card"><h2>Ajouter une dépense</h2><p class="hint" style="margin-top:0">Dépenses <b>hors salaires</b> (loyer, véhicules de service, licences, fournitures…). Elles réduisent le bénéfice imposable ; les salaires et les primes ne le réduisent pas (art. 220-1).</p>

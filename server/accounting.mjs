@@ -131,7 +131,7 @@ function liveReport(lg, cfg, week) {
     week, closed: null, number: weekNumber(week), label: weekLabel(week), revenue, expenses_total, before_tax, adj, brackets, tax, exempt, effective_rate: before_tax > 0 ? Math.round((tax / before_tax) * 1000) / 10 : null, after_tax,
     commissions, fixes, primes: primes_total, payroll, net, bank: meta.bank ?? null, reserve_rate: Number(cfg.reserve) || 0, reserve, partners_total, partners: withPartnerPaid(lg, week, partnerIds.map(id => ({ id, name: lg.name(id), share: each }))),
     lawyers, alerts, entries: {
-      fees: fees.map(f => ({ id: f.id, at: f.at, amount: f.amount, label: f.label, case_number: f.case_number, lawyer: lg.name(f.lawyer_id), by: f.created_by_name })).sort((a, b) => b.at.localeCompare(a.at)),
+      fees: fees.map(f => ({ id: f.id, at: f.at, amount: f.amount, label: f.label, case_number: f.case_number, client: f.client || null, pro_bono: !!f.pro_bono, proof: !!f.proof_mime, lawyer: lg.name(f.lawyer_id), by: f.created_by_name })).sort((a, b) => b.at.localeCompare(a.at)),
       subs: subs.map(s => ({ id: s.id, at: s.at, amount: s.amount, label: s.label, lawyer: s.lawyer_id ? lg.name(s.lawyer_id) : 'Cabinet' })).sort((a, b) => b.at.localeCompare(a.at)),
       expenses: expenses.map(e => ({ id: e.id, at: e.at, amount: e.amount, label: e.label, category: e.category, proof: e.proof || null, by: e.created_by_name })).sort((a, b) => b.at.localeCompare(a.at))
     }

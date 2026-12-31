@@ -6,8 +6,9 @@ import { ficheClient } from './fiche.mjs';
 import { servicePicker, bindServicePicker } from './service-picker.mjs';
 import { newCaseModal } from './case-new.mjs';
 import { NOTE_TAGS, NOTE_TAG_BY_KEY } from './note-tags.mjs';
+import './preview.mjs';
 import { convocationModal, rescheduleModal, rdvPill, placeOf } from './convocation.mjs';
-import { api, $, $$, esc, toast, tabs, requireRole, statusPill, domainName, fmtDate, fmtDateTime, fmtDay, withLoading, confirmModal, modal, dashShell, discordBadge, kpiCard, sendToEmployee, dollars, fmtDots, bindMoney } from './app.mjs';
+import { api, $, $$, esc, toast, tabs, requireRole, statusPill, domainName, fmtDate, fmtDateTime, fmtDay, withLoading, confirmModal, modal, dashShell, discordBadge, kpiCard, sendToEmployee, dollars, fmtDots, bindMoney, resizeImage } from './app.mjs';
 import { conventionModal, conventionParticulierModal } from './convention.mjs';
 import { subscriptionModal, subscriptionToast } from './subscription.mjs';
 import { archivesPanel } from './doc-archives.mjs';
@@ -34,6 +35,7 @@ function render() {
         { key: 'dossiers', icon: 'folder', label: 'Mes dossiers' },
         { key: 'notes', icon: 'note', label: 'Mes notes' },
         { key: 'calculateur', icon: 'calculator', label: 'Calculateur des honoraires' },
+        { key: 'honoraires', icon: 'coins', label: 'Déclarer des honoraires' },
         { key: 'portefeuille', icon: 'briefcase', label: 'Mon portefeuille' },
         { key: 'contact', icon: 'message', label: 'Demandes de contact' },
         { key: 'historique', icon: 'history', label: 'Historique' }] },
@@ -92,6 +94,51 @@ const table = list => `<div class="table-wrap"><table class="data stack"><thead>
 document.addEventListener('click', e => { const tr = e.target.closest('tr[data-href]'); if (tr && !e.target.closest('a,button')) location.href = tr.dataset.href; });
 
 const loaders = {
+  // Honoraires encaissés, déclarés par l'avocat avec la photo de la facture : écrits aussitôt dans la comptabilité du cabinet
+  async honoraires() {
+    const p = $('[data-panel="honoraires"]');
+    p.innerHTML = '<span class="loader">Chargement</span>';
+    const { fees, cases, week } = await api('/lawyer/fees');
+    let proof = null;
+    p.innerHTML = `<div class="grid-main">
+      <form class="card form" id="hf-form" style="gap:14px"><h2>Déclarer des honoraires</h2>
+        <p class="muted" style="margin:0">Le client vous a payé ? Déclarez-le ici avec la photo de la facture : le montant entre tout de suite dans la comptabilité de la semaine, à votre nom (commission habituelle). Pas besoin de l’administration.</p>
+        <div class="field"><label for="hf-c">Dossier</label><select class="input" id="hf-c" name="case_number"><option value="">Hors dossier (indiquer le client)</option>${cases.map(c => `<option value="${esc(c.number)}">${esc(c.number)} · ${esc(c.title)}${c.client ? ` — ${esc(c.client)}` : ''}</option>`).join('')}</select></div>
+        <div class="field" id="hf-cl-f"><label for="hf-cl">Client</label><input class="input" id="hf-cl" name="client" maxlength="80" placeholder="Nom du client"></div>
+        <div class="cf-grid"><div class="field"><label for="hf-a">Montant reçu ($)</label><input class="input" id="hf-a" name="amount" data-money inputmode="numeric" required placeholder="Ex. : 150.000"></div>
+          <div class="field"><label for="hf-l">Objet</label><input class="input" id="hf-l" name="label" maxlength="120" placeholder="Ex. : défense audience du 31/12"></div></div>
+        <div class="field"><span class="label">Photo de la facture (obligatoire)</span>
+          <div class="hf-proof"><button type="button" class="btn btn-ghost btn-sm" id="hf-pick">Choisir la photo</button><input type="file" id="hf-file" accept="image/png,image/jpeg,image/webp" hidden><span class="muted" id="hf-name">Aucune photo</span></div>
+          <div id="hf-prev" class="hf-prev" hidden></div></div>
+        <button class="btn" type="submit">Déclarer et encaisser</button></form>
+      <div class="card"><h2>Mes encaissements</h2>
+        ${fees.length ? `<ul class="list-plain fee-list" data-gallery>${fees.map(f => `<li><span><b>${dollars(f.amount)}</b> · ${esc(f.label)}<br><span class="muted" style="font-size:.8rem">${fmtDate(f.at)} · ${f.pro_bono ? 'Pro bono (DOJ)' : f.case_number ? `<a href="/dossier.html?n=${encodeURIComponent(f.case_number)}">${esc(f.case_number)}</a>` : esc(f.client || 'Hors dossier')}${f.proof ? ` · <a href="/api/fees/${f.id}/proof" data-preview="/api/fees/${f.id}/proof" data-pv-title="Facture — ${esc(f.label)}">facture</a>` : ''}</span></span>
+          ${!f.pro_bono && f.week === week ? `<button type="button" class="btn btn-quiet btn-sm" data-hf-del="${f.id}">Annuler</button>` : ''}</li>`).join('')}</ul>` : '<p class="muted">Aucun encaissement pour le moment.</p>'}
+        <p class="hint" style="margin:12px 0 0">Une erreur ? Annulez pendant la semaine en cours ; ensuite, un responsable peut corriger tant que la semaine n’est pas clôturée.</p></div></div>`;
+    bindMoney(p);
+    const f = $('#hf-form', p), sel = $('#hf-c', p);
+    sel.onchange = () => { $('#hf-cl-f', p).hidden = !!sel.value; };
+    $('#hf-pick', p).onclick = () => $('#hf-file', p).click();
+    $('#hf-file', p).onchange = async e => {
+      const file = e.target.files[0]; e.target.value = ''; if (!file) return;
+      try { const img = await resizeImage(file, 1800); proof = { mime: img.mime, data: img.data }; $('#hf-name', p).textContent = file.name; const pv = $('#hf-prev', p); pv.hidden = false; pv.innerHTML = `<img src="${img.preview}" alt="Aperçu de la facture">`; }
+      catch (ex) { toast(ex.message, 'error'); }
+    };
+    f.onsubmit = async e => {
+      e.preventDefault();
+      if (!proof) return toast('Joignez la photo de la facture.', 'error');
+      const d = Object.fromEntries(new FormData(f));
+      await withLoading($('button[type=submit]', f), async () => {
+        try { const r = await api('/lawyer/fees', { method: 'POST', body: { case_number: d.case_number || null, client: d.client, amount: String(d.amount).replace(/\D/g, ''), label: d.label, proof } });
+          toast(`${dollars(r.fee.amount)} déclarés : enregistrés dans la comptabilité.`); loaders.honoraires(); }
+        catch (ex) { toast(ex.message, 'error'); }
+      });
+    };
+    $$('[data-hf-del]', p).forEach(b => b.onclick = async () => {
+      if (!await confirmModal('Annuler cet encaissement ?', 'Il sera retiré de la comptabilité de la semaine.', { confirm: 'Annuler l’encaissement', danger: true })) return;
+      try { await api(`/lawyer/fees/${b.dataset.hfDel}`, { method: 'DELETE' }); toast('Encaissement annulé.'); loaders.honoraires(); } catch (ex) { toast(ex.message, 'error'); }
+    });
+  },
   // Messages laissés via le formulaire « Contact » du site : le premier avocat disponible les prend en charge
   async contact() {
     const p = $('[data-panel="contact"]');

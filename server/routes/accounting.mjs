@@ -1,7 +1,7 @@
 // Comptabilité : honoraires encaissés sur les dossiers, dépenses, commissions des avocats, part des associés.
 import { route } from '../router.mjs';
 import { json, readJson, str, int, fail } from '../http.mjs';
-import { all, get, insert, remove, rtdb, addEvent, now } from '../store.mjs';
+import { all, get, insert, remove, rtdb, addEvent, now, putBlob, getBlob, delBlob } from '../store.mjs';
 import { getCase, canManageCase, displayName } from '../services.mjs';
 import { ledger, weekReport, weekOf, shiftWeek, weekLabel, comptaConfig, brief, OFFICIAL_BRACKETS, treasury, isClosedWeek, canClose } from '../accounting.mjs';
 import { notify } from '../discord.mjs';
@@ -236,5 +236,50 @@ route('DELETE', '/api/lawyer/pro-bono/:id', async ({ params, user }) => {
   if (isClosedWeek(await comptaConfig(), weekOf(f.at))) fail(409, 'Semaine clôturée : cette saisie est figée dans la comptabilité.');
   if (user.role < 2 && (f.created_by !== user.id || weekOf(f.at) !== weekOf())) fail(403, 'Semaine close : demandez à un responsable de corriger cette saisie.');
   await remove('fees', f.id);
+  return json({ ok: true });
+}, { auth: 1 });
+
+// ── Honoraires déclarés depuis l'espace avocat, avec la photo de la facture (preuve) : écrits aussitôt en comptabilité.
+// Rattachés à un dossier de l'avocat, ou à un client hors dossier. La direction voit la preuve dans la Comptabilité.
+const feeRow = f => ({ ...feeView(f), case_number: f.case_number || null, client: f.client || null, pro_bono: !!f.pro_bono, proof: !!f.proof_mime });
+route('GET', '/api/lawyer/fees', async ({ user }) => {
+  const [fees, cases] = await Promise.all([all('fees'), all('cases')]);
+  const mine = fees.filter(f => f.lawyer_id === user.id || f.created_by === user.id).sort((a, b) => b.at.localeCompare(a.at)).slice(0, 30).map(feeRow);
+  const myCases = cases.filter(c => c.lawyer_id === user.id || (user.role >= 2 && c.status !== 'refuse')).sort((a, b) => String(b.updated_at).localeCompare(String(a.updated_at))).slice(0, 60)
+    .map(c => ({ number: c.number, title: c.title, client: c.client_display || c.client_name || c.company || '' }));
+  return json({ fees: mine, cases: myCases, week: weekOf() });
+}, { auth: 1 });
+route('POST', '/api/lawyer/fees', async ({ req, user }) => {
+  const b = await readJson(req, 6 * 1024 * 1024);
+  const { cleanPhotoUpload } = await import('./lawyer.mjs');
+  if (!b.proof) fail(400, 'Joignez la photo de la facture : elle sert de preuve en comptabilité.');
+  const img = cleanPhotoUpload(b.proof, 4 * 1024 * 1024);
+  const amount = money(b.amount, 'Honoraires');
+  const c = b.case_number ? await getCase(String(b.case_number)) : null;
+  if (b.case_number && (!c || !canManageCase(user, c))) fail(404, 'Dossier introuvable.');
+  const client = c ? null : str(b.client, 'Client', { min: 2, max: 80 });
+  const lawyer_id = c?.lawyer_id || user.id, lawyer = await get('lawyers', lawyer_id) || (await all('lawyers')).find(l => l.user_id === lawyer_id);
+  const row = await insert('fees', { case_id: c?.id || null, case_number: c?.number || null, case_title: c?.title || null, client, lawyer_id, lawyer_name: lawyer?.display_name || who(user),
+    amount, label: str(b.label, 'Objet', { optional: true, max: 120 }) || (client ? `Honoraires — ${client}` : 'Honoraires'), proof_mime: img.mime, declared: true,
+    at: now(), created_by: user.id, created_by_name: who(user), created_at: now() });
+  await putBlob(`fee_proofs/${row.id}`, img.data.toString('base64'));
+  if (c) await addEvent(c.id, { actor_id: user.id, type: 'note', internal: true, message: `Honoraires encaissés : ${amount.toLocaleString('de-DE')} $ (${row.label}), facture jointe` });
+  return json({ ok: true, fee: feeRow(row) }, 201);
+}, { auth: 1 });
+route('GET', '/api/fees/:id/proof', async ({ params, user }) => {
+  const f = await get('fees', int(params.id, 'id'));
+  if (!f || !f.proof_mime || (user.role < 2 && f.lawyer_id !== user.id && f.created_by !== user.id)) fail(404, 'Preuve introuvable.');
+  const data = await getBlob(`fee_proofs/${f.id}`);
+  if (!data) fail(404, 'Preuve introuvable.');
+  return new Response(Buffer.from(data, 'base64'), { headers: { 'content-type': f.proof_mime, 'cache-control': 'private, no-store', 'x-content-type-options': 'nosniff' } });
+}, { auth: 1 });
+route('DELETE', '/api/lawyer/fees/:id', async ({ params, user }) => {
+  const f = await get('fees', int(params.id, 'id'));
+  if (!f || f.pro_bono || (user.role < 2 && f.created_by !== user.id)) fail(404, 'Encaissement introuvable.');
+  if (isClosedWeek(await comptaConfig(), weekOf(f.at))) fail(409, 'Semaine clôturée : cet encaissement est figé dans la comptabilité.');
+  if (user.role < 2 && weekOf(f.at) !== weekOf()) fail(403, 'Semaine close : demandez à un responsable de corriger cet encaissement.');
+  await remove('fees', f.id);
+  if (f.proof_mime) await delBlob(`fee_proofs/${f.id}`).catch(() => null);
+  if (f.case_id) await addEvent(f.case_id, { actor_id: user.id, type: 'note', internal: true, message: `Encaissement annulé : ${Number(f.amount).toLocaleString('de-DE')} $ (${f.label})` });
   return json({ ok: true });
 }, { auth: 1 });
