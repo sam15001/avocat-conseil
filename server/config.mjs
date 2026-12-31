@@ -30,6 +30,7 @@ export const SETTING_KEYS = {
   role_avocat:          { env: 'DISCORD_ROLE_AVOCAT',          label: 'Rôle Discord « Avocat »' },
   role_responsable:     { env: 'DISCORD_ROLE_RESPONSABLE',     label: 'Rôle Discord « Responsable juridique »' },
   role_direction:       { env: 'DISCORD_ROLE_DIRECTION',       label: 'Rôle Discord « Direction »' },
+  role_citoyen:         { env: 'DISCORD_ROLE_CITOYEN',         label: 'Rôle Discord « Citoyen » (donné par le bouton « Donner mon nom » ; retrouvé par son nom si vide)' },
   role_client:          { env: 'DISCORD_ROLE_CLIENT',          label: 'Rôle Discord « Client » (compte créé sur le site)' },
   role_entreprise:      { env: 'DISCORD_ROLE_ENTREPRISE',      label: 'Rôle Discord « Entreprise » (compte créé sur le site)' }
 };

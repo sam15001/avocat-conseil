@@ -14,7 +14,7 @@ export async function welcomePanel() {
   const s = await getSettings();
   return { embeds: [{ color: GOLD, title: '👋 Bienvenue chez Dominion Law Firm', description: [
     'Pour commencer, indiquez le **nom de votre personnage**. Il servira pour vos demandes, vos contrats et vos dossiers.', '',
-    '> **1.** Appuyez sur **Donner mon nom**.', '> **2.** Écrivez le prénom et le nom de votre personnage, puis confirmez.', '> **3.** Votre pseudo est mis à jour aussitôt.', '',
+    '> **1.** Appuyez sur **Donner mon nom**.', '> **2.** Écrivez le prénom et le nom de votre personnage, puis confirmez.', '> **3.** Votre pseudo est mis à jour et vous recevez le rôle **Citoyen**.', '',
     `⚠️ Vous ne pourrez plus changer ce nom ensuite. En cas d’erreur, ouvrez un ticket${s.channel_tickets ? ` dans <#${s.channel_tickets}>` : ''}.`].join('\n'),
     image: { url: `${SITE_URL()}/assets/img/bienvenue-discord.png` }, footer: FOOT }],
     components: [{ type: 1, components: [{ type: 2, style: 3, label: 'Donner mon nom', emoji: { name: '✍️' }, custom_id: 'nom:open' },
@@ -46,12 +46,27 @@ export function cleanName(raw) {
   return { name: s.split(' ').map(w => (w === w.toLowerCase() || (w.length > 2 && w === w.toUpperCase())) ? w.toLowerCase().replace(/(^|[-'])\p{L}/gu, x => x.toUpperCase()) : w).join(' ') };
 }
 
+// Rôle « Citoyen » : réglage de l'administration, sinon retrouvé par son nom sur le serveur
+async function giveCitizen(guild, member) {
+  let id = String((await getSettings()).role_citoyen || '').split(',')[0].trim();
+  if (!id) {
+    const r = await discordFetch(`/guilds/${guild}/roles`);
+    id = Array.isArray(r.data) ? r.data.find(x => /^citoyens?$/i.test(String(x.name || '').trim()))?.id : null;
+  }
+  if (!id) { console.error('[bienvenue] rôle citoyen introuvable'); return false; }
+  if ((member.roles || []).includes(id)) return true;
+  const r = await discordFetch(`/guilds/${guild}/members/${member.user.id}/roles/${id}`, { method: 'PUT' });
+  if (!r.ok) console.error('[bienvenue] rôle citoyen', r.status, r.data);
+  return r.ok;
+}
+const NO_ROLE = '\n⚠️ Le rôle **Citoyen** n’a pas pu vous être donné : ouvrez un ticket, le cabinet s’en occupe.';
+
 async function setName(interaction, raw) {
   const me = interaction.member.user.id, guild = process.env.DISCORD_GUILD_ID;
   const { name, error } = cleanName(raw);
   if (error) return `❌ ${error}`;
   const done = await rtdb.get(`discord_names/${me}`);
-  if (done) return `Vous avez déjà donné votre nom : **${done.name}**. Pour le corriger, ouvrez un ticket.`;
+  if (done) return `Vous avez déjà donné votre nom : **${done.name}**. Pour le corriger, ouvrez un ticket.${await giveCitizen(guild, interaction.member) ? '' : NO_ROLE}`;
   // Personne ne prend le nom d'un avocat ou d'un autre client
   const [users, lawyers, names] = await Promise.all([all('users'), all('lawyers'), rtdb.get('discord_names')]);
   const mine = users.find(u => u.discord_id === me), k = key(name);
@@ -64,7 +79,8 @@ async function setName(interaction, raw) {
   }
   await rtdb.put(`discord_names/${me}`, { name, at: new Date().toISOString() });
   if (mine) await update('users', mine.id, { rp_name: name });
-  return `✅ Bienvenue, **${name}** ! Votre pseudo est à jour. Pour nous contacter, ouvrez un ticket.`;
+  const role = await giveCitizen(guild, interaction.member);
+  return `✅ Bienvenue, **${name}** ! Votre pseudo est à jour${role ? ' et vous avez le rôle **Citoyen**' : ''}. Pour nous contacter, ouvrez un ticket.${role ? '' : NO_ROLE}`;
 }
 
 export function nameInteraction(interaction) {

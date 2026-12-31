@@ -503,9 +503,11 @@ with sync_playwright() as p:
     check('Bienvenue : caractères spéciaux refusés', 'lettres' in nm('K3nnedy @everyone'))
     check('Bienvenue : nom d’un avocat refusé', 'déjà utilisé' in nm('harvey collins'))
     check('Bienvenue : pseudo mis à jour et mis en forme', 'Kennedy Tiago' in nm('kennedy TIAGO') and messages('nick:599999999999999997')[-1]['nick'] == 'Kennedy Tiago')
+    check('Bienvenue : rôle citoyen donné une fois le nom accepté, pas avant', [m['role'] for m in messages('role:599999999999999997')] == ['920000000000000001'])
     check('Bienvenue : nom définitif', 'déjà donné' in nm('Autre Nom'))
     check('Bienvenue : refus de Discord expliqué, rien d’enregistré', 'pas le droit' in nm('Eleanor Vance', member('500000000000000001', [])) and 'pas le droit' in nm('Eleanor Vance', member('500000000000000001', [])))
 
+    check('Bienvenue : pas de rôle si le pseudo est refusé', not messages('role:500000000000000001'))
     print('\n[Tickets Discord]')
     T_CIT, T_AV, T_OUT = member('500000000000000002', [], 'tony_m'), member('500000000000000004', ['400000000000000001'], 'harvey'), member('599999999999999998', [], 'inconnu')
     tk_tick = lambda cid, tk_who, vals=None, t=3: interaction({'type': 5 if vals is not None else t, 'member': tk_who, 'data': {'custom_id': cid, 'components': [{'components': [{'custom_id': k, 'value': v}]} for k, v in (vals or {}).items()]}})
