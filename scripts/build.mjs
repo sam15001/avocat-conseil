@@ -14,6 +14,7 @@ fs.copyFileSync('shared/domains.mjs', path.join(OUT, 'assets/js/domains.mjs'));
 fs.copyFileSync('shared/sectors.mjs', path.join(OUT, 'assets/js/sectors.mjs'));
 fs.copyFileSync('shared/documents.mjs', path.join(OUT, 'assets/js/documents.mjs'));
 fs.copyFileSync('shared/offers.mjs', path.join(OUT, 'assets/js/offers.mjs'));
+fs.copyFileSync('shared/note-tags.mjs', path.join(OUT, 'assets/js/note-tags.mjs'));
 fs.copyFileSync('shared/registre.mjs', path.join(OUT, 'assets/js/registre.mjs'));
 fs.copyFileSync('shared/company-profile.mjs', path.join(OUT, 'assets/js/company-profile.mjs'));
 fs.copyFileSync('shared/doc-assist.mjs', path.join(OUT, 'assets/js/doc-assist.mjs'));

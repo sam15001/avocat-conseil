@@ -5,6 +5,7 @@ import { offlineSign, offlineLabel } from './offline-sign.mjs';
 import { ficheClient } from './fiche.mjs';
 import { servicePicker, bindServicePicker } from './service-picker.mjs';
 import { newCaseModal } from './case-new.mjs';
+import { NOTE_TAGS, NOTE_TAG_BY_KEY } from './note-tags.mjs';
 import { convocationModal, rescheduleModal, rdvPill, placeOf } from './convocation.mjs';
 import { api, $, $$, esc, toast, tabs, requireRole, statusPill, domainName, fmtDate, fmtDateTime, fmtDay, withLoading, confirmModal, modal, dashShell, discordBadge, kpiCard, sendToEmployee, dollars } from './app.mjs';
 import { conventionModal, conventionParticulierModal } from './convention.mjs';
@@ -95,7 +96,7 @@ const loaders = {
     const fmtBody = t => esc(t).replace(/^## (.*)$/gm, '<h3>$1</h3>').replace(/^- (.*)$/gm, '<span class="note-li">• $1</span>').replace(/\n/g, '<br>').replace(/(<\/h3>|<\/span>)<br>/g, '$1');
     const card = n => `<article class="card note-card${n.locked ? ' is-locked' : ''}" data-note="${n.id}">
       <div class="card-head"><div><h2 style="margin:0">${esc(n.title)}</h2>
-        <div class="note-tags">${n.case_number ? `<span class="pill">📁 Versée au dossier ${esc(n.case_number)}</span>` : '<span class="pill pill-muted">Note libre</span>'}${n.locked ? '<span class="pill pill-muted">🔒 Archivée · dossier clôturé</span>' : ''}${!n.mine ? `<span class="pill pill-muted">Rédigée par ${esc(n.author)}</span>` : ''}</div>
+        <div class="note-tags">${n.case_number ? `<span class="pill">📁 Versée au dossier ${esc(n.case_number)}</span>` : '<span class="pill pill-muted">Note libre</span>'}${n.locked ? '<span class="pill pill-muted">🔒 Archivée · dossier clôturé</span>' : ''}${!n.mine ? `<span class="pill pill-muted">Rédigée par ${esc(n.author)}</span>` : ''}${(n.tags || []).map(t => NOTE_TAG_BY_KEY[t] ? `<span class="pill note-tag" data-tag="${t}">${NOTE_TAG_BY_KEY[t].icon} ${esc(NOTE_TAG_BY_KEY[t].label)}</span>` : '').join('')}</div>
         <span class="muted" style="font-size:.85rem">${n.client ? `Client : <b>${esc(n.client)}</b> · ` : ''}créée le ${fmtDateTime(n.created_at)}${n.updated_at !== n.created_at ? ` · modifiée le ${fmtDateTime(n.updated_at)}${n.updated_by ? ` par ${esc(n.updated_by)}` : ''}` : ''}</span></div>
         <div style="display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end">${n.case_number ? `<a class="btn btn-ghost btn-sm" href="/dossier.html?n=${encodeURIComponent(n.case_number)}">Voir le dossier</a>` : n.mine ? `<button class="btn btn-sm" data-case-note="${n.id}">Ouvrir un dossier</button>` : ''}${n.can_edit ? `<button class="btn btn-ghost btn-sm" data-edit-note="${n.id}">Modifier</button>` : ''}${n.versions ? `<button class="btn btn-quiet btn-sm" data-hist-note="${n.id}">Historique (${n.versions})</button>` : ''}${n.can_delete ? `<button class="btn btn-quiet btn-sm" data-del-note="${n.id}">Supprimer</button>` : ''}</div></div>
       ${n.services.length ? `<div class="note-sv"><p class="note-k">Prestations à proposer</p><ul class="list-plain">${n.services.map(x => `<li style="display:flex;justify-content:space-between;gap:12px"><span>${esc(x)}</span><b>${esc(price(x))}</b></li>`).join('')}</ul>${n.services.length > 1 ? `<p class="muted" style="margin:6px 0 0;text-align:right">Total si tout est retenu : <b>${dollars(total(n.services))}</b></p>` : ''}</div>` : ''}
@@ -110,11 +111,13 @@ const loaders = {
         <div class="field"><label for="nt-t">Objet</label><input class="input" id="nt-t" name="title" maxlength="140" required value="${esc(n.title || '')}" placeholder="Ex. : Restitution du PPA — rendez-vous au DOJ"></div>
         <div class="cf-grid"><div class="field"><label for="nt-c">Client</label><input class="input" id="nt-c" name="client" maxlength="100" value="${esc(n.client || '')}"></div>
           <div class="field"><label for="nt-d">Verser au dossier (facultatif)</label><input class="input" id="nt-d" name="case_number" maxlength="30" value="${esc(n.case_number || '')}" placeholder="AC-2026-…" ${n.case_number && n.id && me.role < 3 ? 'readonly' : ''}></div></div>
+        <div class="field"><span class="label">Catégories (une ou plusieurs)</span><div class="note-tag-pick" id="nt-tags">${NOTE_TAGS.map(t => `<label class="note-tag-opt"><input type="checkbox" value="${t.key}"${(n.tags || []).includes(t.key) ? ' checked' : ''}><span>${t.icon} ${esc(t.label)}</span></label>`).join('')}</div>
+          <p class="hint">Pour retrouver la note dans le dossier. « Prestation » est ajoutée d’office si vous proposez des prestations.</p></div>
         <div class="field"><span class="label">Prestations à proposer au client</span>${servicePicker(services, n.services || [], { id: 'nt-sp' })}
           <p class="hint">Choisissez le droit, cherchez, cochez. Prix du catalogue en vigueur.</p></div>
         <div class="field"><label for="nt-b">Notes</label><textarea class="input" id="nt-b" name="body" rows="14" maxlength="12000" placeholder="## Faits&#10;- …&#10;## Arguments&#10;- …">${esc(n.body || '')}</textarea>
           <p class="hint">« ## Titre » pour une rubrique, « - » pour une puce.</p></div></div>`,
-        onSubmit: (x, f) => api(n.id ? `/lawyer/notes/${n.id}` : '/lawyer/notes', { method: n.id ? 'PUT' : 'POST', body: { title: x.title, client: x.client, case_number: x.case_number, services: $$('#nt-sp input:checked', f).map(i => i.value), body: x.body } }), onOpen: d => bindServicePicker(d) });
+        onSubmit: (x, f) => api(n.id ? `/lawyer/notes/${n.id}` : '/lawyer/notes', { method: n.id ? 'PUT' : 'POST', body: { title: x.title, client: x.client, case_number: x.case_number, services: $$('#nt-sp input:checked', f).map(i => i.value), tags: $$('#nt-tags input:checked', f).map(i => i.value), body: x.body } }), onOpen: d => bindServicePicker(d) });
       if (ok) { toast('Note enregistrée.'); loaders.notes(); }
     };
     // Note préparée depuis le calculateur des honoraires : prestations cochées et détail du calcul dans le corps
@@ -134,19 +137,27 @@ const loaders = {
     const groups = [...G.values()].sort((a, b) => (a.number === '__libre') - (b.number === '__libre') || (!!a.closed - !!b.closed) || (b.notes.length - a.notes.length) || String(b.number).localeCompare(String(a.number)));
     let sel = sessionStorage.getItem('notes_sel');
     if (!G.has(sel)) sel = (groups.find(g => g.notes.length) || groups[0]).number;
-    let filter = '';
+    let filter = '', state = '', tag = '', nq = '';
+    const norm = v => String(v || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+    const tagged = (n, t) => !t || (n.tags || []).includes(t);
     const statusLabel = st => STATUS_BY_KEY[st]?.label || st || '';
     const EVT = { created: '📥', status: '🔁', assign: '👤', appointment: '📅', contract: '📄', document: '📎', note: '📝', message: '💬', fee: '💵' };
     p.innerHTML = `<div class="card-head" style="margin-bottom:14px"><div><h2 style="margin:0">Mes notes</h2><p class="muted" style="margin:4px 0 0;max-width:80ch">Classées par dossier. Choisissez un dossier pour voir ses notes de préparation et tout son suivi. Une note versée à un dossier suit le dossier : l’avocat qui le reprend et la direction y ont accès ; invisibles pour le client.</p></div><button class="btn btn-sm" id="nt-new">Nouvelle note</button></div>
-      <div class="nd-layout"><aside class="nd-side card"><label class="lib-search" style="margin:0 0 10px"><span class="sr-only">Rechercher</span><input type="search" id="nd-q" placeholder="Dossier, client, objet…" autocomplete="off"></label><nav id="nd-list"></nav></aside>
+      <div class="nd-layout"><aside class="nd-side card"><label class="lib-search" style="margin:0 0 10px"><span class="sr-only">Rechercher</span><input type="search" id="nd-q" placeholder="Nom du dossier, numéro, client…" autocomplete="off"></label>
+        <div class="nd-filters"><select class="input" id="nd-st" aria-label="État du dossier"><option value="">Tous les dossiers</option><option value="open">En cours</option><option value="closed">Archivés (clôturés)</option></select>
+          <select class="input" id="nd-tag" aria-label="Catégorie de note"><option value="">Toutes les catégories</option>${NOTE_TAGS.map(t => `<option value="${t.key}">${t.icon} ${esc(t.label)}</option>`).join('')}</select></div>
+        <nav id="nd-list"></nav></aside>
       <section class="nd-main" id="nd-main"></section></div>`;
     const side = () => {
-      const q = filter.toLowerCase();
-      const list = groups.filter(g => !q || `${g.number} ${g.title} ${g.client} ${g.notes.map(n => n.title).join(' ')}`.toLowerCase().includes(q));
+      const q = norm(filter);
+      // Recherche sur le nom du dossier, son numéro, le client et l'objet des notes ; filtres état et catégorie
+      const list = groups.filter(g => (!q || norm(`${g.number} ${g.title} ${g.client} ${g.notes.map(n => n.title).join(' ')}`).includes(q))
+        && (!state || (g.number !== '__libre' && (state === 'closed' ? g.closed : !g.closed)))
+        && (!tag || g.notes.some(n => tagged(n, tag))));
       $('#nd-list', p).innerHTML = list.map(g => `<button type="button" class="nd-item${g.number === sel ? ' is-on' : ''}${g.closed ? ' is-closed' : ''}" data-sel="${esc(g.number)}">
-          <span class="nd-top"><b>${g.number === '__libre' ? 'Notes libres' : esc(g.number)}</b><span class="nd-count" title="Notes">${g.notes.length}</span></span>
+          <span class="nd-top"><b>${g.number === '__libre' ? 'Notes libres' : esc(g.number)}</b><span class="nd-count" title="Notes">${tag ? `${g.notes.filter(n => tagged(n, tag)).length}/` : ''}${g.notes.length}</span></span>
           <span class="nd-title">${g.number === '__libre' ? 'Sans dossier' : esc(g.title || '')}</span>
-          ${g.number === '__libre' ? '' : `<span class="nd-sub">${esc(g.client || '—')}${g.status ? ` · ${g.closed ? 'Clôturé' : esc(statusLabel(g.status))}` : ''}</span>`}</button>`).join('') || '<p class="muted">Aucun dossier.</p>';
+          ${g.number === '__libre' ? '' : `<span class="nd-sub">${esc(g.client || '—')}${g.status ? ` · ${g.closed ? 'Clôturé' : esc(statusLabel(g.status))}` : ''}</span>`}</button>`).join('') || `<p class="muted">${filter || state || tag ? 'Aucun dossier ne correspond.' : 'Aucun dossier.'}</p>`;
       $$('[data-sel]', p).forEach(b => b.onclick = () => { sel = b.dataset.sel; sessionStorage.setItem('notes_sel', sel); side(); main(); });
     };
     const main = async () => {
@@ -154,8 +165,8 @@ const loaders = {
       if (!g) { m.innerHTML = ''; return; }
       if (g.number === '__libre') {
         m.innerHTML = `<div class="card nd-head"><h3 style="margin:0">Notes libres</h3><p class="muted" style="margin:6px 0 0">Notes qui ne sont versées à aucun dossier. Ouvrez un dossier depuis une note quand l’affaire se confirme.</p></div>
-          ${g.notes.length ? g.notes.map(card).join('') : '<div class="empty"><h3>Aucune note libre</h3></div>'}`;
-        bind(m); return;
+          ${g.notes.length ? `${notesBar(g)}<div id="nd-notes"></div>` : '<div class="empty"><h3>Aucune note libre</h3></div>'}`;
+        drawNotes(g, m); return;
       }
       m.innerHTML = '<span class="loader">Chargement du dossier</span>';
       const d = await api(`/cases/${encodeURIComponent(g.number)}`).catch(() => null);
@@ -169,15 +180,31 @@ const loaders = {
           <div class="nd-kpis"><span><b>${g.notes.length}</b> note${g.notes.length > 1 ? 's' : ''}</span><span><b>${(d?.events || []).length}</b> étape${(d?.events || []).length > 1 ? 's' : ''} de suivi</span><span><b>${(d?.contracts || []).length + (d?.documents || []).length}</b> document${(d?.contracts || []).length + (d?.documents || []).length > 1 ? 's' : ''}</span><span><b>${upcoming.length}</b> rendez-vous à venir</span></div>
           <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:12px">${g.closed ? '' : `<button type="button" class="btn btn-sm" data-new-in="${esc(g.number)}">Nouvelle note pour ce dossier</button>`}<a class="btn btn-ghost btn-sm" href="/dossier.html?n=${encodeURIComponent(g.number)}">Ouvrir le dossier complet</a>${k?.client_id ? `<button type="button" class="btn btn-ghost btn-sm" data-fiche-client="${k.client_id}">Fiche du client</button>` : ''}</div></div>
         <div class="nd-cols">
-          <div><h3 class="nd-h">Notes de préparation</h3>${g.notes.length ? g.notes.map(card).join('') : `<div class="empty"><h3>Aucune note sur ce dossier</h3><p>${g.closed ? 'Dossier clôturé.' : 'Rédigez la première note de préparation.'}</p></div>`}</div>
+          <div><h3 class="nd-h">Notes de préparation</h3>${g.notes.length ? `${notesBar(g)}<div id="nd-notes"></div>` : `<div class="empty"><h3>Aucune note sur ce dossier</h3><p>${g.closed ? 'Dossier clôturé.' : 'Rédigez la première note de préparation.'}</p></div>`}</div>
           <aside><h3 class="nd-h">Suivi du dossier</h3>
             ${upcoming.length ? `<div class="card nd-box"><p class="note-k" style="margin:0 0 6px">Rendez-vous</p>${upcoming.map(a => `<p style="margin:0 0 4px">📅 ${esc(fmtDay(a.date))} à ${esc(a.time)}${a.status !== 'confirme' ? ` <span class="pill s-attente_docs">${a.status === 'convocation' ? 'Convocation envoyée' : 'Report demandé'}</span>` : ''}<br><span class="muted">${esc(a.reason || '')}</span></p>`).join('')}</div>` : ''}
             ${(d?.contracts || []).length ? `<div class="card nd-box"><p class="note-k" style="margin:0 0 6px">Contrats et actes</p>${d.contracts.map(x => `<p style="margin:0 0 4px">📄 <a href="/api/contracts/${x.id}/pdf" target="_blank" rel="noopener">${esc(x.ref)}</a> · ${esc(x.type_label || x.type || '')}</p>`).join('')}</div>` : ''}
             <ol class="nd-timeline">${(d?.events || []).slice().reverse().map(e => `<li class="${e.internal ? 'is-internal' : ''}"><span class="nd-ic">${EVT[e.type] || '•'}</span><div><p style="margin:0">${esc(e.message || statusLabel(e.to_status) || e.type)}${e.internal ? ' <span class="badge-internal">Interne</span>' : ''}</p><span class="muted" style="font-size:.8rem">${fmtDateTime(e.created_at)}${e.actor ? ` · ${esc(e.actor)}` : ''}</span></div></li>`).join('') || '<li class="muted">Aucun événement.</li>'}</ol>
           </aside></div>`;
-      bind(m);
+      drawNotes(g, m);
     };
+    // Dans un dossier : chercher dans les notes, et n'afficher qu'une catégorie (prestation, preuve, témoignage…)
+    function notesBar(g) {
+      const count = t => g.notes.filter(n => tagged(n, t)).length;
+      return `<div class="nd-notebar"><input type="search" class="input" id="nd-nq" placeholder="Chercher dans les notes du dossier…" value="${esc(nq)}" autocomplete="off" aria-label="Chercher dans les notes">
+        <div class="nd-chips" role="tablist"><button type="button" data-ntag="" aria-selected="${!tag}">Toutes <span>${g.notes.length}</span></button>${NOTE_TAGS.filter(t => count(t.key)).map(t => `<button type="button" data-ntag="${t.key}" aria-selected="${tag === t.key}">${t.icon} ${esc(t.label)} <span>${count(t.key)}</span></button>`).join('')}</div></div>`;
+    }
+    function drawNotes(g, m) {
+      const box = $('#nd-notes', m); if (!box) return bind(m);
+      const q = norm(nq), shown = g.notes.filter(n => tagged(n, tag) && (!q || norm(`${n.title} ${n.body} ${n.client} ${(n.services || []).join(' ')}`).includes(q)));
+      box.innerHTML = shown.length ? shown.map(card).join('') : `<div class="empty"><h3>Aucune note ne correspond</h3><p>${tag ? `Aucune note « ${esc(NOTE_TAG_BY_KEY[tag]?.label || tag)} »${q ? ' avec cette recherche' : ''} dans ce dossier.` : 'Changez la recherche.'}</p></div>`;
+      $$('[data-ntag]', m).forEach(b => b.onclick = () => { tag = b.dataset.ntag; $('#nd-tag', p).value = tag; $$('[data-ntag]', m).forEach(x => x.setAttribute('aria-selected', String(x === b))); side(); drawNotes(g, m); });
+      const inp = $('#nd-nq', m); if (inp && !inp.dataset.bound) { inp.dataset.bound = '1'; inp.oninput = e => { nq = e.target.value.trim(); drawNotes(g, m); }; }
+      bind(m);
+    }
     $('#nd-q', p).oninput = e => { filter = e.target.value.trim(); side(); };
+    $('#nd-st', p).onchange = e => { state = e.target.value; side(); };
+    $('#nd-tag', p).onchange = e => { tag = e.target.value; side(); main(); };
     side(); main();
     function bind(root) {
       $$('[data-new-in]', root).forEach(b => b.onclick = () => { const g = G.get(b.dataset.newIn); edit({ case_number: g.number, client: g.client || '' }); });

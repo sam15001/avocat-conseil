@@ -4,19 +4,20 @@ import { route } from '../router.mjs';
 import { json, readJson, str, int, fail } from '../http.mjs';
 import { all, get, insert, update, remove, now, nextId, addEvent, children, addChild } from '../store.mjs';
 import { assignCase, isClosed, canManageCase } from '../services.mjs';
+import { cleanTags } from '../../shared/note-tags.mjs';
 import { DOMAIN_BY_SLUG } from '../../shared/domains.mjs';
 
 // Une note rattachée à un dossier est « versée au dossier » : elle suit le dossier, pas son auteur. L'avocat qui a le
 // dossier (nouveau référent après un transfert compris) et la direction la lisent et la complètent ; chaque modification
 // est conservée (historique des versions) et tracée dans le journal interne du dossier. Dossier clôturé : note archivée,
 // en lecture seule. Une note versée au dossier ne se supprime pas (sauf direction).
-const view = (n, extra = {}) => ({ id: n.id, title: n.title, client: n.client || '', client_id: n.client_id || null, case_number: n.case_number || '', services: n.services || [], body: n.body || '',
+const view = (n, extra = {}) => ({ id: n.id, title: n.title, client: n.client || '', client_id: n.client_id || null, case_number: n.case_number || '', services: n.services || [], tags: n.tags || [], body: n.body || '',
   author_id: n.author_id, author: n.author || '', created_at: n.created_at, updated_at: n.updated_at || n.created_at, updated_by: n.updated_by || null, versions: n.versions || 0, ...extra });
 async function clean(b) {
   const active = new Map((await all('services')).filter(s => s.active).map(s => [s.name, s]));
   const services = [...new Set((Array.isArray(b.services) ? b.services : []).map(String))].filter(n => active.has(n)).slice(0, 8);
   return { title: str(b.title, 'Objet', { max: 140 }), client: str(b.client, 'Client', { max: 100, optional: true }) || '', case_number: (str(b.case_number, 'Dossier', { max: 30, optional: true }) || '').toUpperCase(),
-    services, body: str(b.body, 'Notes', { max: 12000, optional: true }) || '' };
+    services, tags: cleanTags(b.tags, services), body: str(b.body, 'Notes', { max: 12000, optional: true }) || '' };
 }
 const casesByNumber = async () => new Map((await all('cases')).map(c => [c.number, c]));
 const referents = async () => new Map((await all('users')).filter(u => u.referent_lawyer_id).map(u => [u.id, u.referent_lawyer_id]));
@@ -64,8 +65,8 @@ route('PUT', '/api/lawyer/notes/:id', async ({ req, params, user }) => {
   if (n.case_number && f.case_number !== n.case_number && user.role < 3) fail(400, `Cette note est versée au dossier ${n.case_number} : seule la direction peut la déplacer.`);
   const c = f.case_number !== n.case_number ? await linkCase(f.case_number, user, C) : a.c;
   // Version précédente conservée
-  await addChild('note_versions', n.id, { title: n.title, client: n.client || '', case_number: n.case_number || '', services: n.services || [], body: n.body || '', by: n.updated_by || n.author || '', at: n.updated_at || n.created_at });
-  await update('lawyer_notes', n.id, { ...f, services: f.services.length ? f.services : null, client_id: c?.client_id || n.client_id || null, updated_at: now(), updated_by: who(user), versions: (n.versions || 0) + 1 });
+  await addChild('note_versions', n.id, { title: n.title, client: n.client || '', case_number: n.case_number || '', services: n.services || [], tags: n.tags || [], body: n.body || '', by: n.updated_by || n.author || '', at: n.updated_at || n.created_at });
+  await update('lawyer_notes', n.id, { ...f, services: f.services.length ? f.services : null, tags: f.tags.length ? f.tags : null, client_id: c?.client_id || n.client_id || null, updated_at: now(), updated_by: who(user), versions: (n.versions || 0) + 1 });
   if (c && c !== a.c) await journal(c, user, `Note de préparation versée au dossier : « ${f.title} »`);
   else await journal(c, user, `Note de préparation mise à jour : « ${f.title} »`);
   return json({ note: view(await get('lawyer_notes', n.id)) });
