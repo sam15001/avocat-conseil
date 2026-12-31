@@ -692,6 +692,7 @@ const loaders = {
         <div style="border-top:1px solid var(--line);margin-top:18px;padding-top:18px;display:grid;grid-template-columns:minmax(0,1fr);gap:10px" class="tools-col">
           <h3 style="margin:0">Outils</h3>
           <button class="btn btn-sm" id="install-bienvenue">👋 Installer le message de bienvenue</button>
+          <button class="btn btn-sm" id="archive-cases">🗄️ Copier les dossiers clôturés dans les archives</button>
           <button class="btn btn-sm" id="install-tickets">🎫 Installer les tickets</button>
           <button class="btn btn-ghost btn-sm" id="install-cmds">Installer les commandes Discord</button>
           <button class="btn btn-ghost btn-sm" id="test-channels">Tester les salons</button>
@@ -723,6 +724,13 @@ const loaders = {
         await this.parametres(); }
       catch (err) { msg = `<p class="form-error">${esc(err.message)}</p>`; }
       $('#tools-out').innerHTML = msg;
+    });
+    $('#archive-cases').onclick = e => withLoading(e.currentTarget, async () => {
+      const out = $('#tools-out');
+      try { const r = await api('/admin/discord/case-archives', { method: 'POST' });
+        out.innerHTML = r.error ? `<p class="form-error">${r.done} dossier(s) copié(s). Arrêt : ${esc(r.error)}.</p>`
+          : `<p style="color:var(--ok)">${r.done ? `${r.done} dossier(s) copié(s) dans les archives Discord.` : 'Tous les dossiers clôturés sont déjà dans les archives.'}</p>${r.left ? `<p>Il en reste ${r.left} : cliquez à nouveau.</p>` : ''}`; }
+      catch (err) { out.innerHTML = `<p class="form-error">${esc(err.message)}</p>`; }
     });
     $('#install-tickets').onclick = e => withLoading(e.currentTarget, async () => {
       let msg;

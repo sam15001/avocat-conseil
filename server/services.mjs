@@ -1,6 +1,7 @@
 // Règles métier partagées par le site et les commandes Discord.
 import { all, get, update, insert, addEvent, now, availabilityOf } from './store.mjs';
 import { fail } from './http.mjs';
+import { getSettings } from './config.mjs';
 import { notify, dm, embeds, channelForStatus, formatDateFr } from './discord.mjs';
 import { STATUS_BY_KEY, CLOSED_STATUSES } from '../shared/domains.mjs';
 
@@ -51,10 +52,19 @@ export async function changeStatus(c, to, actor, message = null) {
   if (c.status === to) fail(400, 'Le dossier a déjà ce statut.');
   const from = c.status;
   const t = now();
-  await update('cases', c.id, { status: to, updated_at: t, closed_at: isClosed(to) ? t : null });
+  await update('cases', c.id, { status: to, updated_at: t, closed_at: isClosed(to) ? t : null, discord_archived_at: null });
   await addEvent(c.id, { actor_id: actor.id, type: 'status', from_status: from, to_status: to, message });
   const updated = { ...c, status: to, updated_at: t };
-  await notify(channelForStatus(to), embeds.statusChange(updated, from, to, c.lawyer_name, displayName(actor), message));
+  const tell = () => notify(channelForStatus(to), embeds.statusChange(updated, from, to, c.lawyer_name, displayName(actor), message));
+  // Clôture : le dossier est copié dans les archives Discord. Même salon que les dossiers clôturés : un seul message
+  let archived = false;
+  if (to === 'cloture') {
+    const { archiveChannel, archiveLater } = await import('./case-archive.mjs');
+    const dest = await archiveChannel().catch(() => null);
+    archived = !!dest && dest === (await getSettings()).channel_closed;
+    archiveLater(c.number, archived ? tell : null);
+  }
+  if (!archived) await tell();
   if (c.client_discord_id) {
     const askReview = to === 'cloture' && !c.review;
     await dm(c.client_discord_id, {

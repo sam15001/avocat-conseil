@@ -33,7 +33,7 @@ const field = (i, id) => String(i.data.components?.flatMap(r => r.components || 
 const wait = ms => new Promise(ok => setTimeout(ok, ms));
 
 // Discord limite la cadence (429) : on patiente le temps demandé puis on réessaie
-async function patient(fn) {
+export async function patient(fn) {
   let r = await fn();
   for (let i = 0; i < 2 && r?.status === 429; i++) { await wait(Math.min(5, Number(r.data?.retry_after) || 1) * 1000 + 100); r = await fn(); }
   return r;

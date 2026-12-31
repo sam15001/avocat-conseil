@@ -596,6 +596,33 @@ with sync_playwright() as p:
     check('Connexion : l’équipe n’est pas concernée', bool(api(nm_p, '/me')[1]['user'])); nm_ctx.close()
     for nm_i, nm_v in [('02', 'Tony Moretti'), ('08', 'Jade Morel'), ('09', 'Owen Price'), ('10', 'Nina Vance')]: nm(nm_v, member('5000000000000000' + nm_i, []))
     check('Bienvenue : pas de rôle si le pseudo est refusé', not messages('role:500000000000000001'))
+    print('\n[Archives Discord des dossiers]')
+    ca_ch = '300000000000000031'
+    def ca_wait(fn):
+        for _ in range(60):
+            if fn(): return True
+            time.sleep(.25)
+        return False
+    api(d, '/admin/settings', 'PUT', {'settings': {'channel_archives': ca_ch}})
+    st, ca = api(c, '/cases', 'POST', {'domain': 'affaires', 'title': 'Dossier à archiver', 'description': 'Un litige avec un fournisseur, à régler rapidement.'}); ca_n = ca['case']['number']
+    ca_b64 = 'cGllY2U='
+    ca_p1 = api(d, f'/cases/{ca_n}/documents', 'POST', {'filename': 'facture.txt', 'mime': 'text/plain', 'data': ca_b64, 'label': 'Facture'})
+    ca_p2 = api(d, f'/cases/{ca_n}/documents', 'POST', {'filename': 'secret.txt', 'mime': 'text/plain', 'data': ca_b64, 'label': 'Pièce secrète', 'internal': True})
+    api(d, f'/cases/{ca_n}/notes', 'POST', {'body': 'Note confidentielle'})
+    check('Archives : dossier de test prêt', ca_p1[0] == 201 and ca_p2[0] == 201, (ca_p1, ca_p2))
+    check('Archives : rien avant la clôture', not messages(ca_ch))
+    st, _x = api(d, f'/cases/{ca_n}/status', 'POST', {'status': 'cloture', 'message': 'Accord trouvé.'})
+    ca_ok = ca_wait(lambda: any('copié dans les archives' in (e['message'] or '') for e in api(d, f'/cases/{ca_n}')[1]['events']))
+    ca_f = [m['file']['filename'] for m in messages(ca_ch) if m.get('file')]
+    check('Archives : clôture sur le site → fiche et pièce copiées, pièce interne exclue', st == 200 and ca_ok and ca_f == [f'dossier-{ca_n}.txt', 'facture.txt'], ca_f)
+    check('Archives : motif de clôture affiché', 'Accord trouvé.' in messages(ca_ch)[0]['embeds'][0]['description'])
+    st, ca_r = api(d, '/admin/discord/case-archives', 'POST')
+    check('Archives : rattrapage des anciens dossiers clôturés', st == 200 and not ca_r.get('error') and ca_r['left'] == 0, ca_r)
+    ca_c = len(messages(ca_ch)); ca_r2 = api(d, '/admin/discord/case-archives', 'POST')[1]
+    check('Archives : pas de doublon au second clic', ca_r2['done'] == 0 and len(messages(ca_ch)) == ca_c, ca_r2)
+    check('Archives : rattrapage réservé à la direction', api(c, '/admin/discord/case-archives', 'POST')[0] in (401, 403))
+    api(d, '/admin/settings', 'PUT', {'settings': {'channel_archives': ''}})
+
     print('\n[Tickets Discord]')
     T_CIT, T_AV, T_OUT = member('500000000000000002', [], 'tony_m'), member('500000000000000004', ['400000000000000001'], 'harvey'), member('599999999999999998', [], 'inconnu')
     tk_tick = lambda cid, tk_who, vals=None, t=3: interaction({'type': 5 if vals is not None else t, 'member': tk_who, 'data': {'custom_id': cid, 'components': [{'components': [{'custom_id': k, 'value': v}]} for k, v in (vals or {}).items()]}})

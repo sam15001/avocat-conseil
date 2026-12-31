@@ -525,6 +525,9 @@ route('GET', '/api/admin/discord/permissions', async () => {
     perms: BOT_PERMS.map(([key, b, label]) => ({ key, label, ok: admin || (bits & b) === b })) });
 }, { auth: 3 });
 
+// Dossiers déjà clôturés (ou dont la copie a échoué) → salon des archives
+route('POST', '/api/admin/discord/case-archives', async () => json(await (await import('../case-archive.mjs')).archivePending()), { auth: 3 });
+
 // Bienvenue : message avec le bouton « Donner mon nom »
 route('POST', '/api/admin/discord/bienvenue', async () => {
   const r = await (await import('../welcome-name.mjs')).installWelcome();
