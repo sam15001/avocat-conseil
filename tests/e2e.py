@@ -72,7 +72,7 @@ with sync_playwright() as p:
     browser = p.chromium.launch(executable_path='/usr/bin/google-chrome', args=['--no-sandbox'])
     _new_ctx = browser.new_context
     def _ctx_open(*a_, **k_):
-        cx_ = _new_ctx(*a_, **k_); cx_.add_init_script("try { if (!sessionStorage.getItem('e2e-folds')) { localStorage.setItem('dossier_folds', 'open'); sessionStorage.setItem('e2e-folds', '1'); } } catch (e) {}"); return cx_
+        cx_ = _new_ctx(*a_, **k_); cx_.add_init_script("try { if (!sessionStorage.getItem('e2e-folds')) { localStorage.setItem('dossier_folds', 'open'); localStorage.setItem('dossier_view', 'all'); sessionStorage.setItem('e2e-folds', '1'); } } catch (e) {}"); return cx_
     browser.new_context = _ctx_open
     mock('/mock/messages', 'DELETE')
 
@@ -505,14 +505,22 @@ with sync_playwright() as p:
     check('Administration : menu rangé par thèmes', caps_[:4] == ['pilotage', 'activité du cabinet', 'équipe', 'site et catalogue'], caps_)
     d.goto(BASE + '/espace-avocat.html'); d.wait_for_selector('.dash-side .side-link')
     check('Espace avocat (direction) : raccourcis « Gestion du cabinet »', d.locator('.dash-side a[href="/administration.html#comptabilite"]').count() == 1 and d.locator('.dash-side a[href="/administration.html#dossiers"]').count() == 1)
-    # Page dossier épurée : sommaire, sections secondaires repliées par défaut
+    # Page dossier en onglets : une section à la fois, « Tout voir » pour la page complète
     fx_ = _new_ctx(viewport={'width': 1440, 'height': 900}, storage_state={**a1.context.storage_state(), 'origins': []}).new_page()
-    fx_.goto(f'{BASE}/dossier.html?n={num}'); fx_.wait_for_selector('.dos-toc')
-    check('Dossier : sommaire cliquable (pièces, contrats, courriers, historique, gestion, notes)', fx_.locator('.dos-toc a').count() == 6)
-    check('… Honoraires et notes de préparation repliés, « Archives » ouvert sur un dossier clôturé non publié', fx_.evaluate("[...document.querySelectorAll('details.fold')].map(d => d.open)") == [False, False, True], fx_.evaluate("[...document.querySelectorAll('details.fold')].map(d => d.querySelector('b').textContent + ':' + d.open)"))
-    fx_.screenshot(path=f'{SHOTS}/82-dossier-epure.png', full_page=True)
-    fx_.click('#folds-all'); fx_.wait_for_timeout(150)
-    check('… « Tout déplier » ouvre toutes les sections', fx_.evaluate("[...document.querySelectorAll('details.fold')].every(d => d.open)"))
+    fx_.goto(f'{BASE}/dossier.html?n={num}'); fx_.wait_for_selector('.dos-tabs')
+    tabs_ = [x.inner_text().split('\n')[0].split(' ')[0] for x in fx_.query_selector_all('.dos-tabs [data-view]')]
+    check('Dossier : onglets Résumé, Pièces, Documents, Notes, Gestion, Historique, Tout voir', tabs_ == ['Résumé', 'Pièces', 'Documents', 'Notes', 'Gestion', 'Historique', 'Tout'], tabs_)
+    check('… par défaut « Résumé » : exposé et informations, sans les pièces ni la gestion', fx_.is_visible('#expose') and fx_.is_visible('#infos') and not fx_.is_visible('#pieces') and not fx_.is_visible('#manage'))
+    fx_.screenshot(path=f'{SHOTS}/82-dossier-onglets.png')
+    fx_.click('.dos-tabs [data-view="gestion"]'); fx_.wait_for_timeout(150)
+    check('… onglet « Gestion » : statut, honoraires et archives (dépliés)', fx_.is_visible('#manage') and fx_.is_visible('#fee-form') and not fx_.is_visible('#expose') and fx_.url.endswith('#gestion'))
+    fx_.screenshot(path=f'{SHOTS}/83-dossier-gestion.png')
+    fx_.click('.dos-tabs [data-view="all"]'); fx_.wait_for_timeout(150)
+    check('… « Tout voir » : toute la page, choix gardé au rechargement', fx_.is_visible('#pieces') and fx_.is_visible('#manage') and fx_.is_visible('#expose'))
+    fx_.goto(f'{BASE}/dossier.html?n={num}'); fx_.wait_for_selector('.dos-tabs')
+    check('… (rechargé : toujours « Tout voir »)', fx_.get_attribute('[data-view="all"]', 'aria-selected') == 'true')
+    fx_.goto(f'{BASE}/dossier.html?n={num}#pieces'); fx_.wait_for_selector('.dos-tabs'); fx_.wait_for_timeout(150)
+    check('… lien direct #pieces : onglet Pièces', fx_.get_attribute('[data-view="pieces"]', 'aria-selected') == 'true' and fx_.is_visible('#pieces') and not fx_.is_visible('#expose'))
     fx_.context.close()
     st, cm = api(d, '/admin/discord/commands', 'POST')
     check('Bouton « Installer les commandes Discord » (14 commandes, dont l’assistant)', st == 200 and len(cm['commands']) == 14 and '/rediger' in cm['commands'] and '/contrat' in cm['commands'] and '/convocation' in cm['commands'], cm)

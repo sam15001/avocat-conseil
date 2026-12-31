@@ -89,11 +89,10 @@ function render({ case: c, events, documents, piece_natures: NATURES = ['Autre']
     ${pendingMine ? `<div class="card" style="border-color:var(--bronze);margin-bottom:24px"><div class="card-head" style="margin:0"><div><h3 style="margin:0 0 4px">Ce dossier vous a été attribué</h3><span class="muted">Acceptez-vous la prise en charge ?</span></div>
       <div style="display:flex;gap:10px"><button class="btn btn-sm" id="accept">Accepter le dossier</button><button class="btn btn-danger btn-sm" id="refuse">Refuser</button></div></div></div>` : ''}
     <div class="card" style="margin-bottom:24px">${progress(c.status)}</div>
-    ${staff ? `<nav class="dos-toc" aria-label="Sommaire du dossier"><a href="#pieces">Pièces <b>${documents.length}</b></a><a href="#contracts">Contrats et documents <b>${contracts.length}</b></a><a href="#letters">Courriers</a><a href="#history">Historique</a><a href="#manage">Gestion</a><a href="#notes-card">Notes internes <b>${(c.notes || []).length}</b></a>
-      <button type="button" class="dos-toc-all" id="folds-all">${foldsOpen() ? 'Tout replier' : 'Tout déplier'}</button></nav>` : ''}
-    <div class="grid-main">
+    <nav class="dos-tabs" role="tablist" aria-label="Sections du dossier">${dosTabs({ c, staff, documents, contracts, events }).map(t => `<button type="button" role="tab" data-view="${t.key}">${esc(t.label)}${t.n != null ? ` <b>${t.n}</b>` : ''}</button>`).join('')}</nav>
+    <div class="grid-main" id="dos-grid">
       <div>
-        <div class="card"><h2>Exposé de la situation</h2><p style="white-space:pre-wrap;max-width:none;color:var(--paper-dim)">${esc(c.description)}</p></div>
+        <div class="card" id="expose"><h2>Exposé de la situation</h2><p style="white-space:pre-wrap;max-width:none;color:var(--paper-dim)">${esc(c.description)}</p></div>
         <div class="card" id="pieces"><div class="card-head"><h2>Pièces du dossier</h2><span style="display:flex;gap:8px;align-items:center;flex-wrap:wrap"><span class="muted">${documents.length} pièce${documents.length > 1 ? 's' : ''}</span>${staff && documents.some(d => !d.internal) ? `<a class="btn btn-ghost btn-sm" href="/api/cases/${encodeURIComponent(c.number)}/bordereau" target="_blank" rel="noopener">Bordereau PDF</a>` : ''}</span></div>
           ${documents.length ? `<ul class="list-plain pc-list" data-gallery>${[...documents].sort((a, b) => a.num - b.num).map(d => `<li class="pc-item">
             <span class="pc-num">${d.num}</span>
@@ -116,7 +115,7 @@ function render({ case: c, events, documents, piece_natures: NATURES = ['Autre']
       </div>
       <div>
         ${staff ? staffPanel(c) : ''}
-        <div class="card"><h3>Informations</h3>
+        <div class="card" id="infos"><h3>Informations</h3>
           <dl class="recap" style="border:0;margin:0">
             <div><dt>Client</dt><dd>${c.client_kind === 'entreprise' ? `${esc(c.company)}<br>${c.client_name ? `<span class="muted" style="font-size:.82rem">Entreprise représentée par ${esc(c.client_name)}</span>` : ''}` : esc(c.client_name)}</dd></div>
             <div><dt>Domaine</dt><dd>${esc(domainName(c.domain))}</dd></div>
@@ -130,7 +129,7 @@ function render({ case: c, events, documents, piece_natures: NATURES = ['Autre']
             <div><dt>Mis à jour</dt><dd>${fmtDateTime(c.updated_at)}</dd></div>
             ${c.closed_at ? `<div><dt>Clôturé le</dt><dd>${fmtDate(c.closed_at)}</dd></div>` : ''}
           </dl></div>
-        <div class="card"><div class="card-head" style="margin-bottom:8px"><h3>Rendez-vous</h3>${!closed ? (staff ? '<button class="btn btn-ghost btn-sm" id="schedule">Programmer</button>' : `<a class="btn btn-ghost btn-sm" href="/rendez-vous.html?dossier=${encodeURIComponent(c.number)}&domaine=${c.domain}${c.lawyer_id ? '&avocat=' + c.lawyer_id : ''}">Prendre rendez-vous</a>`) : ''}</div>
+        <div class="card" id="rdv"><div class="card-head" style="margin-bottom:8px"><h3>Rendez-vous</h3>${!closed ? (staff ? '<button class="btn btn-ghost btn-sm" id="schedule">Programmer</button>' : `<a class="btn btn-ghost btn-sm" href="/rendez-vous.html?dossier=${encodeURIComponent(c.number)}&domaine=${c.domain}${c.lawyer_id ? '&avocat=' + c.lawyer_id : ''}">Prendre rendez-vous</a>`) : ''}</div>
           ${appointments.length ? appointments.map(a => `<div class="appt" style="grid-template-columns:1fr auto"><div class="w"><b>${esc(fmtDay(a.date))} · ${esc(a.time)}</b><small>${esc(a.lawyer_name)} — ${esc(a.reason)}</small></div><span class="pill s-${a.status}">${{ confirme: 'Confirmé', annule: 'Annulé', termine: 'Terminé' }[a.status]}</span></div>`).join('') : '<p class="muted">Aucun rendez-vous lié à ce dossier.</p>'}
         </div>
         ${staff ? notesPanel(c) : ''}
@@ -234,6 +233,38 @@ function notesPanel(c) {
 }
 
 const CLOSED = ['cloture', 'refuse'];
+// ── Onglets du dossier : une section à la fois ; « Tout voir » remet la page complète (choix mémorisé sur l'appareil)
+const VIEW_KEY = 'dossier_view';
+const SECTIONS = { resume: ['#expose', '#infos', '#rdv'], pieces: ['#pieces'], docs: ['#contracts', '#letters'], notes: ['#notes-card', '#prep-notes'], gestion: ['#manage', '#fees', '#arch'], historique: ['#history'] };
+function dosTabs({ c, staff, documents, contracts, events }) {
+  return [{ key: 'resume', label: 'Résumé' }, { key: 'pieces', label: 'Pièces', n: documents.length },
+    ...(staff || contracts.length ? [{ key: 'docs', label: 'Documents', n: contracts.length + (c.letters || []).length }] : []),
+    ...(staff ? [{ key: 'notes', label: 'Notes', n: (c.notes || []).length + (c.prep_notes || []).length }, { key: 'gestion', label: 'Gestion' }] : []),
+    { key: 'historique', label: 'Historique', n: events.length }, { key: 'all', label: 'Tout voir' }];
+}
+function savedView() { try { return localStorage.getItem(VIEW_KEY) === 'all' ? 'all' : null; } catch { return null; } }
+function bindTabs() {
+  const grid = $('#dos-grid'), bar = $('.dos-tabs'); if (!grid || !bar) return;
+  const keys = [...bar.querySelectorAll('[data-view]')].map(b => b.dataset.view);
+  const secOf = el => Object.keys(SECTIONS).find(k => SECTIONS[k].some(q => el.matches(q) || el.querySelector(q)));
+  const blocks = [...grid.children].flatMap(col => [...col.children]);
+  const show = v => {
+    if (!keys.includes(v)) v = 'resume';
+    grid.closest('.wrap').classList.toggle('dos-tabbed', v !== 'all');
+    blocks.forEach(el => { el.hidden = v !== 'all' && secOf(el) !== v; });
+    if (v !== 'all') blocks.forEach(el => { if (!el.hidden && el.matches('details.fold')) el.open = true; });
+    [...grid.children].forEach(col => { col.hidden = ![...col.children].some(el => !el.hidden); });
+    grid.classList.toggle('one-col', [...grid.children].filter(col => !col.hidden).length === 1);
+    bar.querySelectorAll('[data-view]').forEach(b => b.setAttribute('aria-selected', String(b.dataset.view === v)));
+    try { if (v === 'all') localStorage.setItem(VIEW_KEY, 'all'); else localStorage.removeItem(VIEW_KEY); } catch {}
+  };
+  bar.onclick = e => { const b = e.target.closest('[data-view]'); if (b) { show(b.dataset.view); history.replaceState(null, '', location.pathname + location.search + (b.dataset.view === 'resume' ? '' : '#' + b.dataset.view)); } };
+  // Lien direct vers une section (#pieces, #gestion…) ou vers un élément qu'elle contient
+  const h = location.hash.slice(1), target = h && !keys.includes(h) ? document.getElementById(h) : null;
+  show(keys.includes(h) ? h : target ? (secOf(target.closest('#dos-grid > div > *') || target) || 'resume') : savedView() || 'resume');
+  target?.scrollIntoView();
+  window.onhashchange = () => { const k = location.hash.slice(1); if (keys.includes(k)) show(k); };
+}
 // Sections secondaires repliées : un clic sur l'intitulé les ouvre ; « Tout déplier » est mémorisé sur cet appareil
 const FOLD_KEY = 'dossier_folds';
 function foldsOpen() { try { return localStorage.getItem(FOLD_KEY) === 'open'; } catch { return false; } }
@@ -256,13 +287,7 @@ async function convokeModal(c, done) {
 }
 
 function bind(c, { documents = [], NATURES = ["Autre"], staff = false } = {}) {
-  $('#folds-all')?.addEventListener('click', e => {
-    const open = !foldsOpen();
-    try { localStorage.setItem(FOLD_KEY, open ? 'open' : 'closed'); } catch {}
-    $$('details.fold, details.pc-add').forEach(d => d.open = open); e.currentTarget.textContent = open ? 'Tout replier' : 'Tout déplier';
-  });
-  // Sommaire : ouvrir la section visée si elle est repliée
-  $$('.dos-toc a').forEach(a => a.addEventListener('click', () => { const t = $(a.getAttribute('href')); t?.closest('details')?.setAttribute('open', ''); }));
+  bindTabs();
   const reload = () => load();
   $('#arch-new')?.addEventListener('click', () => archiveModal(c, window.__archOpts, reload));
   const ff = $('#fee-form');

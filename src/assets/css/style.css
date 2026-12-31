@@ -2024,3 +2024,19 @@ details.pc-add > summary.pc-add-sum { list-style: none; display: inline-flex; al
 details.pc-add > summary.pc-add-sum::-webkit-details-marker { display: none; }
 details.pc-add[open] > summary.pc-add-sum { margin-bottom: 14px; border-style: solid; background: color-mix(in srgb, var(--bronze) 10%, transparent); }
 .contact-msg.done { opacity: .6; }
+
+/* Page dossier : onglets */
+.dos-tabs { display: flex; gap: 4px; margin: -8px 0 22px; padding: 5px; border-radius: 999px; background: var(--ink-2); box-shadow: var(--shadow); overflow-x: auto; scrollbar-width: none; position: sticky; top: calc(var(--header-h) + 8px); z-index: 20; }
+.dos-tabs::-webkit-scrollbar { display: none; }
+.dos-tabs button { flex: none; font: inherit; font-size: .9rem; padding: 9px 16px; border: 0; border-radius: 999px; background: transparent; color: var(--paper-dim); cursor: pointer; white-space: nowrap; transition: background .15s, color .15s; }
+.dos-tabs button b { margin-left: 4px; font-weight: 600; color: var(--bronze); font-size: .82rem; }
+.dos-tabs button:hover { color: var(--paper); background: color-mix(in srgb, var(--bronze) 9%, transparent); }
+.dos-tabs button[aria-selected="true"] { background: var(--bronze); color: var(--ink); font-weight: 600; }
+:root[data-theme="light"] .dos-tabs button[aria-selected="true"] { color: #fff; }
+.dos-tabs button[aria-selected="true"] b { color: inherit; opacity: .8; }
+.dos-tabs button[data-view="all"] { margin-left: auto; }
+.dos-tabbed .grid-main > div { display: flex; flex-direction: column; gap: 20px; }
+.dos-tabbed .grid-main > div > * { margin: 0 !important; }
+.grid-main.one-col { grid-template-columns: minmax(0, 1fr); }
+.grid-main.one-col > div { max-width: 920px; }
+@media (max-width: 640px) { .dos-tabs { margin-left: calc(-1 * var(--gutter) / 2); margin-right: calc(-1 * var(--gutter) / 2); } }
