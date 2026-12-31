@@ -1,5 +1,6 @@
 // Page dossier : vue citoyen et vue équipe (avocat, responsable, direction)
 import './print-gta.mjs';
+import { pieceLink } from './preview.mjs';
 import { ficheClient, ficheCompany } from './fiche.mjs';
 import { conventionParticulierModal } from './convention.mjs';
 document.addEventListener('click', e => { const v = e.target.closest?.('[data-convoke]'); if (v) import('./convocation.mjs').then(m => m.convocationModal({ clientId: +v.dataset.convoke, caseNumber: new URLSearchParams(location.search).get('n') })).then(r => { if (r?.appointment) location.reload(); }); });
@@ -69,7 +70,7 @@ function contractsCard(c, contracts, staff) {
 }
 
 function render({ case: c, events, documents, piece_natures: NATURES = ['Autre'], appointments, contracts = [], fees, archive, archive_options }) {
-  window.__archOpts = archive_options;
+  window.__archOpts = archive_options; window.__archived = !!archive;
   document.title = `${c.number} — Dominion Law Firm - Avocat & Conseil`;
   const closed = ['cloture', 'refuse'].includes(c.status);
   const staff = c.can_manage;
@@ -92,9 +93,9 @@ function render({ case: c, events, documents, piece_natures: NATURES = ['Autre']
       <div>
         <div class="card"><h2>Exposé de la situation</h2><p style="white-space:pre-wrap;max-width:none;color:var(--paper-dim)">${esc(c.description)}</p></div>
         <div class="card" id="pieces"><div class="card-head"><h2>Pièces du dossier</h2><span style="display:flex;gap:8px;align-items:center;flex-wrap:wrap"><span class="muted">${documents.length} pièce${documents.length > 1 ? 's' : ''}</span>${staff && documents.some(d => !d.internal) ? `<a class="btn btn-ghost btn-sm" href="/api/cases/${encodeURIComponent(c.number)}/bordereau" target="_blank" rel="noopener">Bordereau PDF</a>` : ''}</span></div>
-          ${documents.length ? `<ul class="list-plain pc-list">${[...documents].sort((a, b) => a.num - b.num).map(d => `<li class="pc-item">
+          ${documents.length ? `<ul class="list-plain pc-list" data-gallery>${[...documents].sort((a, b) => a.num - b.num).map(d => `<li class="pc-item">
             <span class="pc-num">${d.num}</span>
-            <div class="pc-main"><a class="doc-link" href="/api/documents/${d.id}?inline=1" target="_blank" rel="noopener">${ICON_DOC}<span>${esc(d.label || d.filename)}</span></a>
+            <div class="pc-main">${pieceLink(`/api/documents/${d.id}`, d, ICON_DOC)}
               <span class="muted pc-meta"><span class="pill pill-muted">${esc(d.nature)}</span>${d.internal ? ' <span class="badge-internal">Interne</span>' : ''}${d.fact_date ? ` · fait du ${esc(d.fact_date.split('-').reverse().join('/'))}` : ''} · ${esc(d.uploader)} · ${fmtSize(d.size)} · ajoutée le ${fmtDate(d.created_at)}${d.label ? ` · ${esc(d.filename)}` : ''}</span></div>
             ${staff ? `<span class="pc-tools"><button class="btn btn-quiet btn-sm" data-pc-edit="${d.id}">Modifier</button><button class="btn btn-quiet btn-sm" data-pc-del="${d.id}">Retirer</button></span>` : ''}</li>`).join('')}</ul>` : '<p class="muted">Aucune pièce pour le moment.</p>'}
           ${!closed || staff ? `<div class="pc-add"><h3 style="font-size:1.05rem;margin:22px 0 10px">Ajouter des pièces</h3>
@@ -164,9 +165,9 @@ function archiveCard(c, a) {
     <button class="btn btn-sm" id="arch-new">Publier aux archives</button></div>`;
 }
 
-async function archiveModal(c, opts, done) {
-  const r = await modal({ title: `Compte-rendu — ${c.number}`, wide: true, confirm: 'Publier aux archives',
-    body: `<div class="form" style="gap:14px">
+async function archiveModal(c, opts, done, intro = '') {
+  const r = await modal({ title: `Compte-rendu — ${c.number}`, wide: true, confirm: 'Publier aux archives', cancel: intro ? 'Plus tard' : 'Annuler',
+    body: `<div class="form" style="gap:14px">${intro ? `<p class="arch-intro">${intro}</p>` : ''}
       <div class="cf-grid">
         <div class="field"><label for="ar-cl">Client (nom affiché)</label><input class="input" id="ar-cl" name="client_name" maxlength="80" value="${esc(c.client_name || '')}"></div>
         <div class="field"><label for="ar-d">Date de la décision</label><input class="input" type="date" id="ar-d" name="decided_on" value="${ymd(new Date())}"></div>
@@ -305,7 +306,13 @@ function bind(c, { documents = [], NATURES = ["Autre"], staff = false } = {}) {
     if (d.status === 'cloture' && c.category === 'contrat' && !await confirmModal('Clôturer un contrat de suivi ?', `Ce dossier suit ${c.company || 'une entreprise'} en continu (contrats, documents) : il reste normalement ouvert tant que l’entreprise est cliente. Ses prochains contrats ouvriront un nouveau dossier.`, { confirm: 'Clôturer quand même', danger: true })) return;
     else if (['cloture', 'refuse'].includes(d.status) && c.category !== 'contrat' && !await confirmModal(`${STATUS_BY_KEY[d.status].label} ?`, 'Le client sera notifié de ce changement.', { confirm: 'Confirmer' })) return;
     await withLoading($('button', e.target), async () => {
-      try { await api(`/cases/${c.number}/status`, { method: 'POST', body: d }); toast(`Statut mis à jour : ${STATUS_BY_KEY[d.status].label}.`); reload(); }
+      try {
+        await api(`/cases/${c.number}/status`, { method: 'POST', body: d }); toast(`Statut mis à jour : ${STATUS_BY_KEY[d.status].label}.`);
+        // Clôture : on enchaîne sur le compte-rendu, publié dans #archives-dossiers (Discord) et sur la page Archives
+        if (d.status === 'cloture' && window.__archOpts && !window.__archived)
+          await archiveModal({ ...c, status: d.status }, window.__archOpts, () => {}, 'Dossier clôturé. Publiez maintenant son compte-rendu : il part dans le salon Discord <b>#archives-dossiers</b> et sur la page Archives. Vous pouvez aussi le faire plus tard depuis la carte « Archives » du dossier.');
+        reload();
+      }
       catch (err) { toast(err.message, 'error'); }
     });
   });

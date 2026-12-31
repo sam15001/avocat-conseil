@@ -361,7 +361,15 @@ with sync_playwright() as p:
     check('/agenda (avocat) liste ses rendez-vous', '19:30' in json.dumps(resp), resp)
 
     print('\n[10] Clôture, refus d’un avocat, statistiques, paramètres')
-    st, _ = api(a1, f'/cases/{num}/status', 'POST', {'status': 'cloture', 'message': 'Amende annulée.'})
+    # Clôture depuis le site : le compte-rendu pour #archives-dossiers est proposé dans la foulée
+    a1.goto(f'{BASE}/dossier.html?n={num}'); a1.wait_for_selector('#status-form')
+    a1.select_option('#st', 'cloture'); a1.fill('#st-msg', 'Amende annulée.')
+    a1.click('#status-form button[type=submit]'); a1.wait_for_selector('dialog[open]'); a1.click('dialog[open] button[type=submit]')
+    a1.wait_for_selector('dialog[open] .arch-intro')
+    check('Clôture sur le site → formulaire du compte-rendu (#archives-dossiers) proposé aussitôt', '#archives-dossiers' in a1.inner_text('dialog[open] .arch-intro') and a1.inner_text('dialog[open] [data-cancel]') == 'Plus tard')
+    a1.locator('dialog[open]').screenshot(path=f'{SHOTS}/81-cloture-archives.png')
+    a1.click('dialog[open] [data-cancel]'); a1.wait_for_timeout(600)
+    st = 200 if api(a1, f'/cases/{num}')[1]['case']['status'] == 'cloture' else 0
     check('Clôture → notification salon « dossiers clôturés »', st == 200 and any(num in m['embeds'][0]['title'] for m in messages(CH['closed'])))
     st, n3 = api(c2, '/cases', 'POST', {'domain': 'affaires', 'title': 'Création de ma société', 'description': 'Je souhaite créer une entreprise de taxi à Vespucci, besoin de statuts.'})
     n3 = n3['case']['number']
@@ -440,6 +448,22 @@ with sync_playwright() as p:
     check('Avocat sans Discord : attribuable (transfert du client)', api(r, f'/cases/{n3}')[1]['case']['lawyer_name'] == 'Laurent Moreau')
     check('Avocat sans Discord : absent de la liste des clients', all(x['username'] != 'Laurent Moreau' for x in api(r, '/admin/clients')[1]['clients']))
     check('Photo invalide refusée', api(r, f'/admin/lawyers/{lm}', 'PATCH', {'first_name': 'Laurent', 'last_name': 'Moreau', 'photo': {'mime': 'image/png', 'data': base64.b64encode(b'pas une image').decode()}})[0] == 400)
+    # Pièces images : aperçu sur le site (galerie), sans téléchargement ni impression GTA
+    for nm_, w_ in (('capture-1.png', 120), ('capture-2.png', 200)):
+        up_ = api(c2, f'/cases/{n3}/documents', 'POST', {'filename': nm_, 'mime': 'image/png', 'data': base64.b64encode(png(w_, 90)).decode()})
+        check(f'Pièce image {nm_} déposée par le client', up_[0] == 201, up_)
+    c2.goto(f'{BASE}/dossier.html?n={n3}'); c2.wait_for_selector('#pieces .pv-link'); c2.wait_for_timeout(600)
+    check('Pièces images : miniature affichée dans la liste', c2.locator('#pieces .pv-thumb').count() == 2 and c2.evaluate("[...document.querySelectorAll('#pieces .pv-thumb')].every(i => i.complete && i.naturalWidth > 0)"))
+    n_pages_, dls_ = len(c2.context.pages), []
+    c2.on('download', lambda d_: dls_.append(d_))
+    c2.locator('#pieces .pv-link').first.click(); c2.wait_for_selector('dialog.pv-box[open] .pv-img')
+    c2.wait_for_function("document.querySelector('.pv-img').complete && document.querySelector('.pv-img').naturalWidth > 0")
+    check('… clic : aperçu sur la page (pas de nouvel onglet ni de téléchargement)', len(c2.context.pages) == n_pages_ and not dls_ and c2.evaluate("document.querySelector('.pv-img').naturalWidth") == 120 and '1 / 2' in c2.inner_text('.pv-count'))
+    c2.screenshot(path=f'{SHOTS}/80-apercu-image.png')
+    c2.keyboard.press('ArrowRight'); c2.wait_for_function("document.querySelector('.pv-img').naturalWidth === 200")
+    check('… flèche → : image suivante', '2 / 2' in c2.inner_text('.pv-count'))
+    c2.keyboard.press('Escape'); c2.wait_for_timeout(200)
+    check('… Échap ferme l’aperçu', c2.locator('dialog.pv-box').count() == 0)
     check('Prénom et nom obligatoires', api(r, '/admin/lawyers', 'POST', {'first_name': '', 'last_name': 'Seul'})[0] == 400)
     check('E-mail invalide refusé', api(r, '/admin/lawyers', 'POST', {'first_name': 'A', 'last_name': 'B', 'email': 'pas-un-mail'})[0] == 400)
     st, _ = api(r, f'/admin/lawyers/{lm}', 'PATCH', {'first_name': 'Laurent', 'last_name': 'Moreau', 'title': 'Associé fondateur', 'discord_id': '500000000000000099', 'show_contact': False})

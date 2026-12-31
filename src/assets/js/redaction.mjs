@@ -1,6 +1,7 @@
 // Rédaction libre (espace avocat) : courrier, mise en demeure, note, conclusions… composés section par section
 // (un titre + un détail). Hors catalogue des modules : pas de prix ni de signature des parties, seulement un PDF
 // aux couleurs du cabinet, signé par l'avocat. Le brouillon en cours est gardé dans le navigateur à chaque frappe.
+import { pieceLink } from './preview.mjs';
 import { api, $, $$, esc, toast, confirmModal, modal, fmtDateTime, fmtSize, ymd, dropzone, uploadTo, ICON_DOC } from './app.mjs';
 
 const LOCAL = 'redaction_draft';
@@ -114,8 +115,8 @@ export async function redactionPanel(p, me) {
     const list = d.pieces || [], base = `/lawyer/letters/${d.id}/pieces`;
     box.innerHTML = `<div class="card-head" style="margin-bottom:8px"><h2 style="font-size:1.3rem;margin:0">Pièces jointes</h2><span class="muted">${list.length} pièce${list.length > 1 ? 's' : ''}</span></div>
       <p class="hint" style="margin:0 0 10px">Elles sont listées à la fin du PDF, puis reproduites en annexe (images PNG/JPG, PDF et textes).</p>
-      ${list.length ? `<ul class="list-plain pc-list">${list.map(x => `<li class="pc-item"><span class="pc-num">${x.num}</span>
-        <div class="pc-main"><a class="doc-link" href="/api${base}/${x.id}?inline=1" target="_blank" rel="noopener">${ICON_DOC}<span>${esc(x.label || x.filename)}</span></a>
+      ${list.length ? `<ul class="list-plain pc-list" data-gallery>${list.map(x => `<li class="pc-item"><span class="pc-num">${x.num}</span>
+        <div class="pc-main">${pieceLink(`/api${base}/${x.id}`, x, ICON_DOC)}
           <span class="muted pc-meta"><span class="pill pill-muted">${esc(x.nature)}</span>${x.fact_date ? ` · fait du ${esc(x.fact_date.split('-').reverse().join('/'))}` : ''} · ${fmtSize(x.size)}${x.label ? ` · ${esc(x.filename)}` : ''}</span></div>
         <span class="pc-tools"><button type="button" class="btn btn-quiet btn-sm" data-pe="${x.id}">Modifier</button><button type="button" class="btn btn-quiet btn-sm" data-pd="${x.id}">Retirer</button></span></li>`).join('')}</ul>` : ''}
       <div class="form-row" style="gap:12px;margin-top:14px"><div class="field"><label for="rp-n">Nature</label><select class="input" id="rp-n">${natures.map(n => `<option>${esc(n)}</option>`).join('')}</select></div>
