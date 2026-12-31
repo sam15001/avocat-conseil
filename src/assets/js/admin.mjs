@@ -12,7 +12,7 @@ import { SECTORS, SECTOR_BY_KEY } from './sectors.mjs';
 const app = $('#app');
 const me = await requireRole(2, app);
 
-const TABS = [['tableau', 'Tableau de bord', 'dashboard'], ['dossiers', 'Dossiers', 'folder'], ['rendez-vous', 'Rendez-vous', 'calendar'], ['avocats', 'Avocats', 'scales'], ['prestations', 'Prestations', 'briefcase'], ['entreprises', 'Entreprises', 'building'], ['contrats', 'Contrats', 'pen'], ['comptabilite', 'Comptabilité', 'coins'],
+const TABS = [['tableau', 'Tableau de bord', 'dashboard'], ['dossiers', 'Dossiers', 'folder'], ['rendez-vous', 'Rendez-vous', 'calendar'], ['avocats', 'Avocats', 'scales'], ['prestations', 'Prestations', 'briefcase'], ['textes', 'Textes', 'note'], ['entreprises', 'Entreprises', 'building'], ['contrats', 'Contrats', 'pen'], ['comptabilite', 'Comptabilité', 'coins'],
   ['clients', 'Clients', 'users'], ['candidatures', 'Candidatures', 'inbox'], ['messages', 'Messages', 'message'], ['actualites', 'Actualités', 'news'], ['photos', 'Photos du site', 'camera'],
   ...(me?.role >= 3 ? [['parametres', 'Paramètres', 'settings']] : [])];
 
@@ -25,7 +25,7 @@ function render() {
     nav: TABS.map(([key, label, icon]) => ({ key, label, icon }))
   });
   const titles = Object.fromEntries(TABS.map(([k, l]) => [k, l]));
-  const subs = { tableau: "Vue d'ensemble du cabinet", dossiers: 'Recherche, filtres et attribution', 'rendez-vous': 'Agenda de tous les avocats', avocats: 'Fiches, coordonnées, photos et accès', prestations: 'Catalogue et tarifs, par module',
+  const subs = { tableau: "Vue d'ensemble du cabinet", dossiers: 'Recherche, filtres et attribution', 'rendez-vous': 'Agenda de tous les avocats', avocats: 'Fiches, coordonnées, photos et accès', prestations: 'Catalogue et tarifs, par module', textes: 'Présentation, appel, rendez-vous, proposition : le texte s’écrit seul',
     clients: 'Comptes citoyens et historique', candidatures: 'Candidatures reçues depuis la page Recrutement', messages: 'Messages du formulaire de contact', actualites: 'Articles publiés sur le site', comptabilite: 'Semaine fiscale du dimanche 12 h au dimanche 12 h : recettes, impôt au barème, paies, bénéfice net', contrats: 'Contrats de travail rédigés sur le site ou sur Discord (/contrat)', entreprises: 'Entreprises clientes, secteur d’activité et représentants', photos: 'Locaux, bureaux, tribunal : vos propres photos', parametres: 'Salons et rôles Discord' };
   tabs(app, name => { $('.dash-head h1').textContent = titles[name]; $('.dash-head .sub').textContent = subs[name]; return loaders[name](); });
 }
@@ -70,6 +70,7 @@ const getLawyers = async (fresh) => (lawyersCache && !fresh) ? lawyersCache : (l
 let compSub = 'bilan';
 const brRow = b => `<div class="cp-br"><input class="input" data-money inputmode="numeric" value="${b.from === '' ? '' : fmtDots(b.from)}" aria-label="De"><input class="input" data-money inputmode="numeric" value="${b.to == null ? '' : fmtDots(b.to)}" placeholder="au-delà" aria-label="À"><input class="input" inputmode="decimal" value="${b.rate}" aria-label="Taux %"><button type="button" class="btn btn-quiet btn-sm" data-br-del aria-label="Supprimer la tranche">×</button></div>`;
 const loaders = {
+  async textes() { const { textesPanel } = await import('./textes.mjs'); await textesPanel(panel('textes'), { me, lawyers: await getLawyers() }); },
   async tableau() {
     const p = panel('tableau');
     p.innerHTML = '<span class="loader">Chargement</span>';
