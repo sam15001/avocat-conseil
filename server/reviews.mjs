@@ -3,7 +3,7 @@
 // Secret professionnel : l'avis public ne dit ni le numéro ni le domaine du dossier, et le client reste anonyme sauf s'il dit oui.
 import { all, get, insert, update, addEvent, rtdb } from './store.mjs';
 import { discordFetch, dm, notify } from './discord.mjs';
-import { getSettings } from './config.mjs';
+import { getSettings, invalidateSettings } from './config.mjs';
 import { getCase } from './services.mjs';
 import { ensureChannel, patient, refusal } from './tickets.mjs';
 import { fail } from './http.mjs';
@@ -95,6 +95,20 @@ export async function installReviews() {
   await discordFetch(`/channels/${ch.id}/pins/${r.data.id}`, { method: 'PUT' }).catch(() => null);
   await rtdb.put('meta/review_panel', { channel_id: ch.id, message_id: r.data.id });
   return { ok: true, created: true };
+}
+
+// Une fois : relie le salon des avis indiqué par la direction (1er janvier 2027) et y publie le message permanent.
+// Salon introuvable ou refus de Discord : rien n'est changé, nouvel essai au prochain démarrage.
+const CABINET_REVIEWS = '1567635642324754452';
+export async function connectReviews() {
+  const guild = process.env.DISCORD_GUILD_ID;
+  if (!guild || !process.env.DISCORD_BOT_TOKEN || await rtdb.get('meta/reviews_channel_v')) return;
+  const list = await discordFetch(`/guilds/${guild}/channels`);
+  if (!Array.isArray(list.data) || !list.data.some(c => c.id === CABINET_REVIEWS && [0, 5].includes(c.type))) return;
+  if (!(await rtdb.txn('meta/reviews_channel_v', v => (v ? undefined : 1))).committed) return;
+  await rtdb.put('tables/settings/channel_reviews', CABINET_REVIEWS); invalidateSettings();
+  const r = await installReviews().catch(e => ({ ok: false, reason: e.message }));
+  if (!r.ok) { console.error('[avis] installation', r.reason); await rtdb.put('meta/reviews_channel_v', null); }
 }
 
 // ── Relance (tâche quotidienne) : une seule par affaire, de 2 à 30 jours après la clôture, un seul message par client

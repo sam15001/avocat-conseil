@@ -1,5 +1,6 @@
 // Contenu de départ, inséré une seule fois dans une base Firebase vide :
 // catalogue des prestations (module pénal + actes) et 3 actualités d'exemple.
+import { waitUntil } from '@vercel/functions';
 import { rtdb } from './store.mjs';
 import { seedServiceRows, DOC_MODULES, DOMAINS } from '../shared/domains.mjs';
 import { all, insert } from './store.mjs';
@@ -47,6 +48,7 @@ export async function ensureSeeded() {
   await travisCase();
   done = true;
   import('./legal-news.mjs').then(m => m.announceLegalNews()).catch(() => null);
+  waitUntil(import('./reviews.mjs').then(m => m.connectReviews()).catch(e => console.error('[avis]', e.message)));
 }
 
 // Une fois : note de préparation du dossier Travis Miller (PPA saisi en DEFCON 2), dans « Mes notes » de Michael Castellano
