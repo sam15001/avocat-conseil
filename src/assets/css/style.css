@@ -2055,3 +2055,4 @@ details.pc-add[open] > summary.pc-add-sum { margin-bottom: 14px; border-style: s
 .news-sources ul { margin: 0; padding-left: 18px; }
 .news-auto-note { margin-top: 20px; font-size: .84rem; color: var(--muted); font-style: italic; }
 .article-body h2 { font-family: var(--sans); font-weight: 600; font-size: 1.3rem; margin: 32px 0 10px; }
+.news-ia { margin-top: 6px; font-size: .75rem; color: var(--muted); text-align: right; }
