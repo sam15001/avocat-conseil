@@ -72,10 +72,11 @@ export async function reviewComponent(interaction) {
 }
 
 // ── Message permanent de #avis : note moyenne et bouton
+const MIN_AVERAGE = 5; // en dessous, une moyenne n'est pas représentative, bonne ou mauvaise
 async function panel() {
   const list = await all('reviews'), n = list.length, avg = n ? list.reduce((t, r) => t + Number(r.rating), 0) / n : 0;
   return { allowed_mentions: { parse: [] }, embeds: [{ color: GOLD, title: '⭐ Avis de nos clients', description: [
-    ...(n ? [`**${avg.toFixed(1).replace('.', ',')} / 5** ${stars(Math.round(avg))} — ${n} avis`, ''] : []),
+    ...(n >= MIN_AVERAGE ? [`**${avg.toFixed(1).replace('.', ',')} / 5** ${stars(Math.round(avg))} — ${n} avis`, ''] : []),
     'Votre affaire avec le cabinet est terminée ? Donnez votre avis en un clic.', '', 'Votre avis est **anonyme**, sauf si vous choisissez d’afficher votre nom.'].join('\n'), footer: FOOT }], components: reviewButton('open') };
 }
 async function refreshPanel() {
@@ -102,6 +103,8 @@ export async function installReviews() {
 const CABINET_REVIEWS = '1567635642324754452';
 export async function connectReviews() {
   const guild = process.env.DISCORD_GUILD_ID;
+  // Une fois : message déjà publié remis à jour (moyenne affichée à partir de 5 avis)
+  if (guild && process.env.DISCORD_BOT_TOKEN && await rtdb.get('meta/review_panel') && !(await rtdb.get('meta/review_panel_v')) && (await refreshPanel())?.ok) await rtdb.put('meta/review_panel_v', 2);
   if (!guild || !process.env.DISCORD_BOT_TOKEN || await rtdb.get('meta/reviews_channel_v')) return;
   const list = await discordFetch(`/guilds/${guild}/channels`);
   if (!Array.isArray(list.data) || !list.data.some(c => c.id === CABINET_REVIEWS && [0, 5].includes(c.type))) return;

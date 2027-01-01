@@ -978,7 +978,7 @@ with sync_playwright() as p:
     check('Avis : anonyme par défaut, ni domaine ni numéro de dossier en public', 'anonyme' in json.dumps(pub[0], ensure_ascii=False) and rnum not in json.dumps(pub[0]) and 'Domaine' not in json.dumps(pub[0]), pub)
     st, ri_ = api(d, '/admin/discord/reviews', 'POST')
     pan_ = [m for x in mock('/mock/guild-channels')['channels'] if x['name'].endswith('avis') for m in messages(x['id']) if 'Avis de nos clients' in m['embeds'][0]['title']]
-    check('Avis : message permanent avec note moyenne et bouton', st == 200 and ri_['created'] and len(pan_) == 1 and '3,5 / 5' in pan_[0]['embeds'][0]['description'] and 'review:open' in json.dumps(pan_[0]), (ri_, pan_))
+    check('Avis : message permanent avec bouton, moyenne masquée sous 5 avis', st == 200 and ri_['created'] and len(pan_) == 1 and '/ 5' not in pan_[0]['embeds'][0]['description'] and 'review:open' in json.dumps(pan_[0]), (ri_, pan_))
     check('Avis : réinstaller ne duplique pas', not api(d, '/admin/discord/reviews', 'POST')[1]['created'])
     rno_ = interaction({'type': 3, 'member': member('599999999999999996', []), 'data': {'custom_id': 'review:open'}})
     check('Avis : bouton refusé à qui n’a pas d’affaire terminée', rno_['type'] == 4 and rno_['data']['flags'] == 64, rno_)
