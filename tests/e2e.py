@@ -516,6 +516,13 @@ with sync_playwright() as p:
     pb_ = api(a1, '/lawyer/pro-bono')[1]['entries'][0]
     check('… annulable par son auteur pendant la semaine', api(c, f"/lawyer/pro-bono/{pb_['id']}", 'DELETE')[0] == 403 and api(a1, f"/lawyer/pro-bono/{pb_['id']}", 'DELETE')[0] == 200 and api(d, '/admin/compta')[1]['report']['revenue']['fees'] == fees_before_)
     api(a1, '/lawyer/pro-bono', 'POST', {})
+    import datetime as _dt
+    _today = _dt.datetime.now(_dt.timezone(_dt.timedelta(hours=1))).date()
+    check('Pro bono daté : pas de date future', api(a1, '/lawyer/pro-bono', 'POST', {'date': str(_today + _dt.timedelta(days=2))})[0] == 400)
+    check('… un avocat ne peut pas antidater une semaine passée', api(a1, '/lawyer/pro-bono', 'POST', {'date': str(_today - _dt.timedelta(days=9))})[0] == 403)
+    st, pbd_ = api(d, '/lawyer/pro-bono', 'POST', {'date': str(_today - _dt.timedelta(days=9)), 'label': 'Audience antidatée'})
+    check('… la direction peut dater dans une semaine passée non clôturée', (st == 201 and pbd_['fee']['at'].startswith(str(_today - _dt.timedelta(days=9)))) or st == 409, (st, pbd_))
+    if st == 201: api(d, f"/lawyer/pro-bono/{pbd_['fee']['id']}", 'DELETE')
     # Honoraires déclarés depuis l'espace avocat, avec la photo de la facture
     fb2_ = api(d, '/admin/compta')[1]['report']['revenue']['fees']
     check('Honoraires déclarés : photo de la facture obligatoire', api(a1, '/lawyer/fees', 'POST', {'client': 'Lucia Castellano', 'amount': '120000'})[0] == 400)
@@ -523,6 +530,9 @@ with sync_playwright() as p:
     rep2_ = api(d, '/admin/compta')[1]['report']
     check('… déclarés hors dossier : 120.000 $ en comptabilité, facture jointe', st == 201 and rep2_['revenue']['fees'] == fb2_ + 120000 and any(f['id'] == hf_['fee']['id'] and f['proof'] and f['client'] == 'Lucia Castellano' for f in rep2_['entries']['fees']), (st, hf_))
     check('… facture visible par l’auteur et la direction, pas par un autre avocat', a1.request.get(f"{BASE}/api/fees/{hf_['fee']['id']}/proof").status == 200 and d.request.get(f"{BASE}/api/fees/{hf_['fee']['id']}/proof").status == 200 and a2.request.get(f"{BASE}/api/fees/{hf_['fee']['id']}/proof").status == 404)
+    st, hd_ = api(d, '/lawyer/fees', 'POST', {'client': 'Client direction', 'amount': '10000'})
+    check('… facture facultative pour la direction', st == 201 and not hd_['fee']['proof'], (st, hd_))
+    api(d, f"/lawyer/fees/{hd_['fee']['id']}", 'DELETE')
     a1.goto(BASE + '/espace-avocat.html#honoraires'); a1.wait_for_selector('#hf-form')
     check('… onglet « Déclarer des honoraires » : formulaire et encaissements', 'Lucia Castellano' in a1.inner_text('[data-panel="honoraires"]') and a1.locator('[data-panel="honoraires"] [data-preview]').count() >= 1)
     a1.screenshot(path=f'{SHOTS}/88-declarer-honoraires.png')

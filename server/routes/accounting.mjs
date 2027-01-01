@@ -217,6 +217,19 @@ export { weekLabel };
 
 // ── Pro bono : défense rémunérée par le DOJ (50.000 $ par défaut), sans client ni dossier — saisie rapide par l'avocat
 export const PRO_BONO_DEFAULT = 50000;
+// Date de l'encaissement (pro bono, honoraires déclarés) : aujourd'hui par défaut. Un avocat ne peut dater que dans la semaine
+// fiscale en cours ; un responsable ou la direction peut antidater dans une semaine non clôturée. Jamais dans le futur.
+async function paidAt(date, user) {
+  if (!date) return now();
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(String(date)) || isNaN(Date.parse(`${date}T12:00:00Z`))) fail(400, 'Date invalide.');
+  const today = new Date().toLocaleDateString('sv-SE', { timeZone: 'Europe/Paris' });
+  if (date > today) fail(400, 'La date ne peut pas être dans le futur.');
+  if (date === today) return now();
+  const at = new Date(`${date}T12:00:00Z`).toISOString(), w = weekOf(at);
+  if (isClosedWeek(await comptaConfig(), w)) fail(409, 'Cette semaine est clôturée : impossible d’y ajouter un encaissement.');
+  if (user.role < 2 && w !== weekOf()) fail(403, 'Vous pouvez seulement dater dans la semaine en cours. Pour une semaine passée, demandez à un responsable.');
+  return at;
+}
 route('GET', '/api/lawyer/pro-bono', async ({ user }) => {
   const mine = (await all('fees')).filter(f => f.pro_bono && (f.lawyer_id === user.id || user.role >= 2)).sort((a, b) => b.at.localeCompare(a.at)).slice(0, 12);
   return json({ default_amount: PRO_BONO_DEFAULT, week: weekOf(), entries: mine.map(f => ({ ...feeView(f), mine: f.lawyer_id === user.id })) });
@@ -227,7 +240,7 @@ route('POST', '/api/lawyer/pro-bono', async ({ req, user }) => {
   const lawyer = (await all('lawyers')).find(l => l.user_id === user.id);
   const detail = str(b.label, 'Objet', { optional: true, max: 100 });
   const row = await insert('fees', { case_id: null, case_number: null, case_title: null, pro_bono: true, lawyer_id: user.id, lawyer_name: lawyer?.display_name || who(user),
-    amount, label: `Pro bono — rémunération DOJ${detail ? ` · ${detail}` : ''}`, at: now(), created_by: user.id, created_by_name: who(user), created_at: now() });
+    amount, label: `Pro bono — rémunération DOJ${detail ? ` · ${detail}` : ''}`, at: await paidAt(b.date, user), created_by: user.id, created_by_name: who(user), created_at: now() });
   return json({ ok: true, fee: feeView(row) }, 201);
 }, { auth: 1 });
 route('DELETE', '/api/lawyer/pro-bono/:id', async ({ params, user }) => {
@@ -252,18 +265,19 @@ route('GET', '/api/lawyer/fees', async ({ user }) => {
 route('POST', '/api/lawyer/fees', async ({ req, user }) => {
   const b = await readJson(req, 6 * 1024 * 1024);
   const { cleanPhotoUpload } = await import('./lawyer.mjs');
-  if (!b.proof) fail(400, 'Joignez la photo de la facture : elle sert de preuve en comptabilité.');
-  const img = cleanPhotoUpload(b.proof, 4 * 1024 * 1024);
+  // Facture obligatoire pour les avocats ; facultative pour la direction
+  if (!b.proof && user.role < 3) fail(400, 'Joignez la photo de la facture : elle sert de preuve en comptabilité.');
+  const img = b.proof ? cleanPhotoUpload(b.proof, 4 * 1024 * 1024) : null;
   const amount = money(b.amount, 'Honoraires');
   const c = b.case_number ? await getCase(String(b.case_number)) : null;
   if (b.case_number && (!c || !canManageCase(user, c))) fail(404, 'Dossier introuvable.');
   const client = c ? null : str(b.client, 'Client', { min: 2, max: 80 });
   const lawyer_id = c?.lawyer_id || user.id, lawyer = await get('lawyers', lawyer_id) || (await all('lawyers')).find(l => l.user_id === lawyer_id);
   const row = await insert('fees', { case_id: c?.id || null, case_number: c?.number || null, case_title: c?.title || null, client, lawyer_id, lawyer_name: lawyer?.display_name || who(user),
-    amount, label: str(b.label, 'Objet', { optional: true, max: 120 }) || (client ? `Honoraires — ${client}` : 'Honoraires'), proof_mime: img.mime, declared: true,
-    at: now(), created_by: user.id, created_by_name: who(user), created_at: now() });
-  await putBlob(`fee_proofs/${row.id}`, img.data.toString('base64'));
-  if (c) await addEvent(c.id, { actor_id: user.id, type: 'note', internal: true, message: `Honoraires encaissés : ${amount.toLocaleString('de-DE')} $ (${row.label}), facture jointe` });
+    amount, label: str(b.label, 'Objet', { optional: true, max: 120 }) || (client ? `Honoraires — ${client}` : 'Honoraires'), proof_mime: img?.mime || null, declared: true,
+    at: await paidAt(b.date, user), created_by: user.id, created_by_name: who(user), created_at: now() });
+  if (img) await putBlob(`fee_proofs/${row.id}`, img.data.toString('base64'));
+  if (c) await addEvent(c.id, { actor_id: user.id, type: 'note', internal: true, message: `Honoraires encaissés : ${amount.toLocaleString('de-DE')} $ (${row.label})${img ? ', facture jointe' : ''}` });
   return json({ ok: true, fee: feeRow(row) }, 201);
 }, { auth: 1 });
 route('GET', '/api/fees/:id/proof', async ({ params, user }) => {

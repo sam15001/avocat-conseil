@@ -107,7 +107,9 @@ const loaders = {
         <div class="field" id="hf-cl-f"><label for="hf-cl">Client</label><input class="input" id="hf-cl" name="client" maxlength="80" placeholder="Nom du client"></div>
         <div class="cf-grid"><div class="field"><label for="hf-a">Montant reçu ($)</label><input class="input" id="hf-a" name="amount" data-money inputmode="numeric" required placeholder="Ex. : 150.000"></div>
           <div class="field"><label for="hf-l">Objet</label><input class="input" id="hf-l" name="label" maxlength="120" placeholder="Ex. : défense audience du 31/12"></div></div>
-        <div class="field"><span class="label">Photo de la facture (obligatoire)</span>
+        <div class="field"><label for="hf-d">Date du paiement</label><input class="input" type="date" id="hf-d" name="date" value="${new Date().toLocaleDateString('sv-SE', { timeZone: 'Europe/Paris' })}" max="${new Date().toLocaleDateString('sv-SE', { timeZone: 'Europe/Paris' })}" required style="max-width:220px">
+          <p class="hint" style="margin:4px 0 0">${me.role >= 2 ? 'Une date passée range l’encaissement dans sa semaine (si elle n’est pas clôturée).' : 'Dans la semaine en cours uniquement.'}</p></div>
+        <div class="field"><span class="label">Photo de la facture (${me.role >= 3 ? 'facultative pour la direction' : 'obligatoire'})</span>
           <div class="hf-proof"><button type="button" class="btn btn-ghost btn-sm" id="hf-pick">Choisir la photo</button><input type="file" id="hf-file" accept="image/png,image/jpeg,image/webp" hidden><span class="muted" id="hf-name">Aucune photo</span></div>
           <div id="hf-prev" class="hf-prev" hidden></div></div>
         <button class="btn" type="submit">Déclarer et encaisser</button></form>
@@ -126,10 +128,10 @@ const loaders = {
     };
     f.onsubmit = async e => {
       e.preventDefault();
-      if (!proof) return toast('Joignez la photo de la facture.', 'error');
+      if (!proof && me.role < 3) return toast('Joignez la photo de la facture.', 'error');
       const d = Object.fromEntries(new FormData(f));
       await withLoading($('button[type=submit]', f), async () => {
-        try { const r = await api('/lawyer/fees', { method: 'POST', body: { case_number: d.case_number || null, client: d.client, amount: String(d.amount).replace(/\D/g, ''), label: d.label, proof } });
+        try { const r = await api('/lawyer/fees', { method: 'POST', body: { case_number: d.case_number || null, client: d.client, amount: String(d.amount).replace(/\D/g, ''), label: d.label, date: d.date, proof: proof || undefined } });
           toast(`${dollars(r.fee.amount)} déclarés : enregistrés dans la comptabilité.`); loaders.honoraires(); }
         catch (ex) { toast(ex.message, 'error'); }
       });
@@ -742,6 +744,7 @@ async function proBonoModal() {
     body: `<div class="form" style="gap:14px">
       <p class="muted" style="margin:0">Défense pro bono payée par le DOJ : pas de client à indiquer. Le montant est enregistré tout de suite dans la comptabilité de la semaine, à votre nom (commission habituelle sur les honoraires).</p>
       <div class="field"><label for="pb-a">Montant reçu ($)</label><input class="input" id="pb-a" name="amount" data-money inputmode="numeric" value="${fmtDots(default_amount)}" required></div>
+      <div class="field"><label for="pb-d">Date du paiement</label><input class="input" type="date" id="pb-d" name="date" value="${new Date().toLocaleDateString('sv-SE', { timeZone: 'Europe/Paris' })}" max="${new Date().toLocaleDateString('sv-SE', { timeZone: 'Europe/Paris' })}" required></div>
       <div class="field"><label for="pb-l">Objet (facultatif)</label><input class="input" id="pb-l" name="label" maxlength="100" placeholder="Ex. : audience du 31/12, commis d’office"></div>
       <div id="pb-list">${list()}</div></div>`,
     onOpen: d => {
@@ -749,6 +752,6 @@ async function proBonoModal() {
       d.addEventListener('click', async e => { const b = e.target.closest('[data-pb-del]'); if (!b) return;
         try { await api(`/lawyer/pro-bono/${b.dataset.pbDel}`, { method: 'DELETE' }); entries.splice(entries.findIndex(x => x.id === +b.dataset.pbDel), 1); $('#pb-list', d).innerHTML = list(); toast('Saisie annulée.'); } catch (ex) { toast(ex.message, 'error'); } });
     },
-    onSubmit: d => api('/lawyer/pro-bono', { method: 'POST', body: { amount: String(d.amount).replace(/\D/g, ''), label: d.label } }) });
+    onSubmit: d => api('/lawyer/pro-bono', { method: 'POST', body: { amount: String(d.amount).replace(/\D/g, ''), label: d.label, date: d.date } }) });
   if (r?.fee) toast(`Pro bono : ${dollars(r.fee.amount)} enregistrés dans la comptabilité.`);
 }
