@@ -574,6 +574,10 @@ route('POST', '/api/admin/discord/reviews', async () => {
   return json({ ok: true, created: r.created });
 }, { auth: 3 });
 
+// Page « Avis »
+route('GET', '/api/admin/reviews', async () => json(await (await import('../reviews.mjs')).listReviews()), { auth: 2 });
+route('POST', '/api/admin/reviews/:id/remove', async ({ req, params, user }) => json(await (await import('../reviews.mjs')).removeReview(int(params.id, 'id'), String((await readJson(req, 500)).reason || ''), user.rp_name || user.global_name || user.username)), { auth: 3 });
+
 // Bienvenue : message avec le bouton « Donner mon nom »
 route('POST', '/api/admin/discord/bienvenue', async () => {
   const r = await (await import('../welcome-name.mjs')).installWelcome();

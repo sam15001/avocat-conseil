@@ -14,10 +14,10 @@ const app = $('#app');
 const me = await requireRole(2, app);
 
 const TABS = [['tableau', 'Tableau de bord', 'dashboard'], ['dossiers', 'Dossiers', 'folder'], ['clotures', 'Dossiers clôturés', 'check'], ['rendez-vous', 'Rendez-vous', 'calendar'], ['avocats', 'Avocats', 'scales'], ['prestations', 'Prestations', 'briefcase'], ['entreprises', 'Entreprises', 'building'], ['contrats', 'Contrats', 'pen'], ['comptabilite', 'Comptabilité', 'coins'],
-  ['clients', 'Clients', 'users'], ['candidatures', 'Candidatures', 'inbox'], ['actualites', 'Actualités', 'news'], ['photos', 'Photos du site', 'camera'],
+  ['clients', 'Clients', 'users'], ['candidatures', 'Candidatures', 'inbox'], ['avis', 'Avis', 'message'], ['actualites', 'Actualités', 'news'], ['photos', 'Photos du site', 'camera'],
   ...(me?.role >= 3 ? [['parametres', 'Paramètres', 'settings']] : [])];
 // Menu rangé par thème (même logique que l'espace avocat), pour retrouver chaque outil sans chercher
-const GROUPS = [['Pilotage', ['tableau', 'comptabilite']], ['Activité du cabinet', ['dossiers', 'clotures', 'rendez-vous', 'clients', 'entreprises', 'contrats']],
+const GROUPS = [['Pilotage', ['tableau', 'comptabilite']], ['Activité du cabinet', ['dossiers', 'clotures', 'rendez-vous', 'clients', 'avis', 'entreprises', 'contrats']],
   ['Équipe', ['avocats', 'candidatures']], ['Site et catalogue', ['prestations', 'actualites', 'photos']], ['Réglages', ['parametres']]];
 
 function render() {
@@ -31,7 +31,7 @@ function render() {
   });
   const titles = Object.fromEntries(TABS.map(([k, l]) => [k, l]));
   const subs = { tableau: "Vue d'ensemble du cabinet", dossiers: 'Recherche, filtres et attribution', clotures: 'Liste et envoi dans le salon Discord des archives', 'rendez-vous': 'Agenda de tous les avocats', avocats: 'Fiches, coordonnées, photos et accès', prestations: 'Catalogue et tarifs, par module',
-    clients: 'Comptes citoyens et historique', candidatures: 'Candidatures reçues depuis la page Recrutement', messages: 'Messages du formulaire de contact', actualites: 'Articles publiés sur le site', comptabilite: 'Semaine fiscale du dimanche 12 h au dimanche 12 h : recettes, impôt au barème, paies, bénéfice net', contrats: 'Contrats de travail rédigés sur le site ou sur Discord (/contrat)', entreprises: 'Entreprises clientes, secteur d’activité et représentants', photos: 'Locaux, bureaux, tribunal : vos propres photos', parametres: 'Salons et rôles Discord' };
+    avis: 'Notes et commentaires laissés sur Discord', clients: 'Comptes citoyens et historique', candidatures: 'Candidatures reçues depuis la page Recrutement', messages: 'Messages du formulaire de contact', actualites: 'Articles publiés sur le site', comptabilite: 'Semaine fiscale du dimanche 12 h au dimanche 12 h : recettes, impôt au barème, paies, bénéfice net', contrats: 'Contrats de travail rédigés sur le site ou sur Discord (/contrat)', entreprises: 'Entreprises clientes, secteur d’activité et représentants', photos: 'Locaux, bureaux, tribunal : vos propres photos', parametres: 'Salons et rôles Discord' };
   tabs(app, name => { $('.dash-head h1').textContent = titles[name]; $('.dash-head .sub').textContent = subs[name]; return loaders[name](); });
 }
 
@@ -160,6 +160,27 @@ const loaders = {
   },
 
   // Dossiers clôturés : le salon Discord qui les reçoit, et l'état de chaque dossier
+  async avis() {
+    const p = panel('avis');
+    p.innerHTML = '<span class="loader">Chargement</span>';
+    const { reviews, count, average, min, reasons } = await api('/admin/reviews');
+    const stars = n => `<span role="img" aria-label="${n} sur 5" style="color:var(--gold);white-space:nowrap;letter-spacing:1px">${'★'.repeat(n)}${'☆'.repeat(5 - n)}</span>`;
+    const cards = reviews.map(r => `<article class="card" data-review="${r.id}" style="margin:0 0 12px${r.removed ? ';opacity:.65' : ''}">
+        <div style="display:flex;gap:12px;justify-content:space-between;align-items:baseline;flex-wrap:wrap">${stars(r.rating)}<span class="muted">${fmtDate(r.at)}</span></div>
+        <p style="margin:10px 0;overflow-wrap:anywhere">${r.comment ? esc(r.comment) : '<span class="muted">Sans commentaire.</span>'}</p>
+        <p class="muted" style="margin:0">${esc(r.client)} (${r.named ? 'nom affiché' : 'publié anonymement'}) · ${r.case_number ? `<a href="/dossier.html?n=${encodeURIComponent(r.case_number)}">${esc(r.case_number)}</a> ${esc(r.about)}` : esc(r.about)}${r.lawyer ? ` · ${esc(r.lawyer)}` : ''}</p>
+        ${r.removed ? `<p class="muted" style="margin:10px 0 0"><b>Retiré</b> par ${esc(r.removed.by || '—')} : ${esc(r.removed.reason)}</p>` : me.role >= 3 ? `<button class="btn btn-ghost btn-sm" style="margin-top:12px" data-rm-review="${r.id}">Retirer</button>` : ''}</article>`).join('');
+    p.innerHTML = `<div class="card" style="margin:0 0 20px"><h3 style="margin:0 0 6px">${average === null ? 'Aucun avis pour le moment' : `${average.toFixed(1).replace('.', ',')} / 5 · ${count} avis`}</h3>
+        <p class="muted" style="margin:0">${count < min ? `La moyenne s’affichera sur Discord à partir de ${min} avis. ` : ''}Pour demander un avis à une personne conseillée en jeu : commande <b>/avis</b> sur Discord.</p></div>${cards}`;
+    $$('[data-rm-review]', p).forEach(b => b.onclick = async () => {
+      const ok = await modal({ title: 'Retirer cet avis', confirm: 'Retirer', danger: true, body: `<p>L’avis disparaît de Discord et de la moyenne. Il reste visible ici avec le motif. Une mauvaise note d’un vrai client n’est pas un motif : contactez-le plutôt.</p>
+          <div class="field"><label for="rv-reason">Motif</label><select class="input" id="rv-reason" name="reason"><option value="">Choisir…</option>${Object.entries(reasons).map(([k, v]) => `<option value="${k}">${esc(v)}</option>`).join('')}</select></div>`,
+        onSubmit: async f => { const reason = (f.querySelector ? f : document).querySelector('#rv-reason').value; if (!reason) throw new Error('Choisissez un motif.'); return api(`/admin/reviews/${b.dataset.rmReview}/remove`, { method: 'POST', body: { reason } }); } });
+      if (!ok) return;
+      toast(ok.discord ? 'Avis retiré du site et de Discord.' : 'Avis retiré. S’il est encore dans le salon Discord, supprimez-le à la main.'); loaders.avis();
+    });
+  },
+
   async clotures() {
     const p = panel('clotures');
     p.innerHTML = '<span class="loader">Chargement</span>';
