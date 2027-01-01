@@ -7,6 +7,7 @@ import { ensureChannel, patient, refusal } from './tickets.mjs';
 import { newsImage } from './routes/public.mjs';
 
 const NAME = /actualit[eé]s?$/i;
+const DEFAULT_ID = '1588512204930416832'; // salon des actualités du Discord du cabinet, si rien n'est réglé dans Paramètres
 const call = (path, opts) => patient(() => discordFetch(path, opts));
 
 // Salon réglé, retrouvé par son nom (texte ou annonces), ou créé en lecture seule
@@ -16,7 +17,7 @@ async function newsChannel() {
   const s = await getSettings({ fresh: true });
   if (s.channel_actualites) return { ok: true, id: s.channel_actualites };
   const list = await call(`/guilds/${guild}/channels`);
-  const found = Array.isArray(list.data) ? list.data.find(c => c.type === 5 && NAME.test(String(c.name).normalize('NFC'))) : null;
+  const found = Array.isArray(list.data) ? list.data.find(c => c.id === DEFAULT_ID && [0, 5].includes(c.type)) || list.data.find(c => c.type === 5 && NAME.test(String(c.name).normalize('NFC'))) : null;
   if (found) { await rtdb.put('tables/settings/channel_actualites', found.id); invalidateSettings(); return { ok: true, id: found.id }; }
   return ensureChannel(guild, 'channel_actualites', NAME, { name: '📰-actualités', type: 0, topic: 'Les actualités du cabinet : le résumé ici, l’article complet sur le site.',
     permission_overwrites: [{ id: guild, type: 0, allow: String(1024 + 65536), deny: '2048' }, ...(app ? [{ id: app, type: 1, allow: String(1024 + 2048 + 16384 + 65536) }] : [])] });
