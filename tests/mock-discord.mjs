@@ -22,6 +22,7 @@ const messages = [];
 const inbox = {};
 const pins = [];
 const guildChannels = [];
+const threads = [];
 const permLog = [];
 
 const send = (res, status, body) => { res.writeHead(status, { 'content-type': 'application/json' }); res.end(JSON.stringify(body)); };
@@ -34,6 +35,7 @@ http.createServer(async (req, res) => {
   const p = url.pathname.replace('/api/v10', '');
 
   if (p === '/mock/next-user' && req.method === 'POST') { nextUser = JSON.parse(body).user; return send(res, 200, { ok: true }); }
+  if (p === '/mock/threads') return send(res, 200, threads);
   if (p === '/mock/guild-channels') return send(res, 200, { channels: guildChannels, perms: permLog });
   if (p === '/mock/pins') return send(res, 200, pins);
   if (p === '/mock/inbox' && req.method === 'POST') { const b = JSON.parse(body); (inbox[b.channel] ||= []).push(b.message); return send(res, 200, { ok: true }); }
@@ -94,6 +96,11 @@ http.createServer(async (req, res) => {
   const perm = p.match(/^\/channels\/(\d+)\/permissions\/(\d+)$/);
   if (perm) { permLog.push({ channel: perm[1], id: perm[2], method: req.method }); res.writeHead(204); return res.end(); }
   // Messages « reçus » dans un salon (lus par l'assistant) : POST /mock/inbox { channel, message }
+  // Fils privés (convocations)
+  const th = p.match(/^\/channels\/(\d+)\/threads$/);
+  if (th && req.method === 'POST') { const t = { id: String(710000000000000000n + BigInt(threads.length + 1)), parent: th[1], members: [], ...JSON.parse(body) }; threads.push(t); return send(res, 201, t); }
+  const tm = p.match(/^\/channels\/(\d+)\/thread-members\/(\d+)$/);
+  if (tm && req.method === 'PUT') { threads.find(t => t.id === tm[1])?.members.push(tm[2]); res.writeHead(204); return res.end(); }
   const rm = p.match(/^\/channels\/(\d+)\/messages$/);
   if (rm && req.method === 'GET') { const after = new URL(req.url, 'http://x').searchParams.get('after'); return send(res, 200, (inbox[rm[1]] || []).filter(x => !after || BigInt(x.id) > BigInt(after)).slice(-20).reverse()); }
   const m = p.match(/^\/channels\/([\w-]+)\/messages$/);

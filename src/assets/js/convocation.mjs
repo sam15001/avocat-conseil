@@ -41,7 +41,7 @@ export async function convocationModal({ clientId = null, caseNumber = null } = 
       $('#cv-p', form).onchange = e => { $('#cv-po-f', form).hidden = e.target.value !== 'Autre lieu'; };
     },
     onSubmit: x => { if (!x.client_id) throw new Error('Choisissez le client à convoquer.'); return api('/lawyer/convocations', { method: 'POST', body: x }); }
-  }).then(r => { if (r?.appointment) toast(r.dm ? 'Convocation envoyée au client sur Discord.' : 'Convocation enregistrée. Le client la verra dans son espace (pas de message Discord possible).'); return r; });
+  }).then(r => { if (r?.appointment) toast(r.dm ? 'Convocation envoyée au client sur Discord.' : 'Convocation enregistrée. Le client la verra dans son espace (pas de message Discord possible).'); if (r?.salon && !r.salon.ok) toast(`Salon #convocation : ${r.salon.why}.`, 'error'); return r; });
 }
 
 // Avocat : reporter, ou accepter le créneau proposé par le client

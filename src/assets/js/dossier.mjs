@@ -209,7 +209,7 @@ function staffPanel(c) {
     </form>
     ${!CLOSED.includes(c.status) ? `<div style="border-top:1px solid var(--line);margin-top:22px;padding-top:20px;display:grid;gap:8px">
       <button class="btn btn-ghost btn-sm" id="convoke">Convoquer le client</button>
-      <p class="hint" style="margin:0">Message privé Discord au client et annonce dans le salon des convocations.</p></div>` : ''}
+      <p class="hint" style="margin:0">Message privé Discord au client et fil privé dans #convocation, que lui seul voit avec le cabinet.</p></div>` : ''}
     ${me.role >= 2 ? `<div style="border-top:1px solid var(--line);margin-top:22px;padding-top:20px;display:grid;gap:10px">
       <button class="btn btn-ghost btn-sm" id="assign">${c.lawyer_id ? 'Réattribuer le dossier' : 'Attribuer à un avocat'}</button>
       <button class="btn btn-ghost btn-sm" id="edit">Modifier les informations</button>
@@ -281,7 +281,7 @@ async function convokeModal(c, done) {
         <div class="field"><label for="cv-t">Heure</label><input class="input" type="time" id="cv-t" name="time" required value="18:00"></div></div>
       <div class="field"><label for="cv-p">Lieu</label><input class="input" id="cv-p" name="place" required maxlength="200" value="Cabinet Dominion Law Firm, Eclipse Boulevard (angle Spanish Avenue)"></div>
       <div class="field"><label for="cv-r">Motif</label><textarea class="input" id="cv-r" name="reason" required maxlength="800" style="min-height:90px" placeholder="Ex. : signature de documents, point sur la procédure…"></textarea></div>
-      <p class="hint" style="margin:0">Le client reçoit la convocation en message privé Discord. Elle est aussi publiée dans le salon des convocations et ajoutée à l’historique du dossier.</p></div>`,
+      <p class="hint" style="margin:0">Le client reçoit la convocation en message privé Discord. Elle arrive aussi dans #convocation, dans un fil privé que les autres clients ne voient pas, et elle est ajoutée à l’historique du dossier.</p></div>`,
     onSubmit: d => api(`/cases/${c.number}/convocation`, { method: 'POST', body: d }) });
   if (r) { toast(r.dm === false ? 'Convocation enregistrée. Message privé impossible : le client est mentionné dans le salon.' : 'Convocation envoyée au client.'); done(); }
 }

@@ -16,7 +16,7 @@ export const SETTING_KEYS = {
   channel_admin:        { env: 'DISCORD_CHANNEL_ADMIN',        label: 'Salon des notifications administratives' },
   channel_welcome:      { env: 'DISCORD_CHANNEL_WELCOME',      label: 'Salon d’accueil des clients (message avec les liens du site)' },
   channel_reviews:      { env: 'DISCORD_CHANNEL_REVIEWS',      label: 'Salon des avis clients (#avis)' },
-  channel_convocations: { env: 'DISCORD_CHANNEL_CONVOCATIONS', label: 'Salon des convocations (#convocation)' },
+  channel_convocations: { env: 'DISCORD_CHANNEL_CONVOCATIONS', label: 'Salon des convocations (#convocation) : un fil privé par convocation, visible du seul client convoqué et de son avocat' },
   channel_assistant:    { env: 'DISCORD_CHANNEL_ASSISTANT',    label: 'Salons de l’assistant (le bot répond aux messages « je veux un CDI », « un rendez-vous »… ; plusieurs identifiants séparés par des virgules)' },
   channel_doc_archives: { env: 'DISCORD_CHANNEL_DOC_ARCHIVES', label: 'Salon « Mes archives » (bouton : chaque patron voit en privé les documents de ses entreprises)' },
   channel_veille:       { env: 'DISCORD_CHANNEL_VEILLE',       label: 'Salon « Nouveautés du droit » (veille LégiFrat, ping des avocats ; à défaut : salon des demandes)' },

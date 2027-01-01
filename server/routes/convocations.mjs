@@ -6,6 +6,7 @@ import { route } from '../router.mjs';
 import { json, readJson, str, int, fail } from '../http.mjs';
 import { all, get, insert, update, nextId, addEvent, now, lockSlot, unlockSlot } from '../store.mjs';
 import { dm, formatDateFr, notify } from '../discord.mjs';
+import { postConvocation, noteConvocation } from '../convocation-thread.mjs';
 import { getCase, canManageCase, displayName, isClosed } from '../services.mjs';
 import { todayInTz, nowTimeInTz } from './public.mjs';
 
@@ -36,7 +37,13 @@ const clientButtons = id => [{ type: 1, components: [
 async function tellClient(a, title, text, withButtons) {
   const u = await get('users', a.client_id);
   if (!u?.discord_id) return null;
-  return dm(u.discord_id, { color: GOLD, title, description: text }, [['Répondre dans mon espace client', '/espace-client.html#rendez-vous']], withButtons ? clientButtons(a.id) : []);
+  const sent = await dm(u.discord_id, { color: GOLD, title, description: text }, [['Répondre dans mon espace client', '/espace-client.html#rendez-vous']], withButtons ? clientButtons(a.id) : []);
+  // Même message dans #convocation, en fil privé (le même fil pour les reports)
+  const lawyer = await get('users', a.lawyer_id);
+  const salon = await postConvocation({ client: u.discord_id, lawyer: lawyer?.discord_id, name: `${who(u)} — ${formatDateFr(a.date, a.time)}`, thread: a.thread_id },
+    { embeds: [{ color: GOLD, title, description: text }], components: withButtons ? clientButtons(a.id) : [] });
+  if (salon.thread && salon.thread !== a.thread_id) await update('appointments', a.id, { thread_id: salon.thread });
+  return { ok: !!(sent?.ok ?? sent?.id), salon };
 }
 async function tellLawyer(a, title, text) {
   const l = await get('users', a.lawyer_id);
@@ -81,7 +88,7 @@ route('POST', '/api/lawyer/convocations', async ({ req, user }) => {
   const view = { ...a, case_number: caseRow?.number || null };
   await caseEvent(a, user.id, `Convocation du client le ${formatDateFr(date, time)} (${placeOf(a)}) : en attente de sa réponse`);
   const sent = await tellClient(view, '📨 Convocation — Dominion Law Firm', `${(await get('lawyers', lawyerId))?.display_name || 'Votre avocat'} vous convoque :\n\n${summary(view)}\n\nMerci de répondre : **accepter**, **demander un report** ou **refuser**.`, true);
-  return json({ appointment: { id: a.id, status: a.status }, dm: sent ? !!(sent.ok ?? sent.id) : null }, 201);
+  return json({ appointment: { id: a.id, status: a.status }, dm: sent ? sent.ok : null, salon: sent?.salon || null }, 201);
 }, { auth: 1 });
 
 // ── Client : répondre (site et Discord)
@@ -97,6 +104,7 @@ export async function respond(apptId, actorUser, b) {
     await update('appointments', a.id, { status: 'confirme', log: log(a, name, 'Convocation acceptée par le client') });
     if (caseRow && !isClosed(caseRow.status)) { await update('cases', caseRow.id, { status: 'rdv', updated_at: now() }); }
     await caseEvent(a, actorUser.id, `Convocation du ${formatDateFr(a.date, a.time)} acceptée par le client`);
+    await noteConvocation(a.thread_id, `✅ **${name}** a accepté le rendez-vous du ${formatDateFr(a.date, a.time)}.`);
     await tellLawyer(view, '✅ Convocation acceptée', `${name} a accepté :\n\n${summary(view)}`);
     return { status: 'confirme' };
   }
@@ -106,6 +114,7 @@ export async function respond(apptId, actorUser, b) {
     await update('appointments', a.id, { status: 'refuse', response: motif, log: log(a, name, `Refusé par le client : ${motif}`) });
     await unlockSlot(slotKey(a.lawyer_id, a.date, a.time));
     await caseEvent(a, actorUser.id, `Le client a refusé le rendez-vous du ${formatDateFr(a.date, a.time)} : ${motif}`);
+    await noteConvocation(a.thread_id, `❌ **${name}** a refusé le rendez-vous. Motif : ${motif}`);
     await tellLawyer(view, '❌ Convocation refusée', `${name} a refusé le rendez-vous du ${formatDateFr(a.date, a.time)}.\nMotif : ${motif}`);
     return { status: 'refuse' };
   }
@@ -116,6 +125,7 @@ export async function respond(apptId, actorUser, b) {
     await update('appointments', a.id, { status: 'report_demande', report: { by: 'client', motif, date: prop?.date || null, time: prop?.time || null, text: free, at: now() },
       log: log(a, name, `Report demandé : ${motif}${prop ? ` · proposé le ${formatDateFr(prop.date, prop.time)}` : free ? ` · ${free}` : ''}`) });
     await caseEvent(a, actorUser.id, `Le client demande le report du rendez-vous du ${formatDateFr(a.date, a.time)} : ${motif}`);
+    await noteConvocation(a.thread_id, `🔁 **${name}** demande un report. Motif : ${motif}`);
     await tellLawyer(view, '🔁 Demande de report', `${name} demande le report du rendez-vous du ${formatDateFr(a.date, a.time)}.\nMotif : ${motif}${prop ? `\nCréneau proposé : **${formatDateFr(prop.date, prop.time)}**` : ''}${free ? `\nDisponibilités : ${free}` : ''}\n\nRépondez dans votre agenda : accepter son créneau, ou proposer une autre date.`);
     return { status: 'report_demande' };
   }

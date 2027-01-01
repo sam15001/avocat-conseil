@@ -2,7 +2,8 @@
 import { all, get, update, insert, addEvent, now, availabilityOf } from './store.mjs';
 import { fail } from './http.mjs';
 import { getSettings } from './config.mjs';
-import { notify, dm, embeds, channelForStatus, formatDateFr } from './discord.mjs';
+import { waitUntil } from '@vercel/functions';
+import { notify, dm, embeds, channelForStatus, formatDateFr, linkButtons } from './discord.mjs';
 import { STATUS_BY_KEY, CLOSED_STATUSES } from '../shared/domains.mjs';
 
 export const displayName = u => u ? (u.rp_name || u.global_name || u.username) : '—';
@@ -189,7 +190,7 @@ export async function saveReview(c, clientDiscordId, rating, comment) {
 }
 
 // ── Convocation du client au cabinet (site ou /convocation)
-export async function convoke(c, actor, { date, time, place, reason }) {
+export async function convoke(c, actor, { date, time, place, reason }, { background = false } = {}) {
   if (isClosed(c.status)) fail(400, 'Ce dossier est clôturé.');
   if (!/^\d{4}-\d{2}-\d{2}$/.test(date || '') || !/^\d{2}:\d{2}$/.test(time || '')) fail(400, 'Date ou heure invalide.');
   if (new Date(`${date}T23:59:59Z`) < new Date(Date.now() - 864e5)) fail(400, 'Cette date est déjà passée.');
@@ -203,8 +204,13 @@ export async function convoke(c, actor, { date, time, place, reason }) {
   const sent = await dm(c.client_discord_id, { title: `Convocation — dossier ${c.number}`, description: `Vous êtes convoqué(e) par **Dominion Law Firm**.`,
     fields: [{ name: 'Date', value: formatDateFr(date, time), inline: true }, { name: 'Lieu', value: place, inline: true }, { name: 'Motif', value: reason }, { name: 'Convoqué par', value: by }] },
     [['Voir mon dossier', `/dossier.html?n=${c.number}`]]);
-  const ping = /^\d{15,22}$/.test(c.client_discord_id || '') ? c.client_discord_id : null;
-  await notify('convocations', embeds.convocation(v, c, c.client_name || c.company || '—', by), ping ? { content: `<@${ping}>`, mentions: [ping] } : {});
+  // Fil privé dans #convocation : le client convoqué n'y voit que sa convocation
+  const { postConvocation } = await import('./convocation-thread.mjs');
+  const name = c.client_name || c.company || 'client';
+  const post = postConvocation({ client: c.client_discord_id, lawyer: actor.discord_id, name: `${name} — ${formatDateFr(date, time)}` }, { embeds: [embeds.convocation(v, c, name, by)], components: linkButtons(['Voir mon dossier', `/dossier.html?n=${c.number}`]) });
+  // Commande Discord : réponse attendue en 3 secondes, le fil se crée juste après
+  if (background) waitUntil(post);
+  const salon = background ? null : await post;
   await (await import('./company-cases.mjs')).caseToCompany(c, { title: '📅 Convocation', description: `**${formatDateFr(date, time)}** — ${place}\n**Motif :** ${reason}\nConvoqué par ${by}.` }).catch(() => null);
-  return { dm: !!sent?.ok };
+  return { dm: !!sent?.ok, salon };
 }

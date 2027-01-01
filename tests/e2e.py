@@ -926,8 +926,9 @@ with sync_playwright() as p:
 
     # Convocations
     st, cv = api(a1, f'/cases/{C}/convocation', 'POST', {'date': (date.today() + timedelta(days=3)).isoformat(), 'time': '18:30', 'place': 'Cabinet, Rockford Hills', 'reason': 'Signature de la plainte'})
-    pubc = [m for m in messages(CH['convoc']) if C in m['embeds'][0]['title']]
-    check('Convocation depuis le site : MP au client + annonce mentionnant le client', st == 200 and any(m['channel'] == 'dm-' + JADE and 'Convocation' in json.dumps(m) for m in messages()) and pubc and pubc[0]['content'] == f'<@{JADE}>' and pubc[0]['allowed_mentions'] == {'users': [JADE]}, (st, cv, pubc))
+    th_ = lambda: [t for t in mock('/mock/threads') if t['parent'] == CH['convoc']]
+    check('Convocation depuis le site : MP au client + fil privé (client et avocat seulement), rien de public dans #convocation', st == 200 and cv['salon']['ok'] and any(m['channel'] == 'dm-' + JADE and 'Convocation' in json.dumps(m) for m in messages()) and not messages(CH['convoc'])
+          and len(th_()) == 1 and th_()[0]['type'] == 12 and th_()[0]['members'] == [JADE, AV1] and messages(th_()[0]['id'])[0]['allowed_mentions'] == {'users': [JADE]} and C in messages(th_()[0]['id'])[0]['embeds'][0]['title'], (st, cv, th_()))
     check('Convocation ajoutée à l’historique visible du client', any(e['type'] == 'convocation' for e in api(j, f'/cases/{C}')[1]['events']))
     check('Convocation refusée à un avocat non attribué', api(a2, f'/cases/{C}/convocation', 'POST', {'date': '2030-01-01', 'time': '10:00', 'place': 'X lieu', 'reason': 'Motif test'})[0] == 404)
     check('Convocation : date passée refusée', api(a1, f'/cases/{C}/convocation', 'POST', {'date': '2020-01-01', 'time': '10:00', 'place': 'X lieu', 'reason': 'Motif test'})[0] == 400)
@@ -939,7 +940,7 @@ with sync_playwright() as p:
     a1.goto(BASE + f'/dossier.html?n={C}'); a1.wait_for_selector('#convoke'); a1.click('#convoke')
     a1.fill('#cv-r', 'Remise des pièces du dossier'); a1.screenshot(path=f'{SHOTS}/23-convocation.png')
     a1.click('dialog button[type=submit]'); a1.wait_for_selector('.toast'); a1.wait_for_timeout(600)
-    check('Bouton « Convoquer le client » sur la fiche dossier', 'Convocation envoyée' in a1.inner_text('body') and len([m for m in messages(CH['convoc']) if C in m['embeds'][0]['title']]) == 3)
+    check('Bouton « Convoquer le client » sur la fiche dossier', 'Convocation envoyée' in a1.inner_text('body') and len(th_()) == 3 and not messages(CH['convoc']), th_())
 
     # Suppression d'un rendez-vous (test ou erreur)
     for k in range(1, 15):
@@ -2340,6 +2341,8 @@ with sync_playwright() as p:
     st, cv1_ = api(a1, '/lawyer/convocations', 'POST', {'client_id': cu_['id'], 'case_number': cn_, 'date': d1_, 'time': '21:15', 'place': 'Department of Justice (DOJ)', 'reason': 'Préparer votre audition au DOJ'})
     dmx_ = [m for m in mock('/mock/messages') if 'Convocation' in json.dumps(m, ensure_ascii=False)]
     check('… envoyée : statut « convocation », message privé avec Accepter / Demander un report / Refuser', st == 201 and cv1_['appointment']['status'] == 'convocation' and any('conv:acc:' in json.dumps(m) and 'conv:rep:' in json.dumps(m) and 'conv:ref:' in json.dumps(m) for m in dmx_), (st, cv1_, len(dmx_)))
+    cvt_ = [t for t in mock('/mock/threads') if cdid_ in t['members']]
+    check('… fil privé dans #convocation, avec les boutons de réponse', cv1_['salon']['ok'] and cvt_ and 'conv:acc:' in json.dumps(messages(cvt_[-1]['id'])), (cv1_, cvt_))
     check('… copie dans le salon espace client, sans les boutons d’action', any('Convocation' in json.dumps(m, ensure_ascii=False) and 'conv:acc' not in json.dumps(m) for m in messages('599999999999999401')))
     check('… le créneau est bloqué dans l’agenda de l’avocat (double convocation refusée)', api(a1, '/lawyer/convocations', 'POST', {'client_id': cu_['id'], 'date': d1_, 'time': '21:15', 'reason': 'Autre sujet à voir'})[0] == 409)
     ag_ = api(a1, f'/agenda?from={d1_}&to={d1_}')[1]
@@ -2357,6 +2360,7 @@ with sync_playwright() as p:
     check('… nouvelle date proposée : le client doit la confirmer, l’ancien créneau est libéré', st == 200 and rq_['status'] == 'convocation' and rq_['date'] == d2_ and rq_['time'] == '21:30'
           and api(a1, '/lawyer/convocations', 'POST', {'client_id': cu_['id'], 'date': d1_, 'time': '21:15', 'reason': 'Créneau libéré à nouveau'})[0] == 201, (st, rq_))
     st, ac_ = api(c, f'/appointments/{cid_}/respond', 'POST', {'action': 'accept'})
+    check('… report et réponse dans le même fil', any('reporté' in json.dumps(m, ensure_ascii=False) for m in messages(cvt_[-1]['id'])) and any('a accepté' in json.dumps(m, ensure_ascii=False) for m in messages(cvt_[-1]['id'])))
     check('Client : accepte → rendez-vous confirmé, noté au journal du dossier', st == 200 and ac_['status'] == 'confirme' and any('acceptée par le client' in (e.get('message') or '') for e in api(a1, f'/cases/{cn_}')[1]['events']), (st, ac_))
     st, rp2_ = api(c, f'/appointments/{cid_}/respond', 'POST', {'action': 'report', 'motif': 'Empêchement', 'date': d1_, 'time': '22:00'})
     st2, ok2_ = api(a1, f'/appointments/{cid_}/reschedule', 'POST', {'accept_proposal': True})

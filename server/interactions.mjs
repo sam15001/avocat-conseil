@@ -295,7 +295,7 @@ async function handleInner(interaction) {
       if (!m) return reply('Date invalide : utilisez le format JJ/MM/AAAA (ex. 14/11/2026).');
       if (!h || +h[1] > 23 || +(h[2] || 0) > 59) return reply('Heure invalide : utilisez le format HH:MM (ex. 18:30).');
       const date = `${m[3]}-${m[2].padStart(2, '0')}-${m[1].padStart(2, '0')}`, time = `${h[1].padStart(2, '0')}:${h[2] || '00'}`;
-      const r = await convoke(c, actor, { date, time, place: opt(interaction, 'lieu'), reason: opt(interaction, 'motif') });
+      const r = await convoke(c, actor, { date, time, place: opt(interaction, 'lieu'), reason: opt(interaction, 'motif') }, { background: true });
       return reply(`Convocation envoyée pour ${link(c.number)} : ${c.client_name}, le ${formatDateFr(date, time)}.${r.dm ? '' : ' (Message privé impossible : le client a peut-être bloqué les MP. Il est mentionné dans #convocation.)'}`);
     }
 

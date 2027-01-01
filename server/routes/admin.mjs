@@ -506,7 +506,8 @@ const BOT_PERMS = [
   ['ATTACH_FILES', 1n << 15n, 'Joindre des fichiers (PDF)'], ['READ_MESSAGE_HISTORY', 1n << 16n, 'Voir les anciens messages'],
   ['MANAGE_MESSAGES', 1n << 13n, 'Gérer les messages (épingler les en-têtes)'], ['MANAGE_CHANNELS', 1n << 4n, 'Gérer les salons (créer les salons des entreprises)'],
   ['MANAGE_ROLES', 1n << 28n, 'Gérer les permissions (salons privés)'],
-  ['MANAGE_NICKNAMES', 1n << 27n, 'Gérer les pseudos (bouton « Donner mon nom »)']];
+  ['MANAGE_NICKNAMES', 1n << 27n, 'Gérer les pseudos (bouton « Donner mon nom »)'],
+  ['CREATE_PRIVATE_THREADS', 1n << 36n, 'Créer des fils privés (convocations)'], ['SEND_MESSAGES_IN_THREADS', 1n << 38n, 'Envoyer des messages dans les fils']];
 export const botInviteUrl = () => {
   const app = process.env.DISCORD_APPLICATION_ID, guild = process.env.DISCORD_GUILD_ID;
   const bits = BOT_PERMS.reduce((t, [, b]) => t | b, 0n);
