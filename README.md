@@ -134,7 +134,7 @@ Pour utiliser `/attribuer` et `/statut`, le membre doit s'être connecté une fo
 
 **Bienvenue** : Administration → Paramètres → **Installer le message de bienvenue** publie le bouton « Donner mon nom » (pseudo Discord + nom RP du site). Le bot a besoin de « Gérer les pseudos » et son rôle doit être au-dessus de ceux des clients.
 
-**Archives des dossiers** : à la clôture, la fiche et l’historique du dossier sont copiés dans le salon des archives (`server/case-archive.mjs`). Les pièces et les actes y sont listés, mais se consultent sur le site. Administration → **Dossiers clôturés** : choix du salon dans une liste, état de chaque dossier, envoi des anciens.
+**Archives des dossiers** : à la clôture, un message résume le dossier dans le salon des archives, avec un bouton pour l’ouvrir sur le site (`server/case-archive.mjs`). Administration → **Dossiers clôturés** : choix du salon dans une liste, état de chaque dossier, envoi des anciens.
 
 **Tickets** : Administration → Paramètres → **Installer les tickets** crée la catégorie, le salon public avec les boutons, le salon privé des archives et la commande `/ticket`. Chaque ticket est un salon privé (demandeur + cabinet) ; à la fermeture, la conversation et les pièces sont copiées dans les archives (`server/tickets.mjs`).
 

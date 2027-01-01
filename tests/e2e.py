@@ -597,7 +597,7 @@ with sync_playwright() as p:
     for nm_i, nm_v in [('02', 'Tony Moretti'), ('08', 'Jade Morel'), ('09', 'Owen Price'), ('10', 'Nina Vance')]: nm(nm_v, member('5000000000000000' + nm_i, []))
     check('Bienvenue : pas de rôle si le pseudo est refusé', not messages('role:500000000000000001'))
     print('\n[Archives Discord des dossiers]')
-    ca_ch = '300000000000000031'
+    ca_ch = '300000000000000031'; FB_CLEAN = 'http://localhost:9998/meta/case_archive_clean.json?auth=test-firebase-secret'
     def ca_wait(fn):
         for _ in range(60):
             if fn(): return True
@@ -613,8 +613,7 @@ with sync_playwright() as p:
     check('Archives : rien avant la clôture', not messages(ca_ch))
     st, _x = api(d, f'/cases/{ca_n}/status', 'POST', {'status': 'cloture', 'message': 'Accord trouvé.'})
     ca_ok = ca_wait(lambda: any('copié dans les archives' in (e['message'] or '') for e in api(d, f'/cases/{ca_n}')[1]['events']))
-    ca_f = [m['file']['filename'] for m in messages(ca_ch) if m.get('file')]
-    check('Archives : clôture sur le site → fiche du dossier seule, sans les pièces', st == 200 and ca_ok and ca_f == [f'dossier-{ca_n}.txt'], ca_f)
+    check('Archives : clôture sur le site → une seule carte, sans fichier', st == 200 and ca_ok and len(messages(ca_ch)) == 1 and not messages(ca_ch)[0].get('file') and messages(ca_ch)[0]['components'][0]['components'][0]['url'].endswith(ca_n), messages(ca_ch))
     check('Archives : motif de clôture affiché', 'Accord trouvé.' in messages(ca_ch)[0]['embeds'][0]['description'])
     st, ca_r = api(d, '/admin/discord/case-archives', 'POST')
     check('Archives : rattrapage des anciens dossiers clôturés', st == 200 and not ca_r.get('error') and ca_r['left'] == 0, ca_r)
@@ -638,6 +637,10 @@ with sync_playwright() as p:
     check('Dossiers clôturés : renvoi d’un dossier', api(d, f'/admin/closed-cases/{ca_n}/copy', 'POST')[0] == 200 and len(messages(cl_priv)) == 2)
     d.reload(); d.wait_for_selector('#cl-all'); d.click('#cl-all'); d.wait_for_function("document.querySelector('#cl-form') && !document.querySelector('#cl-all')", timeout=20000)
     check('Dossiers clôturés : « Envoyer les manquants » remplit le salon, un message par dossier', len(messages(cl_priv)) == 1 + d.locator('[data-panel=clotures] tbody tr').count(), len(messages(cl_priv)))
+    cl_all = mock('/mock/messages'); cl_i = next(i for i, m in enumerate(cl_all) if m['channel'] == cl_priv and 'Dossier clôturé' in m['embeds'][0]['title'])
+    mock('/mock/inbox', 'POST', {'channel': cl_priv, 'message': {'id': str(cl_i + 1), 'author': {'id': '100000000000000001', 'bot': True}, 'embeds': cl_all[cl_i]['embeds'], 'attachments': [{'filename': 'dossier.txt'}]}})
+    urllib.request.urlopen(urllib.request.Request(FB_CLEAN, method='DELETE')); api(d, '/admin/closed-cases')
+    check('Dossiers clôturés : ancien fichier texte retiré des messages publiés, carte conservée', ca_wait(lambda: mock('/mock/messages')[cl_i].get('attachments') == []) and mock('/mock/messages')[cl_i]['embeds'])
     d.wait_for_timeout(4500); d.screenshot(path=f'{SHOTS}/clotures.png')
     d.set_viewport_size({'width': 390, 'height': 844}); d.wait_for_timeout(300)
     check('Dossiers clôturés : mobile sans défilement horizontal', d.evaluate('document.documentElement.scrollWidth <= innerWidth + 1')); d.screenshot(path=f'{SHOTS}/clotures-mobile.png')

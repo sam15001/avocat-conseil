@@ -1,18 +1,15 @@
 // Clôture d'un dossier : copie automatique du dossier dans le salon privé des archives (comme pour les tickets).
-// Fiche et historique (.txt) ; les pièces et les actes y sont seulement listés, ils se consultent sur le site.
-// Les notes et pièces internes n'y figurent pas : tous les avocats lisent ce salon,
-// alors que sur le site elles sont réservées à l'avocat du dossier et aux responsables.
+// Un seul message, sans fichier joint : l'essentiel et le bouton vers le dossier, tout le reste se consulte sur le site.
 import { waitUntil } from '@vercel/functions';
 import { all, children, update, addEvent, withCache, rtdb } from './store.mjs';
-import { discordFetch, sendFile } from './discord.mjs';
+import { discordFetch } from './discord.mjs';
 import { getSettings, invalidateSettings, SITE_URL } from './config.mjs';
-import { STATUS_BY_KEY, DOMAIN_BY_SLUG } from '../shared/domains.mjs';
 import { patient } from './tickets.mjs';
 
 const GREY = 0x6B6B6B;
 const FOOT = { text: 'Dominion Law Firm - Avocat & Conseil' };
 const VIEW = 1024n;
-const stamp = iso => iso ? new Date(iso).toLocaleString('fr-FR', { timeZone: 'Europe/Paris', dateStyle: 'short', timeStyle: 'short' }) : '—';
+const day = iso => iso ? new Date(iso).toLocaleDateString('fr-FR', { timeZone: 'Europe/Paris' }) : '—';
 const clientLabel = c => [c.client_name, c.company].filter(Boolean).join(' / ') || '—';
 
 // Salon réglé dans Paramètres ; sinon « archive-dossier » retrouvé par son nom, seulement s'il est fermé à @everyone
@@ -29,18 +26,6 @@ export async function archiveChannel() {
   return ch.id;
 }
 
-function sheet(c, { events, docs, hidden, acts, appts, who }) {
-  const L = ['DOMINION LAW FIRM - AVOCAT & CONSEIL', `Dossier ${c.number} — ${c.title}`, `Client : ${clientLabel(c)}`, `Avocat : ${c.lawyer_name || 'non attribué'}`,
-    `Domaine : ${DOMAIN_BY_SLUG[c.domain]?.name || c.domain || '—'}${c.service ? ` — ${c.service}` : ''}`, `Ouvert le ${stamp(c.created_at)} — clôturé le ${stamp(c.closed_at)}`,
-    '', 'DEMANDE', c.description || '—', '', 'HISTORIQUE'];
-  for (const e of events) L.push(`[${stamp(e.created_at)}] ${[who(e.actor_id), e.to_status && e.to_status !== e.from_status ? STATUS_BY_KEY[e.to_status]?.label : null, e.message].filter(Boolean).join(' — ')}`);
-  if (appts.length) L.push('', 'RENDEZ-VOUS', ...appts.map(a => `${a.date} ${a.time}${a.reason ? ` — ${a.reason}` : ''} (${a.status})`));
-  L.push('', 'PIÈCES', ...(docs.length ? docs.map(d => `Pièce n° ${d.num} — ${d.nature || 'Autre'} — ${d.label || d.filename} (${d.filename})`) : ['Aucune']));
-  if (hidden) L.push(`(${hidden} pièce(s) interne(s) non listée(s), à consulter sur le site)`);
-  L.push('', 'ACTES', ...(acts.length ? acts.map(a => `${a.ref} — ${a.title} (${a.status})`) : ['Aucun']), '');
-  return Buffer.from(L.join('\n'), 'utf8');
-}
-
 // Renvoie l'état réel ; l'historique interne du dossier dit si la copie est complète
 export const archiveCase = number => withCache(() => copy(number));
 async function copy(number) {
@@ -51,17 +36,15 @@ async function copy(number) {
   const failed = async why => { await addEvent(c.id, { type: 'note', internal: true, message: `Copie dans les archives Discord impossible : ${why}` }); return { ok: false, why }; };
   const dest = await archiveChannel();
   if (!dest) return failed('aucun salon d’archives des dossiers (Administration › Paramètres)');
-  const [users, lawyers, events, pieces, appts, contracts] = await Promise.all([all('users'), all('lawyers'), children('events', c.id), children('documents', c.id), all('appointments'), CT.contractsOfCase(c.id)]);
+  const [users, lawyers, events, pieces, contracts] = await Promise.all([all('users'), all('lawyers'), children('events', c.id), children('documents', c.id), CT.contractsOfCase(c.id)]);
   const who = id => { const l = lawyers.find(x => x.user_id === id), u = users.find(x => x.id === id); return l?.display_name || (u ? u.rp_name || u.global_name || u.username : null); };
-  const docs = pieces.map((d, i) => ({ ...d, num: d.num || i + 1 })).filter(d => !d.internal);
-  const acts = contracts.map(k => { const s = CT.contractSummary(k); return { ref: k.ref, title: s.type_label || s.type, status: s.status_label || k.status }; });
+  const docs = pieces.filter(d => !d.internal);
   const last = [...events].reverse().find(e => e.to_status === 'cloture');
-  const file = sheet(c, { events: events.filter(e => !e.internal), docs, hidden: pieces.length - docs.length, acts, appts: appts.filter(a => a.case_id === c.id), who });
-  const head = await patient(() => sendFile(dest, { embeds: [{ color: GREY, title: `🗄️ Dossier clôturé : ${c.number}`, description: `**${String(c.title).slice(0, 200)}**${last?.message ? `\n${String(last.message).slice(0, 1000)}` : ''}`,
+  const head = await patient(() => discordFetch(`/channels/${dest}/messages`, { method: 'POST', body: { allowed_mentions: { parse: [] }, embeds: [{ color: GREY, title: `🗄️ Dossier clôturé : ${c.number}`, description: `**${String(c.title).slice(0, 200)}**${last?.message ? `\n${String(last.message).slice(0, 1000)}` : ''}`,
     fields: [{ name: 'Client', value: clientLabel(c).slice(0, 200), inline: true }, { name: 'Avocat', value: c.lawyer_name || '—', inline: true }, { name: 'Clôturé par', value: who(last?.actor_id) || '—', inline: true },
-      { name: 'Contenu', value: `${docs.length} pièce(s) · ${acts.length} acte(s), à consulter sur le site` }], footer: FOOT, timestamp: new Date().toISOString() }],
-    components: [{ type: 1, components: [{ type: 2, style: 5, label: 'Ouvrir le dossier', url: `${SITE_URL()}/dossier.html?n=${encodeURIComponent(c.number)}` }] }] }, `dossier-${c.number}.txt`, file, 'text/plain; charset=utf-8'));
-  if (!head.ok) return failed(head.status === 403 ? 'le bot n’a pas accès au salon d’archives (Voir le salon, Envoyer des messages, Intégrer des liens, Joindre des fichiers)' : `Discord a refusé l’envoi (erreur ${head.status})`);
+      { name: 'Ouvert le', value: day(c.created_at), inline: true }, { name: 'Clôturé le', value: day(c.closed_at), inline: true }, { name: 'Contenu', value: `${docs.length} pièce(s) · ${contracts.length} acte(s), à consulter sur le site` }], footer: FOOT }],
+    components: [{ type: 1, components: [{ type: 2, style: 5, label: 'Ouvrir le dossier', url: `${SITE_URL()}/dossier.html?n=${encodeURIComponent(c.number)}` }] }] } }));
+  if (!head.ok) return failed(head.status === 403 ? 'le bot n’a pas accès au salon d’archives (Voir le salon, Envoyer des messages, Intégrer des liens)' : `Discord a refusé l’envoi (erreur ${head.status})`);
   await update('cases', c.id, { discord_archived_at: new Date().toISOString() });
   await addEvent(c.id, { type: 'note', internal: true, message: 'Dossier copié dans les archives Discord' });
   return { ok: true };
@@ -87,10 +70,29 @@ export async function archivePending() {
 }
 
 // ── Page « Dossiers clôturés » de l'administration
-const NEEDS = 1024 + 2048 + 16384 + 32768 + 65536; // voir, écrire, liens, fichiers, historique
+const NEEDS = 1024 + 2048 + 16384 + 65536; // voir, écrire, liens, historique
+
+// Les premières fiches partaient avec un fichier texte : retiré des messages déjà publiés, une seule fois par salon
+async function dropOldFiles(channel) {
+  if (!channel || await rtdb.get('meta/case_archive_clean') === channel) return;
+  let before = '';
+  for (let i = 0; i < 5; i++) {
+    const r = await patient(() => discordFetch(`/channels/${channel}/messages?limit=100${before ? `&before=${before}` : ''}`));
+    if (!r.ok || !Array.isArray(r.data)) return;
+    for (const m of r.data) {
+      if (!m.author?.bot || !/Dossier clôturé/.test(m.embeds?.[0]?.title || '') || !m.attachments?.length) continue;
+      const e = await patient(() => discordFetch(`/channels/${channel}/messages/${m.id}`, { method: 'PATCH', body: { attachments: [] } }));
+      if (!e.ok) { console.error('[archives] nettoyage', e.status, e.data); return; }
+    }
+    if (r.data.length < 100) break;
+    before = r.data.at(-1).id;
+  }
+  await rtdb.put('meta/case_archive_clean', channel);
+}
 
 export async function closedCases() {
   const s = await getSettings({ fresh: true }), guild = process.env.DISCORD_GUILD_ID;
+  waitUntil(dropOldFiles(s.channel_archives || s.channel_closed).catch(e => console.error('[archives] nettoyage', e.message)));
   const [cases, lawyers, r] = await Promise.all([all('cases'), all('lawyers'), guild && process.env.DISCORD_BOT_TOKEN ? discordFetch(`/guilds/${guild}/channels`) : { data: null }]);
   const raw = Array.isArray(r.data) ? r.data : [], cat = new Map(raw.filter(c => c.type === 4).map(c => [c.id, c]));
   const channels = raw.filter(c => c.type === 0).map(c => ({ id: c.id, name: c.name, category: cat.get(c.parent_id)?.name || null, o: [cat.get(c.parent_id)?.position ?? -1, c.position ?? 0] }))
@@ -114,7 +116,7 @@ export async function setArchiveChannel(id, { force = false } = {}) {
   if (open.length && !force) return { ok: false, open };
   if (app) await discordFetch(`/channels/${id}/permissions/${app}`, { method: 'PUT', body: { type: 1, allow: String(NEEDS) } });
   const r = await patient(() => discordFetch(`/channels/${id}/messages`, { method: 'POST', body: { allowed_mentions: { parse: [] }, embeds: [{ color: GREY, title: '🗄️ Dossiers clôturés', description: 'Ce salon reçoit désormais la fiche de chaque dossier clôturé par le cabinet.', footer: FOOT }] } }));
-  if (!r.ok) return { ok: false, why: r.status === 403 ? `Le bot n’a pas accès à #${ch.name}. Dans Discord : Modifier le salon › Permissions › ajoutez Le Greffier, avec Voir le salon, Envoyer des messages, Intégrer des liens et Joindre des fichiers. Puis réessayez.` : `Discord a refusé le message (erreur ${r.status}).` };
+  if (!r.ok) return { ok: false, why: r.status === 403 ? `Le bot n’a pas accès à #${ch.name}. Dans Discord : Modifier le salon › Permissions › ajoutez Le Greffier, avec Voir le salon, Envoyer des messages et Intégrer des liens. Puis réessayez.` : `Discord a refusé le message (erreur ${r.status}).` };
   await rtdb.patch('tables/settings', { channel_archives: id, channel_closed: id }); invalidateSettings();
   // Autre salon qu'avant : les anciens dossiers redeviennent « à envoyer »
   const before = s.channel_archives || s.channel_closed;
