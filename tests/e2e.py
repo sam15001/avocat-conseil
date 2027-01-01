@@ -614,7 +614,7 @@ with sync_playwright() as p:
     st, _x = api(d, f'/cases/{ca_n}/status', 'POST', {'status': 'cloture', 'message': 'Accord trouvé.'})
     ca_ok = ca_wait(lambda: any('copié dans les archives' in (e['message'] or '') for e in api(d, f'/cases/{ca_n}')[1]['events']))
     ca_f = [m['file']['filename'] for m in messages(ca_ch) if m.get('file')]
-    check('Archives : clôture sur le site → fiche et pièce copiées, pièce interne exclue', st == 200 and ca_ok and ca_f == [f'dossier-{ca_n}.txt', 'facture.txt'], ca_f)
+    check('Archives : clôture sur le site → fiche du dossier seule, sans les pièces', st == 200 and ca_ok and ca_f == [f'dossier-{ca_n}.txt'], ca_f)
     check('Archives : motif de clôture affiché', 'Accord trouvé.' in messages(ca_ch)[0]['embeds'][0]['description'])
     st, ca_r = api(d, '/admin/discord/case-archives', 'POST')
     check('Archives : rattrapage des anciens dossiers clôturés', st == 200 and not ca_r.get('error') and ca_r['left'] == 0, ca_r)
