@@ -118,3 +118,19 @@ route('POST', '/api/lawyer/legal-news/seen', async ({ user }) => {
   await update('users', user.id, { news_seen_at: now() });
   return json({ ok: true });
 }, { auth: 1 });
+
+// ── « Imprimé pour GTA » : case cochée par l'avocat (ou d'office à la fin d'une impression) pour savoir qu'un document a déjà été imprimé en jeu
+const printKey = id => { const k = String(id || ''); if (!/^[LA]?\d{1,9}$/.test(k)) fail(400, 'Document inconnu.'); return k; };
+route('GET', '/api/lawyer/printed', async ({ query }) => {
+  const ids = String(query.get('ids') || '').split(',').filter(Boolean).slice(0, 200).map(printKey);
+  const { rtdb } = await import('../store.mjs');
+  const all_ = ids.length ? (await rtdb.get('printed').catch(() => null)) || {} : {};
+  return json({ printed: Object.fromEntries(ids.filter(k => all_[k]).map(k => [k, all_[k]])) });
+}, { auth: 1 });
+route('PUT', '/api/lawyer/printed/:id', async ({ req, params, user }) => {
+  const k = printKey(params.id), b = await readJson(req, 1000);
+  const { rtdb } = await import('../store.mjs');
+  const v = b.printed ? { by: user.rp_name || user.global_name || user.username, at: new Date().toISOString() } : null;
+  await rtdb.put(`printed/${k}`, v);
+  return json({ ok: true, printed: v });
+}, { auth: 1 });

@@ -36,5 +36,42 @@ document.addEventListener('click', e => {
   const b = e.target.closest?.('[data-print-gta]');
   if (!b) return;
   e.preventDefault();
-  printGta(b.dataset.printGta).catch(err => toast(err.message, 'error'));
+  printGta(b.dataset.printGta).then(done => { if (done && staff) setPrinted(b.dataset.printGta, true); }).catch(err => toast(err.message, 'error'));
 });
+
+// ── Case « Imprimé (GTA) » à côté de chaque bouton d'impression, pour les avocats : savoir si le document a déjà été imprimé en jeu.
+// Cochée d'office quand on clique « Terminé » dans la fenêtre d'impression ; décochable à la main.
+let staff = null; const state = {};
+const when = v => v ? `Imprimé par ${v.by} le ${new Date(v.at).toLocaleDateString('fr-FR', { day: 'numeric', month: 'short' })} à ${new Date(v.at).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' })}` : 'Pas encore imprimé en jeu';
+function paint(id) {
+  document.querySelectorAll(`.gta-printed[data-pid="${CSS.escape(id)}"]`).forEach(l => {
+    const v = state[id]; l.classList.toggle('on', !!v); l.title = when(v);
+    const i = l.querySelector('input'); if (i) i.checked = !!v;
+  });
+}
+async function setPrinted(id, on) {
+  try { const r = await api(`/lawyer/printed/${encodeURIComponent(id)}`, { method: 'PUT', body: { printed: on } }); state[id] = r.printed; paint(id); if (on) toast('Document marqué « imprimé pour GTA ».'); }
+  catch (e) { toast(e.message, 'error'); paint(id); }
+}
+let pending = null;
+async function decorate() {
+  if (staff === false) return;
+  const btns = [...document.querySelectorAll('[data-print-gta]')].filter(b => !b.dataset.pgDone);
+  if (!btns.length) return;
+  btns.forEach(b => {
+    b.dataset.pgDone = '1';
+    const id = b.dataset.printGta, l = document.createElement('label');
+    l.className = 'gta-printed'; l.dataset.pid = id; l.hidden = true;
+    l.innerHTML = '<input type="checkbox"><span>Imprimé</span>';
+    l.querySelector('input').onchange = e => setPrinted(id, e.target.checked);
+    b.after(l);
+  });
+  try {
+    const ids = [...new Set(btns.map(b => b.dataset.printGta))];
+    const { printed } = await api(`/lawyer/printed?ids=${ids.map(encodeURIComponent).join(',')}`);
+    staff = true; ids.forEach(id => { state[id] = printed[id] || null; });
+    document.querySelectorAll('.gta-printed[hidden]').forEach(l => { l.hidden = false; }); ids.forEach(paint);
+  } catch { staff = false; document.querySelectorAll('.gta-printed').forEach(l => l.remove()); } // clients : pas de case
+}
+new MutationObserver(() => { clearTimeout(pending); pending = setTimeout(decorate, 60); }).observe(document.documentElement, { childList: true, subtree: true });
+document.addEventListener('DOMContentLoaded', decorate);

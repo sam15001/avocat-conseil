@@ -2044,3 +2044,8 @@ details.pc-add[open] > summary.pc-add-sum { margin-bottom: 14px; border-style: s
 .hf-proof { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
 .hf-prev { margin-top: 10px; }
 .hf-prev img { max-height: 220px; border-radius: 12px; border: 1px solid var(--line); }
+/* Case « Imprimé (GTA) » */
+.gta-printed { display: inline-flex; align-items: center; gap: 6px; padding: 5px 11px; border-radius: 999px; border: 1px dashed var(--line); font-size: .8rem; color: var(--muted); cursor: pointer; white-space: nowrap; user-select: none; }
+.gta-printed input { width: 15px; height: 15px; accent-color: var(--ok); margin: 0; cursor: pointer; }
+.gta-printed.on { border-style: solid; border-color: color-mix(in srgb, var(--ok) 55%, transparent); background: color-mix(in srgb, var(--ok) 12%, transparent); color: var(--ok); font-weight: 600; }
+.gta-printed.on span::after { content: ' ✓'; }
