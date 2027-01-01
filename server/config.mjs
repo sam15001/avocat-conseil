@@ -15,6 +15,7 @@ export const SETTING_KEYS = {
   channel_closed:       { env: 'DISCORD_CHANNEL_CLOSED',       label: 'Salon des dossiers clôturés' },
   channel_admin:        { env: 'DISCORD_CHANNEL_ADMIN',        label: 'Salon des notifications administratives' },
   channel_welcome:      { env: 'DISCORD_CHANNEL_WELCOME',      label: 'Salon d’accueil des clients (message avec les liens du site)' },
+  channel_actualites:   { env: 'DISCORD_CHANNEL_ACTUALITES',   label: 'Salon des actualités du site (retrouvé par son nom ou créé automatiquement si vide)' },
   channel_reviews:      { env: 'DISCORD_CHANNEL_REVIEWS',      label: 'Salon des avis clients (#avis)' },
   channel_convocations: { env: 'DISCORD_CHANNEL_CONVOCATIONS', label: 'Salon des convocations (#convocation) : un fil privé par convocation, visible du seul client convoqué et de son avocat' },
   channel_assistant:    { env: 'DISCORD_CHANNEL_ASSISTANT',    label: 'Salons de l’assistant (le bot répond aux messages « je veux un CDI », « un rendez-vous »… ; plusieurs identifiants séparés par des virgules)' },

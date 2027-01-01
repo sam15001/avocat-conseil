@@ -136,6 +136,8 @@ Pour utiliser `/attribuer` et `/statut`, le membre doit s'être connecté une fo
 
 **Archives des dossiers** : à la clôture, un message résume le dossier dans le salon des archives, avec un bouton pour l’ouvrir sur le site (`server/case-archive.mjs`). Administration → **Dossiers clôturés** : choix du salon dans une liste, état de chaque dossier, envoi des anciens.
 
+**Actualités** : chaque article publié est annoncé dans #actualités (`server/news-channel.mjs`) : image, résumé, bouton vers l’article. L’annonce suit les modifications et disparaît avec l’article.
+
 **Tickets** : Administration → Paramètres → **Installer les tickets** crée la catégorie, le salon public avec les boutons, le salon privé des archives et la commande `/ticket`. Chaque ticket est un salon privé (demandeur + cabinet) ; à la fermeture, la conversation et les pièces sont copiées dans les archives (`server/tickets.mjs`).
 
 Après chaque mise à jour du code, recliquez **Installer les commandes Discord**.

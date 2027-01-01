@@ -370,7 +370,7 @@ route('PATCH', '/api/lawyer/contact-messages/:id', async ({ req, params, user })
 
 // ── Actualités
 const slugify = s => s.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 80);
-const newsRow = n => ({ id: n.id, slug: n.slug, title: n.title, category: n.category, excerpt: n.excerpt, body: n.body, published: n.published, created_at: n.created_at,
+const newsRow = n => ({ id: n.id, slug: n.slug, title: n.title, category: n.category, excerpt: n.excerpt, body: n.body, published: n.published, created_at: n.created_at, on_discord: !!n.discord_message_id,
   image: n.image_mime ? `/api/admin/news/${n.id}/image?v=${n.image_v || 1}` : null });
 const IMG_MAX = 3 * 1024 * 1024;
 // Image d'article : undefined = inchangée, null = retirée, { mime, data } = nouvelle
@@ -398,20 +398,28 @@ route('POST', '/api/admin/news', async ({ req, user }) => {
   const n = await insert('news', { slug: slugify(title) + '-' + Date.now().toString(36).slice(-4), title, category: str(b.category, 'Catégorie', { max: 60 }),
     excerpt: str(b.excerpt, 'Résumé', { max: 300 }), body: str(b.body, 'Contenu', { max: 20000 }), published: b.published !== false, author_id: user.id });
   await saveNewsImage(n.id, b.image ?? undefined);
-  return json({ news: { id: n.id, slug: n.slug } }, 201);
+  const discord = await (await import('../news-channel.mjs')).syncNews(n.id, { create: true });
+  return json({ news: { id: n.id, slug: n.slug }, discord }, 201);
 }, { auth: 2 });
 
 route('PATCH', '/api/admin/news/:id', async ({ req, params }) => {
   const b = await readJson(req, 5 * 1024 * 1024);
   const id = int(params.id, 'id');
-  if (!await get('news', id)) fail(404, 'Article introuvable.');
+  const before = await get('news', id);
+  if (!before) fail(404, 'Article introuvable.');
   await update('news', id, { title: str(b.title, 'Titre', { max: 160 }), category: str(b.category, 'Catégorie', { max: 60 }), excerpt: str(b.excerpt, 'Résumé', { max: 300 }),
     body: str(b.body, 'Contenu', { max: 20000 }), published: b.published !== false });
   await saveNewsImage(id, b.image);
-  return json({ ok: true });
+  // Brouillon mis en ligne : annoncé. Ancien article jamais annoncé : une simple correction ne le publie pas sur Discord
+  const discord = await (await import('../news-channel.mjs')).syncNews(id, { create: !before.published });
+  return json({ ok: true, discord });
 }, { auth: 2 });
 
+// Articles déjà publiés sur le site → salon #actualités
+route('POST', '/api/admin/news/discord', async () => json(await (await import('../news-channel.mjs')).sendMissingNews()), { auth: 2 });
+
 route('DELETE', '/api/admin/news/:id', async ({ params }) => {
+  await (await import('../news-channel.mjs')).dropNews(await get('news', int(params.id, 'id')));
   await remove('news', int(params.id, 'id'));
   await delBlob(`news/${int(params.id, 'id')}`);
   return json({ ok: true });

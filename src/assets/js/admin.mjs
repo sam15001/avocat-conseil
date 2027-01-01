@@ -690,15 +690,23 @@ const loaders = {
     const p = panel('actualites');
     p.innerHTML = '<span class="loader">Chargement</span>';
     const { news } = await api('/admin/news');
+    const missing = news.filter(n => n.published && !n.on_discord).length;
     p.innerHTML = `<div class="card-head"><h2 style="margin:0;font-size:1.6rem">Actualités</h2><button class="btn" id="add-news">Publier un article</button></div>
+      <div class="card" style="margin:0 0 20px;display:flex;gap:14px;align-items:center;justify-content:space-between;flex-wrap:wrap"><p class="muted" style="margin:0">Chaque article publié est annoncé dans le salon Discord <b>#actualités</b> : image, résumé et bouton vers l’article complet.</p>${missing ? `<button class="btn btn-ghost btn-sm" id="news-send">Envoyer ${missing > 1 ? `les ${missing} articles manquants` : 'l’article manquant'} sur Discord</button>` : ''}<p class="form-error" id="news-err" hidden style="margin:0;flex-basis:100%"></p></div>
       ${news.length ? `<div class="table-wrap"><table class="data stack"><thead><tr><th>Titre</th><th>Catégorie</th><th>Date</th><th>État</th><th></th></tr></thead><tbody>
       ${news.map(n => `<tr><td data-label="Titre"><a href="/actualites.html?a=${encodeURIComponent(n.slug)}" target="_blank">${esc(n.title)}</a></td><td data-label="Catégorie">${esc(n.category)}</td><td data-label="Date">${fmtDate(n.created_at)}</td>
-        <td data-label="État">${n.published ? '<span class="pill s-cloture">Publié</span>' : '<span class="pill neutral">Brouillon</span>'}</td>
+        <td data-label="État">${n.published ? '<span class="pill s-cloture">Publié</span>' : '<span class="pill neutral">Brouillon</span>'}${n.on_discord ? '<br><span class="muted" style="font-size:.85rem">Sur Discord</span>' : ''}</td>
         <td style="white-space:nowrap"><button class="btn btn-ghost btn-sm" data-edit-news="${n.id}">Modifier</button> <button class="btn btn-quiet btn-sm" data-del-news="${n.id}">Supprimer</button></td></tr>`).join('')}</tbody></table></div>` : '<div class="empty"><h3>Aucun article</h3></div>'}`;
     $('#add-news').onclick = () => newsModal();
+    const send = $('#news-send', p);
+    if (send) send.onclick = () => withLoading(send, async () => {
+      try { const r = await api('/admin/news/discord', { method: 'POST' }); await loaders.actualites();
+        if (r.error) { const e = $('#news-err', p); e.textContent = `${r.done} envoyé(s). Arrêt : ${r.error}.`; e.hidden = false; } else toast(`${r.done} article(s) envoyé(s) sur Discord${r.left ? `, encore ${r.left} : cliquez à nouveau` : ''}.`); }
+      catch (x) { toast(x.message, 'error'); }
+    });
     $$('[data-edit-news]', p).forEach(b => b.onclick = () => newsModal(news.find(n => n.id === +b.dataset.editNews)));
     $$('[data-del-news]', p).forEach(b => b.onclick = async () => {
-      if (!await confirmModal('Supprimer cet article ?', 'Cette action est définitive.', { confirm: 'Supprimer', danger: true })) return;
+      if (!await confirmModal('Supprimer cet article ?', 'Cette action est définitive. Son annonce sur Discord est retirée aussi.', { confirm: 'Supprimer', danger: true })) return;
       try { await api(`/admin/news/${b.dataset.delNews}`, { method: 'DELETE' }); toast('Article supprimé.'); loaders.actualites(); } catch (e) { toast(e.message, 'error'); }
     });
   },
@@ -1054,7 +1062,7 @@ async function newsModal(n) {
       rm.onclick = () => { image = null; prev.textContent = 'Aucune image'; rm.hidden = true; };
     },
     onSubmit: (d, form) => api(n ? `/admin/news/${n.id}` : '/admin/news', { method: n ? 'PATCH' : 'POST', body: { ...d, published: form.querySelector('[name=published]').checked, ...(image !== undefined ? { image } : {}) } }) });
-  if (r) { toast(n ? 'Article enregistré.' : 'Article publié.'); loaders.actualites(); }
+  if (r) { toast(r.discord?.sent ? 'Article publié sur le site et sur Discord.' : n ? 'Article enregistré.' : 'Article publié.'); if (r.discord && !r.discord.ok) toast(`Discord : ${r.discord.why}.`, 'error'); loaders.actualites(); }
 }
 
 if (me) render();

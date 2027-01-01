@@ -733,9 +733,23 @@ with sync_playwright() as p:
     st, nw = api(d, '/admin/news', 'POST', {'title': 'Nouveaux locaux à Rockford Hills', 'category': 'Le cabinet', 'excerpt': 'Visite des nouveaux bureaux.', 'body': 'Texte.', 'image': {'mime': 'image/png', 'data': PNG}})
     art = api(pub, '/public/news/' + nw['news']['slug'])[1]['article']
     check('Actualité publiée avec une image', st == 201 and art['image'] and pub.request.get(BASE + art['image']).status == 200, art)
+    nc_ = next((x for x in mock('/mock/guild-channels')['channels'] if x['name'].endswith('actualités')), None)
+    nm_ = lambda: [m for m in messages(nc_['id']) if not m.get('deleted')]
+    check('Actualité annoncée sur Discord : salon en lecture seule, résumé, image et lien vers l’article', nw['discord'].get('sent') and nc_ and nc_['permission_overwrites'][0]['deny'] == '2048' and len(nm_()) == 1
+          and nm_()[0]['embeds'][0]['description'] == 'Visite des nouveaux bureaux.' and 'Texte.' not in json.dumps(nm_()) and pub.request.get(nm_()[0]['embeds'][0]['image']['url']).status == 200 and nm_()[0]['components'][0]['components'][0]['url'].endswith(nw['news']['slug']), (nw, nc_))
+    st, dr_ = api(d, '/admin/news', 'POST', {'title': 'Brouillon', 'category': 'Le cabinet', 'excerpt': 'Pas prêt.', 'body': 'Texte.', 'published': False})
+    check('Actualité : brouillon non annoncé', len(nm_()) == 1)
+    api(d, f"/admin/news/{dr_['news']['id']}", 'PATCH', {'title': 'Brouillon', 'category': 'Le cabinet', 'excerpt': 'Prêt.', 'body': 'Texte.', 'published': True})
+    check('Actualité : brouillon mis en ligne → annoncé', len(nm_()) == 2)
+    api(d, f"/admin/news/{dr_['news']['id']}", 'DELETE')
+    check('Actualité supprimée → annonce retirée', len(nm_()) == 1)
     api(d, f"/admin/news/{nw['news']['id']}", 'PATCH', {'title': 'Nouveaux locaux', 'category': 'Le cabinet', 'excerpt': 'Visite.', 'body': 'Texte modifié.', 'published': True, 'image': None})
     art = api(pub, '/public/news/' + nw['news']['slug'])[1]['article']
     check('Actualité modifiée : titre changé, image retirée', art['title'] == 'Nouveaux locaux' and art['image'] is None, art)
+    check('Actualité modifiée : annonce Discord mise à jour, sans doublon', len(nm_()) == 1 and nm_()[0]['embeds'][0]['title'] == 'Nouveaux locaux' and not nm_()[0]['embeds'][0].get('image'), nm_())
+    d.goto(BASE + '/administration.html#actualites'); d.reload(); d.wait_for_selector('#news-send'); d.screenshot(path=f'{SHOTS}/actualites-admin.png')
+    d.click('#news-send'); d.wait_for_function("document.querySelector('#add-news') && !document.querySelector('#news-send')", timeout=20000)
+    check('Actualités déjà en ligne envoyées en un clic', len(nm_()) == d.locator('[data-edit-news]').count(), len(nm_()))
     api(d, f"/admin/news/{nw['news']['id']}", 'DELETE')
 
     print('\n[10c] Contrats de travail via Discord (/contrat)')
