@@ -67,6 +67,13 @@ route('GET', '/api/public/stats', async () => {
     lawyers: lawyers.filter(l => l.active).length } });
 });
 
+route('GET', '/api/public/news/auto/:slug/image', async ({ params }) => {
+  const { autoNewsImage } = await import('../auto-news.mjs');
+  const img = await autoNewsImage(params.slug);
+  if (!img) fail(404, 'Image introuvable.');
+  return new Response(img.data, { headers: { 'content-type': img.mime, 'cache-control': 'public, max-age=86400', 'x-content-type-options': 'nosniff', 'content-security-policy': "default-src 'none'; sandbox" } });
+});
+
 route('GET', '/api/public/news/:id/image', async ({ params }) => {
   const n = await get('news', int(params.id, 'id'));
   const data = n && n.published && n.image_mime ? await getBlob(`news/${n.id}`) : null;
@@ -76,11 +83,16 @@ route('GET', '/api/public/news/:id/image', async ({ params }) => {
 
 export const newsImage = n => n.image_mime ? `/api/public/news/${n.id}/image?v=${n.image_v || 1}` : null;
 
-const publishedNews = async () => (await all('news')).filter(n => n.published).sort((a, b) => String(b.created_at).localeCompare(String(a.created_at)));
+// Articles du cabinet + actualités automatiques de la veille (masquables par la direction)
+const publishedNews = async () => {
+  const { autoNews } = await import('../auto-news.mjs');
+  const own = (await all('news')).filter(n => n.published).map(n => ({ ...n, image: newsImage(n) }));
+  return [...own, ...await autoNews()].sort((a, b) => String(b.created_at).localeCompare(String(a.created_at)));
+};
 
 route('GET', '/api/public/news', async ({ query }) => {
   const limit = Math.min(int(query.get('limit') || 20, 'limit'), 50);
-  const news = (await publishedNews()).slice(0, limit).map(n => ({ slug: n.slug, title: n.title, category: n.category, excerpt: n.excerpt, created_at: n.created_at, image: newsImage(n) }));
+  const news = (await publishedNews()).slice(0, limit).map(n => ({ slug: n.slug, title: n.title, category: n.category, excerpt: n.excerpt, created_at: n.created_at, image: n.image, auto: !!n.auto }));
   return json({ news });
 });
 
@@ -88,7 +100,7 @@ route('GET', '/api/public/news/:slug', async ({ params }) => {
   const n = (await publishedNews()).find(x => x.slug === params.slug);
   if (!n) fail(404, 'Article introuvable.');
   const { slug, title, category, excerpt, body, created_at } = n;
-  return json({ article: { slug, title, category, excerpt, body, created_at, image: newsImage(n) } });
+  return json({ article: { slug, title, category, excerpt, body, created_at, image: n.image, auto: !!n.auto, sources: n.sources || [] } });
 });
 
 route('GET', '/api/public/slots', async ({ query }) => {

@@ -2049,3 +2049,9 @@ details.pc-add[open] > summary.pc-add-sum { margin-bottom: 14px; border-style: s
 .gta-printed input { width: 15px; height: 15px; accent-color: var(--ok); margin: 0; cursor: pointer; }
 .gta-printed.on { border-style: solid; border-color: color-mix(in srgb, var(--ok) 55%, transparent); background: color-mix(in srgb, var(--ok) 12%, transparent); color: var(--ok); font-weight: 600; }
 .gta-printed.on span::after { content: ' ✓'; }
+/* Actualités automatiques : sources et mention */
+.news-sources { margin-top: 36px; padding: 18px 22px; border-radius: 14px; background: var(--ink-2); border: 1px solid var(--line); }
+.news-sources h3 { margin: 0 0 8px; font-family: var(--sans); font-size: 1rem; font-weight: 600; }
+.news-sources ul { margin: 0; padding-left: 18px; }
+.news-auto-note { margin-top: 20px; font-size: .84rem; color: var(--muted); font-style: italic; }
+.article-body h2 { font-family: var(--sans); font-weight: 600; font-size: 1.3rem; margin: 32px 0 10px; }

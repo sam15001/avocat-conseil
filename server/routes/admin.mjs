@@ -402,6 +402,18 @@ route('POST', '/api/admin/news', async ({ req, user }) => {
   return json({ news: { id: n.id, slug: n.slug }, discord }, 201);
 }, { auth: 2 });
 
+route('GET', '/api/admin/auto-news', async () => {
+  const { autoNews } = await import('../auto-news.mjs');
+  return json({ news: (await autoNews({ withHidden: true })).map(({ body, ...n }) => n) });
+}, { auth: 2 });
+route('PATCH', '/api/admin/auto-news/:slug', async ({ req, params }) => {
+  const { autoNews, setAutoHidden } = await import('../auto-news.mjs');
+  const b = await readJson(req, 1000);
+  if (!(await autoNews({ withHidden: true })).some(n => n.slug === params.slug)) fail(404, 'Article introuvable.');
+  await setAutoHidden(params.slug, !!b.hidden);
+  return json({ ok: true });
+}, { auth: 2 });
+
 route('PATCH', '/api/admin/news/:id', async ({ req, params }) => {
   const b = await readJson(req, 5 * 1024 * 1024);
   const id = int(params.id, 'id');

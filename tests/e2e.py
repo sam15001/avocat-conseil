@@ -751,6 +751,20 @@ with sync_playwright() as p:
     d.click('#news-send'); d.wait_for_function("document.querySelector('#add-news') && !document.querySelector('#news-send')", timeout=20000)
     check('Actualités déjà en ligne envoyées en un clic', len(nm_()) == d.locator('[data-edit-news]').count(), len(nm_()))
     api(d, f"/admin/news/{nw['news']['id']}", 'DELETE')
+    # Actualités automatiques de la veille : titre, branche du droit, résumé, contenu, sources et illustration IA
+    AUTO_ = 'gel-impot-societes-semaine-21-27-decembre-2026'
+    lst_ = api(pub, '/public/news?limit=50')[1]['news']
+    au_ = next((n for n in lst_ if n['slug'] == AUTO_), None)
+    check('Actualités automatiques : publiées avec la branche du droit et une image', au_ is not None and au_['category'] == 'Droit fiscal' and au_['auto'] and pub.request.get(BASE + au_['image']).status == 200, au_)
+    art_ = api(pub, '/public/news/' + AUTO_)[1]['article']
+    check('… article complet avec intertitres et sources officielles LégiFrat', '## Ce que prévoit le décret' in art_['body'] and art_['sources'][0]['url'].startswith('https://legifrat.fr/'))
+    pub.goto(BASE + '/actualites.html?a=' + AUTO_); pub.wait_for_selector('.article-body h2')
+    check('… page : intertitres, sources et mention « illustration générée par IA »', pub.locator('.news-sources a').count() == 2 and 'générée par IA' in pub.inner_text('.news-auto-note'))
+    pub.screenshot(path=f'{SHOTS}/90-actualite-auto.png', full_page=True)
+    pub.goto(BASE + '/actualites.html'); pub.wait_for_selector('.news-item'); pub.screenshot(path=f'{SHOTS}/91-actualites-liste.png')
+    check('… masquable par la direction', api(d, f'/admin/auto-news/{AUTO_}', 'PATCH', {'hidden': True})[0] == 200 and not any(n['slug'] == AUTO_ for n in api(pub, '/public/news?limit=50')[1]['news']) and api(pub, '/public/news/' + AUTO_)[0] == 404)
+    api(d, f'/admin/auto-news/{AUTO_}', 'PATCH', {'hidden': False})
+    check('… refusé à un avocat non responsable', api(a1, f'/admin/auto-news/{AUTO_}', 'PATCH', {'hidden': True})[0] == 403)
 
     print('\n[10c] Contrats de travail via Discord (/contrat)')
     CIT, CIT2, AV1 = '500000000000000002', '500000000000000003', '500000000000000004'

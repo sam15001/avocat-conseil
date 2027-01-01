@@ -62,7 +62,9 @@ async function showArticle(slug) {
     document.title = `${a.title} — Dominion Law Firm - Avocat & Conseil`;
     $('#news-head .wrap').innerHTML = `<nav class="breadcrumb" aria-label="Fil d'Ariane"><a href="/">Accueil</a><span>/</span><a href="/actualites.html">Actualités</a><span>/</span><span>${esc(a.category)}</span></nav>
       <h1>${esc(a.title)}</h1><p class="lede">${esc(a.excerpt)}</p><p class="muted">${fmtDate(a.created_at)}</p>`;
-    root.innerHTML = `${a.image ? `<figure class="photo article-cover"><img src="${esc(a.image)}" alt=""></figure>` : ''}<article class="prose article-body" style="max-width:720px">${a.body.split(/\n{2,}/).map(p => `<p>${esc(p)}</p>`).join('')}</article>
+    root.innerHTML = `${a.image ? `<figure class="photo article-cover"><img src="${esc(a.image)}" alt=""></figure>` : ''}<article class="prose article-body" style="max-width:720px">${a.body.split(/\n{2,}/).map(p => /^##\s+/.test(p) ? `<h2>${esc(p.replace(/^##\s+/, ''))}</h2>` : `<p>${esc(p)}</p>`).join('')}
+      ${a.sources?.length ? `<aside class="news-sources"><h3>Sources officielles</h3><ul>${a.sources.map(x => `<li><a href="${esc(x.url)}" target="_blank" rel="noopener">${esc(x.label)}</a></li>`).join('')}</ul></aside>` : ''}
+      ${a.auto ? '<p class="news-auto-note">Article rédigé par la veille juridique automatique du cabinet, d’après les publications officielles de FratWorld. Illustration générée par IA. Ce contenu est informatif et ne remplace pas une consultation.</p>' : ''}</article>
       <p style="margin-top:48px"><a class="btn btn-ghost" href="/actualites.html">Toutes les actualités</a></p>`;
   } catch { root.innerHTML = '<div class="empty"><h3>Article introuvable</h3><a class="btn btn-ghost" href="/actualites.html">Toutes les actualités</a></div>'; }
 }

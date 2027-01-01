@@ -697,6 +697,16 @@ const loaders = {
       ${news.map(n => `<tr><td data-label="Titre"><a href="/actualites.html?a=${encodeURIComponent(n.slug)}" target="_blank">${esc(n.title)}</a></td><td data-label="Catégorie">${esc(n.category)}</td><td data-label="Date">${fmtDate(n.created_at)}</td>
         <td data-label="État">${n.published ? '<span class="pill s-cloture">Publié</span>' : '<span class="pill neutral">Brouillon</span>'}${n.on_discord ? '<br><span class="muted" style="font-size:.85rem">Sur Discord</span>' : ''}</td>
         <td style="white-space:nowrap"><button class="btn btn-ghost btn-sm" data-edit-news="${n.id}">Modifier</button> <button class="btn btn-quiet btn-sm" data-del-news="${n.id}">Supprimer</button></td></tr>`).join('')}</tbody></table></div>` : '<div class="empty"><h3>Aucun article</h3></div>'}`;
+    // Actualités automatiques de la veille : publiées d'office, masquables
+    const auto = await api('/admin/auto-news').then(r => r.news).catch(() => []);
+    p.insertAdjacentHTML('beforeend', `<div class="card" style="margin-top:24px"><div class="card-head"><h3 style="margin:0">Actualités automatiques (veille)</h3><span class="muted" style="font-size:.85rem">${auto.length} article${auto.length > 1 ? 's' : ''}</span></div>
+      <p class="muted" style="margin-top:0">Rédigées chaque matin par la veille à partir des publications officielles (LégiFrat, DOJ), avec une illustration générée par IA. Elles sont publiées d’office ; « Masquer » les retire du site.</p>
+      ${auto.length ? `<ul class="list-plain fee-list">${auto.map(n => `<li><span><a href="/actualites.html?a=${encodeURIComponent(n.slug)}" target="_blank">${esc(n.title)}</a><br><span class="muted" style="font-size:.8rem">${esc(n.category)} · ${fmtDate(n.created_at)}${n.hidden ? ' · <b>masqué</b>' : ''}</span></span>
+        <button class="btn btn-ghost btn-sm" data-auto-hide="${esc(n.slug)}" data-hidden="${n.hidden ? 1 : 0}">${n.hidden ? 'Afficher' : 'Masquer'}</button></li>`).join('')}</ul>` : '<p class="muted">Aucun article automatique pour le moment : le premier paraîtra à la prochaine veille.</p>'}</div>`);
+    $$('[data-auto-hide]', p).forEach(b => b.onclick = async () => {
+      try { await api(`/admin/auto-news/${b.dataset.autoHide}`, { method: 'PATCH', body: { hidden: b.dataset.hidden !== '1' } }); toast(b.dataset.hidden === '1' ? 'Article de nouveau visible.' : 'Article masqué du site.'); loaders.actualites(); }
+      catch (e) { toast(e.message, 'error'); }
+    });
     $('#add-news').onclick = () => newsModal();
     const send = $('#news-send', p);
     if (send) send.onclick = () => withLoading(send, async () => {
