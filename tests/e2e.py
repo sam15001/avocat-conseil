@@ -544,7 +544,7 @@ with sync_playwright() as p:
     check('… lien direct #pieces : onglet Pièces', fx_.get_attribute('[data-view="pieces"]', 'aria-selected') == 'true' and fx_.is_visible('#pieces') and not fx_.is_visible('#expose'))
     fx_.context.close()
     st, cm = api(d, '/admin/discord/commands', 'POST')
-    check('Bouton « Installer les commandes Discord » (14 commandes, dont l’assistant)', st == 200 and len(cm['commands']) == 14 and '/rediger' in cm['commands'] and '/contrat' in cm['commands'] and '/convocation' in cm['commands'], cm)
+    check('Bouton « Installer les commandes Discord » (15 commandes, dont l’assistant)', st == 200 and len(cm['commands']) == 15 and '/rediger' in cm['commands'] and '/contrat' in cm['commands'] and '/convocation' in cm['commands'], cm)
     st, tc = api(d, '/admin/discord/test', 'POST')
     check('Bouton « Tester les salons » : 5 salons joignables (+ #avis et #convocation signalés si vides)', st == 200 and all(x['ok'] for x in tc['results'][:5]) and [x['key'] for x in tc['results'][5:]] == ['reviews', 'convocations', 'archives'] and all(x['error'] == 'Identifiant non renseigné' for x in tc['results'][5:]), tc)
     check('Outils Discord réservés à la direction', api(r, '/admin/discord/commands', 'POST')[0] == 403)
@@ -692,8 +692,24 @@ with sync_playwright() as p:
     tk_tick(f'tk:reopen:{tk_tid}', T_AV); check('Tickets : rouvert par un avocat', 'rouvert' in tk_said(), tk_said())
     tk_tick(f'tk:del:{tk_tid}', T_AV); check('Tickets : un ticket ouvert ne se supprime pas', 'Fermez' in tk_said(), tk_said())
     tk_tick(f'tk:closem:{tk_tid}', T_CIT, {'motif': ''}); check('Tickets : le demandeur peut fermer', 'Ticket fermé' in tk_said(), tk_said())
+    rt_ = interaction({'type': 3, 'member': T_CIT, 'data': {'custom_id': 'review:open'}})
+    check('Avis : bouton de #avis → formulaire pour le ticket terminé', rt_['type'] == 9 and rt_['data']['custom_id'] == f'reviewm:T{tk_tid}', rt_)
+    rt_ = interaction({'type': 5, 'member': T_CIT, 'data': {'custom_id': f'reviewm:T{tk_tid}', 'components': [{'components': [{'custom_id': k, 'value': v}]} for k, v in {'note': '2', 'commentaire': 'Trop long', 'nom': 'oui'}.items()]}})
+    check('Avis : 2/5 sur un ticket enregistré (réponse privée)', rt_['type'] == 4 and rt_['data']['flags'] == 64 and 'Merci' in rt_['data']['content'], rt_)
+    check('Avis : bouton joint à la copie du ticket', any('review:T' in json.dumps(m) for m in messages('dm-500000000000000002')))
     tk_tick(f'tk:del:{tk_tid}', T_CIT); check('Tickets : un client ne peut pas supprimer', 'Réservé' in tk_said(), tk_said())
     tk_tick(f'tk:del:{tk_tid}', T_AV); check('Tickets : salon supprimé après archivage', not any(x['id'] == tk_tc['id'] for x in tk_chans()))
+    # /archiver : pro bono suivi à la main dans un salon Discord
+    api(d, '/admin/settings', 'PUT', {'settings': {'channel_archives': '300000000000000032'}})
+    def mk_(name, deny): return json.loads(urllib.request.urlopen(urllib.request.Request(MOCK + '/api/v10/guilds/200000000000000001/channels', method='POST', headers={'content-type': 'application/json', 'authorization': 'Bot test-bot-token'}, data=json.dumps({'name': name, 'type': 0, 'permission_overwrites': [{'id': '200000000000000001', 'type': 0, 'deny': deny}]}).encode())).read())['id']
+    pb_, open_ = mk_('probono-prada', '1024'), mk_('general', '0')
+    def arch_(ch, who): interaction({'type': 2, 'channel_id': ch, 'member': who, 'data': {'name': 'archiver', 'options': [{'name': 'client', 'value': 'DP Prada'}, {'name': 'objet', 'value': 'Défense pénale'}, {'name': 'resultat', 'value': 'Classé'}, {'name': 'compte', 'value': '599999999999999998'}]}}); return tk_said()
+    check('/archiver : réservé au cabinet', 'Réservé' in arch_(pb_, T_CIT))
+    check('/archiver : refusé dans un salon public ou un salon du site', 'visible par tout le monde' in arch_(open_, T_AV) and 'utilisé par le site' in arch_(tk_pub['id'], T_AV))
+    ra_ = arch_(pb_, T_AV); card_ = messages('300000000000000032')
+    check('/archiver : pro bono archivé, fiche sans fichier dans les dossiers clôturés, lien vers la conversation', 'Salon archivé' in ra_ and len(card_) == 1 and 'Pro bono' in card_[0]['embeds'][0]['title'] and not card_[0].get('file') and tk_log['id'] in card_[0]['components'][0]['components'][0]['url'], (ra_, card_))
+    check('/archiver : conversation copiée, bouton de suppression proposé, pas de double archivage', any(m.get('file', {}).get('filename', '').startswith('ticket-') and 'Défense pénale' in m['embeds'][0]['title'] for m in messages(tk_log['id']) if m.get('file')) and 'tk:del:' in json.dumps(messages(pb_)) and 'déjà archivé' in arch_(pb_, T_AV))
+    api(d, '/admin/settings', 'PUT', {'settings': {'channel_archives': ''}})
     d.goto(BASE + '/administration.html#parametres'); d.wait_for_selector('#install-tickets'); d.click('#install-tickets')
     d.wait_for_function("document.querySelector('#tools-out')?.textContent.includes('/ticket')", timeout=20000)
     check('Tickets : bouton d’installation dans l’administration', 'ouvrir-un-ticket' in d.inner_text('#tools-out') and d.input_value('[name=channel_tickets]') == tk_pub['id'])
@@ -949,6 +965,13 @@ with sync_playwright() as p:
     resp = rv(f'reviewm:{rnum}', CIT1, 5, {'note': '5', 'commentaire': 'Avocat très réactif, litige réglé !'})
     pub = [m for m in messages(CH['reviews']) if 'Avis client' in m['embeds'][0]['title']]
     check('Avis publié dans #avis (5 étoiles, commentaire)', resp['type'] == 7 and 'Merci' in resp['data']['content'] and len(pub) == 1 and '★★★★★' in pub[0]['embeds'][0]['title'] and 'réactif' in pub[0]['embeds'][0]['description'], (resp, pub))
+    check('Avis : anonyme par défaut, ni domaine ni numéro de dossier en public', 'anonyme' in json.dumps(pub[0], ensure_ascii=False) and rnum not in json.dumps(pub[0]) and 'Domaine' not in json.dumps(pub[0]), pub)
+    st, ri_ = api(d, '/admin/discord/reviews', 'POST')
+    pan_ = [m for x in mock('/mock/guild-channels')['channels'] if x['name'].endswith('avis') for m in messages(x['id']) if 'Avis de nos clients' in m['embeds'][0]['title']]
+    check('Avis : message permanent avec note moyenne et bouton', st == 200 and ri_['created'] and len(pan_) == 1 and '3,5 / 5' in pan_[0]['embeds'][0]['description'] and 'review:open' in json.dumps(pan_[0]), (ri_, pan_))
+    check('Avis : réinstaller ne duplique pas', not api(d, '/admin/discord/reviews', 'POST')[1]['created'])
+    rno_ = interaction({'type': 3, 'member': member('599999999999999996', []), 'data': {'custom_id': 'review:open'}})
+    check('Avis : bouton refusé à qui n’a pas d’affaire terminée', rno_['type'] == 4 and rno_['data']['flags'] == 64, rno_)
     check('Avis : un seul avis par dossier', 'déjà' in json.dumps(ensure_ascii=False, obj=rv(f'reviewm:{rnum}', CIT1, 5, {'note': '1', 'commentaire': ''})))
     CIT1 = JADE_
 

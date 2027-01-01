@@ -172,7 +172,8 @@ route('GET', '/api/cron/members', async ({ req }) => {
   const agenda = { digest: await dailyDigest().catch(e => ({ error: e.message })), reminders: await runReminders().catch(e => ({ error: e.message })) };
   const unsigned = await (await import('./contracts.mjs')).remindUnsigned().catch(e => ({ error: e.message }));
   const legal_news = await (await import('../legal-news.mjs')).announceLegalNews().catch(e => ({ error: e.message }));
-  return json({ members, renewals, agenda, unsigned, legal_news });
+  const reviews = await (await import('../reviews.mjs')).remindReviews().catch(e => ({ error: e.message }));
+  return json({ members, renewals, agenda, unsigned, legal_news, reviews });
 });
 // Assistant : lecture des nouveaux messages (tâche planifiée chaque minute, cron-job.org)
 route('GET', '/api/cron/assistant', async ({ req }) => {
@@ -565,6 +566,13 @@ route('POST', '/api/admin/closed-cases/:number/copy', async ({ params }) => {
   if (!r.ok) fail(502, `Copie impossible : ${r.why}.`);
   return json({ ok: true });
 }, { auth: 2 });
+
+// Avis : message permanent de #avis (note moyenne, bouton)
+route('POST', '/api/admin/discord/reviews', async () => {
+  const r = await (await import('../reviews.mjs')).installReviews();
+  if (!r.ok) fail(502, r.reason);
+  return json({ ok: true, created: r.created });
+}, { auth: 3 });
 
 // Bienvenue : message avec le bouton « Donner mon nom »
 route('POST', '/api/admin/discord/bienvenue', async () => {

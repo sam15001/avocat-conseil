@@ -154,6 +154,8 @@ async function seedCompanies() {
 //  v6 : catalogue élargi (prestataires, partenaires, particuliers, sur mesure) : toute ligne absente est ajoutée.
 //  v7 : ce qui se paie au rendez-vous (module pénal, consultations, conseil) est facturé « / acte » et non « / mois ».
 //  v8 : grille 2026-12 (prix × 3 à 8 selon la clientèle) : seuls les prix encore à leur valeur d'origine changent.
+//  v15 : tarifs incohérents corrigés (demandé par la direction, 1er janvier 2027) : « Audience pénale » masquée, doublon de
+//        « Représentation devant le tribunal » (124.900 $) ; audience civile 99.900 $ ; CDI à la semaine ; accès trimestriel (1.099.900 $) au trimestre et non au mois.
 //  v14 : Pack Intégral à 1.425.000 $ les 3 semaines (description mise à jour).
 //  v13 : Pack Intégral à 499.900 $ la semaine (1 million les 2 semaines), Employeur 299.900 $, Commerce 349.900 $.
 //  v12 : packs revus pour faire choisir l'Intégral : Employeur 449.900 $ (sans ruptures), Commerce 549.900 $ (sans société), Intégral 949.900 $ Premium compris.
@@ -164,7 +166,7 @@ async function seedCompanies() {
 // Ce que le cabinet a déjà modifié (prix, texte) n'est jamais écrasé.
 async function upgradeCatalog() {
   let from = 0;
-  const r = await rtdb.txn('meta/catalog_v', v => { from = Number(v) || 0; return from >= 14 ? undefined : 14; });
+  const r = await rtdb.txn('meta/catalog_v', v => { from = Number(v) || 0; return from >= 15 ? undefined : 15; });
   if (!r.committed) return;
   const services = await all('services');
   const key = (d, n) => `${d}|${String(n).toLowerCase()}`;
@@ -239,6 +241,17 @@ async function upgradeCatalog() {
       const cur = byKey.get(key(row.domain, row.name));
       if (cur && !patch[`tables/services/${cur.id}`]) { patch[`tables/services/${cur.id}/price`] = row.price; patch[`tables/services/${cur.id}/description`] = row.description; }
     }
+  }
+  if (from >= 14 && from < 15) {
+    // Seulement si la ligne est encore à la valeur incohérente relevée sur le site
+    const fix = (d, name, price, unit, set) => {
+      const cur = byKey.get(key(d, name));
+      if (cur && Number(cur.price) === price && (cur.price_unit || '') === unit) for (const [k, v] of Object.entries(set)) patch[`tables/services/${cur.id}/${k}`] = v;
+    };
+    fix('conseil', 'Audience pénale', 349900, '/ audience', { active: false });
+    fix('conseil', 'Audience civile', 249900, '/ audience', { price: 99900 });
+    fix('affaires', 'Contrat à Durée Indéterminée (CDI)', 49900, '/ acte', { price_unit: '/ semaine' });
+    fix('affaires', 'Accès au service de rédaction — formule trimestrielle', 1099900, '/ mois', { price_unit: '/ trimestre' });
   }
   if (from < 11) {
     const old = byKey.get(key('affaires', 'Accès au service de rédaction — formule mensuelle'));

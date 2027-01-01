@@ -138,6 +138,10 @@ Pour utiliser `/attribuer` et `/statut`, le membre doit s'être connecté une fo
 
 **Actualités** : chaque article publié est annoncé dans #actualités (`server/news-channel.mjs`) : image, résumé, bouton vers l’article. L’annonce suit les modifications et disparaît avec l’article.
 
+**/archiver** : dans un salon privé suivi à la main (pro bono), copie la conversation dans les archives et publie une fiche dans les dossiers clôturés.
+
+**Avis** : Outils → **Installer les avis**. Demande automatique à la clôture (dossier, ticket), une relance de 2 à 30 jours après, avis anonymes par défaut dans #avis, alerte du cabinet pour 3/5 ou moins (`server/reviews.mjs`).
+
 **Tickets** : Administration → Paramètres → **Installer les tickets** crée la catégorie, le salon public avec les boutons, le salon privé des archives et la commande `/ticket`. Chaque ticket est un salon privé (demandeur + cabinet) ; à la fermeture, la conversation et les pièces sont copiées dans les archives (`server/tickets.mjs`).
 
 Après chaque mise à jour du code, recliquez **Installer les commandes Discord**.

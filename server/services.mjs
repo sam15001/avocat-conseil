@@ -71,7 +71,7 @@ export async function changeStatus(c, to, actor, message = null) {
     await dm(c.client_discord_id, {
       title: `Votre dossier ${c.number}`,
       description: `Nouveau statut : **${STATUS_BY_KEY[to].label}**${message ? `\n\n${message}` : ''}${askReview ? '\n\nVotre avis nous aide à progresser : notez le cabinet en un clic.' : ''}`
-    }, [['Voir mon dossier', `/dossier.html?n=${c.number}`]], askReview ? reviewButton(c.number) : []);
+    }, [['Voir mon dossier', `/dossier.html?n=${c.number}`]], askReview ? (await import('./reviews.mjs')).reviewButton(c.number) : []);
   }
   // Dossier d'entreprise : l'étape arrive aussi dans son salon privé
   await (await import('./company-cases.mjs')).caseToCompany(updated, { title: `🔄 ${STATUS_BY_KEY[to].label}`, description: `Le dossier passe au statut **${STATUS_BY_KEY[to].label}**.${message ? `\n\n${message}` : ''}`, color: isClosed(to) ? 0x8FA67A : 0xB08D57 }).catch(() => null);
@@ -170,23 +170,6 @@ export async function setReferentIfNone(clientId, lawyerId) {
     await update('cases', c.id, { lawyer_id: lawyerId, lawyer_accepted: true, status: 'attribue', updated_at: now() });
     await addEvent(c.id, { type: 'assign', to_status: 'attribue', message: 'Dossier confié à votre avocat référent' });
   }
-}
-
-// ── Avis clients : bouton envoyé au client à la clôture de son dossier
-export const reviewButton = number => [{ type: 1, components: [{ type: 2, style: 1, label: 'Laisser un avis', emoji: { name: '⭐' }, custom_id: `review:${number}` }] }];
-
-export async function saveReview(c, clientDiscordId, rating, comment) {
-  if (c.client_discord_id !== clientDiscordId) fail(403, 'Seul le client du dossier peut laisser un avis.');
-  if (c.status !== 'cloture') fail(400, 'Vous pourrez laisser un avis une fois le dossier clôturé.');
-  if (c.review) fail(400, 'Vous avez déjà laissé un avis pour ce dossier. Merci !');
-  const r = Number(String(rating).trim().replace(/\/5$/, '').replace(',', '.'));
-  if (!Number.isInteger(r) || r < 1 || r > 5) fail(400, 'La note doit être un nombre entier entre 1 et 5.');
-  const text = String(comment || '').trim().slice(0, 800);
-  const row = await insert('reviews', { case_id: c.id, client_id: c.client_id, lawyer_id: c.lawyer_id || null, domain: c.domain, rating: r, comment: text });
-  await update('cases', c.id, { review: r });
-  await addEvent(c.id, { type: 'review', message: `Avis du client : ${r}/5`, internal: true });
-  await notify('reviews', embeds.review({ rating: r, comment: text }, c.client_name || c.company || '—', c));
-  return row;
 }
 
 // ── Convocation du client au cabinet (site ou /convocation)

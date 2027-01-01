@@ -21,6 +21,8 @@ export const TICKET_KINDS = [
   { key: 'urgence', label: 'Urgence : garde à vue, audience', emoji: '🚨', style: 4, hint: 'Où êtes-vous ? Depuis quand ? Quel service ?' }
 ];
 const KIND = Object.fromEntries(TICKET_KINDS.map(k => [k.key, k]));
+const OFFSITE = { probono: { label: 'Pro bono', emoji: '🤝' }, hors_site: { label: 'Dossier suivi sur Discord', emoji: '📁' } }; // salons clos avec /archiver
+const kindOf = t => KIND[t.kind] || OFFSITE[t.kind] || KIND.autre;
 export const TICKET_COMMAND = { name: 'ticket', description: 'Ouvrir un ticket : salon privé avec les avocats du cabinet' };
 
 const ids = v => (v || '').split(',').map(s => s.trim()).filter(Boolean);
@@ -64,7 +66,7 @@ function openModal(interaction, k) {
 
 // ── Message d'en-tête du ticket
 function header(t) {
-  const k = KIND[t.kind] || KIND.autre;
+  const k = kindOf(t);
   return { embeds: [{ color: t.kind === 'urgence' ? RED : GOLD, title: `${k.emoji} Ticket n° ${num(t)} — ${t.subject}`, description: t.details,
     fields: [{ name: 'Demandeur', value: `${t.name} (<@${t.opener_id}>)`, inline: true }, { name: 'Motif', value: k.label, inline: true },
       { name: 'Pris en charge par', value: t.lawyer_name || '_En attente d’un avocat_', inline: true }], footer: FOOT }],
@@ -176,7 +178,7 @@ function transcript(t, read) {
     const text = [m.content, ...(m.embeds || []).map(e => [e.title, e.description].filter(Boolean).join(' : ')), ...(m.attachments || []).map(a => `[Pièce jointe : ${a.filename}]`)].filter(Boolean).join('\n    ');
     return `[${stamp(m.timestamp)}] ${m.author?.global_name || m.author?.username || '?'}${m.author?.bot ? ' (bot)' : ''}\n    ${text || '[message sans texte]'}`;
   });
-  return Buffer.from(['DOMINION LAW FIRM - AVOCAT & CONSEIL', `Ticket n° ${num(t)} — ${t.subject}`, `Motif : ${(KIND[t.kind] || KIND.autre).label}`, `Demandeur : ${t.name} (Discord ${t.opener_id})`,
+  return Buffer.from(['DOMINION LAW FIRM - AVOCAT & CONSEIL', `Ticket n° ${num(t)} — ${t.subject}`, `Motif : ${(kindOf(t)).label}`, `Demandeur : ${t.name}${t.opener_id ? ` (Discord ${t.opener_id})` : ''}`,
     `Avocat : ${t.lawyer_name || 'non attribué'}`, `Ouvert le ${stamp(t.created_at)} — fermé le ${stamp(t.closed_at)} par ${t.closed_by}`, `Motif de fermeture : ${t.close_reason || '—'}`,
     '', 'DEMANDE INITIALE', t.details, '', 'CONVERSATION', ...(read.partial ? ['(seuls les 2 000 derniers messages sont repris)'] : []), ...lines, ''].join('\n'), 'utf8');
 }
@@ -188,7 +190,7 @@ async function archive(t) {
   if (!read.ok) return { ok: false, why: 'le bot n’a pas pu relire toute la conversation', file: null };
   if (!dest) return { ok: false, why: 'aucun salon d’archives des tickets n’est réglé', file, filename };
   const sent = await patient(() => sendFile(dest, { embeds: [{ color: GREY, title: `🗄️ Ticket n° ${num(t)} — ${t.subject}`, fields: [
-    { name: 'Demandeur', value: `${t.name} (<@${t.opener_id}>)`, inline: true }, { name: 'Avocat', value: t.lawyer_name || '—', inline: true }, { name: 'Fermé par', value: t.closed_by, inline: true },
+    { name: 'Demandeur', value: t.opener_id ? `${t.name} (<@${t.opener_id}>)` : t.name, inline: true }, { name: 'Avocat', value: t.lawyer_name || '—', inline: true }, { name: 'Fermé par', value: t.closed_by, inline: true },
     { name: 'Motif de fermeture', value: t.close_reason || '—' }], footer: FOOT }] }, filename, file, 'text/plain; charset=utf-8'));
   if (!sent.ok) return { ok: false, why: 'le bot n’a pas pu écrire dans le salon d’archives', file, filename };
   const files = read.messages.filter(m => !m.author?.bot).flatMap(m => m.attachments || []), missed = [];
@@ -203,7 +205,7 @@ async function archive(t) {
     }
     if (!ok) missed.push(a.filename);
   }
-  return { ok: true, file, filename, copied: files.length - missed.length, missed };
+  return { ok: true, url: `https://discord.com/channels/${process.env.DISCORD_GUILD_ID}/${dest}/${sent.data?.id}`, file, filename, copied: files.length - missed.length, missed };
 }
 const closedMessage = (t, a) => ({ embeds: [{ color: a.ok && !a.missed.length ? GREY : RED, title: '🔒 Ticket fermé', description: [
   `Par **${t.closed_by}**${t.close_reason ? ` : ${t.close_reason}` : ''}`, 'Le demandeur n’a plus accès à ce salon.', '',
@@ -220,11 +222,13 @@ async function closeTicket(id, actor, reason) {
   if (!lock.committed) return 'Ce ticket est déjà fermé.';
   const t = { ...before, status: 'ferme', closed_at: new Date().toISOString(), closed_by: nameOf(actor), close_reason: reason || null };
   await update('tickets', id, { closed_at: t.closed_at, closed_by: t.closed_by, close_reason: t.close_reason });
-  await call(`/channels/${t.channel_id}/permissions/${t.opener_id}`, { method: 'DELETE' });
+  if (isId(t.opener_id)) await call(`/channels/${t.channel_id}/permissions/${t.opener_id}`, { method: 'DELETE' });
   const a = await archive(t);
-  await update('tickets', id, { archived: a.ok || null });
+  await update('tickets', id, { archived: a.ok || null, archive_url: a.url || null });
   await patient(() => postMessage(t.channel_id, closedMessage(t, a)));
-  if (a.file) await dmFile(t.opener_id, { embeds: [{ color: GOLD, title: `Ticket n° ${num(t)} fermé`, description: `**${t.subject}**${t.close_reason ? `\nMotif : ${t.close_reason}` : ''}\n\nVoici la copie de votre échange avec le cabinet. Pour toute nouvelle demande, ouvrez un autre ticket.`, footer: FOOT }] }, a.filename, a.file);
+  const askReview = isId(t.opener_id) && !!t.lawyer_name && !t.review; // un avocat a suivi le ticket
+  if (a.file) await dmFile(t.opener_id, { embeds: [{ color: GOLD, title: `Ticket n° ${num(t)} fermé`, description: `**${t.subject}**${t.close_reason ? `\nMotif : ${t.close_reason}` : ''}\n\nVoici la copie de votre échange avec le cabinet. Pour toute nouvelle demande, ouvrez un autre ticket.${askReview ? '\n\n⭐ Votre avis nous aide : notez le cabinet en un clic.' : ''}`, footer: FOOT }],
+    ...(askReview ? { components: (await import('./reviews.mjs')).reviewButton(`T${t.id}`) } : {}) }, a.filename, a.file);
   return '🔒 Ticket fermé.';
 }
 
@@ -244,10 +248,10 @@ async function takeTicket(id, actor) {
 async function reopenTicket(id, actor) {
   const t = await get('tickets', id);
   if (!t || t.status !== 'ferme') return 'Ce ticket ne peut pas être rouvert.';
-  const r = await call(`/channels/${t.channel_id}/permissions/${t.opener_id}`, { method: 'PUT', body: { type: 1, allow: ALLOW } });
+  const r = isId(t.opener_id) ? await call(`/channels/${t.channel_id}/permissions/${t.opener_id}`, { method: 'PUT', body: { type: 1, allow: ALLOW } }) : { ok: true };
   if (!r.ok) return `Le demandeur n’a pas pu retrouver l’accès : ${refusal(r)}`;
   await update('tickets', id, { status: 'ouvert', closed_at: null, closed_by: null, close_reason: null, archived: null });
-  await patient(() => postMessage(t.channel_id, { content: `<@${t.opener_id}>`, allowed_mentions: { users: [t.opener_id] }, embeds: [{ color: GREEN, description: `🔓 Ticket rouvert par **${nameOf(actor)}**. Pour le refermer, utilisez le bouton du message épinglé.` }] }));
+  await patient(() => postMessage(t.channel_id, { ...(isId(t.opener_id) ? { content: `<@${t.opener_id}>`, allowed_mentions: { users: [t.opener_id] } } : {}), embeds: [{ color: GREEN, description: `🔓 Rouvert par **${nameOf(actor)}**. Pour le refermer, ${OFFSITE[t.kind] ? 'retapez `/archiver`' : 'utilisez le bouton du message épinglé'}.` }] }));
   return '🔓 Ticket rouvert.';
 }
 
@@ -266,11 +270,53 @@ async function deleteTicket(id) {
   return null; // le salon n'existe plus : aucune réponse à afficher
 }
 
+// ── /archiver : clôt un salon suivi à la main sur Discord (pro bono, affaire absente du site). Même traitement qu'un ticket fermé,
+// plus une fiche dans le salon des dossiers clôturés avec un lien vers la conversation archivée.
+export const ARCHIVE_COMMAND = { name: 'archiver', description: '[Cabinet] Clore et archiver ce salon (pro bono ou affaire absente du site)', options: [
+  { type: 3, name: 'client', description: 'Nom RP du client', required: true, max_length: 60 },
+  { type: 3, name: 'objet', description: 'Objet de l’affaire (ex. : défense pénale)', required: true, max_length: 100 },
+  { type: 3, name: 'resultat', description: 'Résultat ou motif de clôture (visible du client)', required: false, max_length: 500 },
+  { type: 6, name: 'compte', description: 'Compte Discord du client (son accès est retiré, il reçoit une copie)', required: false },
+  { type: 5, name: 'pro_bono', description: 'Affaire pro bono (oui par défaut)', required: false }] };
+async function archiveChannel(interaction, actor) {
+  const opt = n => interaction.data.options?.find(o => o.name === n)?.value;
+  const guild = process.env.DISCORD_GUILD_ID, id = interaction.channel_id, compte = opt('compte');
+  const s = await getSettings();
+  const [ch, tickets, users, companies] = await Promise.all([call(`/channels/${id}`), all('tickets'), all('users'), all('companies')]);
+  if (!ch.ok) return 'Le bot ne voit pas ce salon. Modifier le salon › Permissions : ajoutez Le Greffier, avec Voir le salon et Voir les anciens messages. Puis recommencez.';
+  if (ch.data.type !== 0) return 'Cette commande fonctionne dans un salon textuel, pas dans un fil ni un forum.';
+  // Garde-fous : jamais un salon du site, un espace client ou entreprise, ni un salon que tout le monde voit
+  const used = new Set([...Object.entries(s).filter(([k]) => k.startsWith('channel_')).flatMap(([, v]) => String(v || '').split(',').map(x => x.trim())), ...users.map(u => u.channel_id), ...companies.map(c => c.channel_id)].filter(Boolean));
+  if (used.has(id)) return 'Ce salon est utilisé par le site (notifications, espace client ou entreprise) : il ne peut pas être archivé.';
+  if (!(ch.data.permission_overwrites || []).some(o => o.id === guild && (BigInt(o.deny || 0) & BigInt(VIEW)))) return 'Ce salon est visible par tout le monde : tapez la commande dans le salon privé de l’affaire.';
+  const mine = tickets.filter(t => t.channel_id === id && t.status !== 'supprime').at(-1);
+  if (mine?.status === 'ferme') return 'Ce salon est déjà archivé.';
+  const lawyer = actor.id ? await get('lawyers', actor.id) : null, by = lawyer?.display_name || nameOf(actor);
+  let t = mine;
+  if (!t) {
+    const u = compte ? users.find(x => x.discord_id === compte) : null;
+    t = await insert('tickets', { status: 'ouvert', kind: opt('pro_bono') === false ? 'hors_site' : 'probono', channel_id: id, opener_id: isId(compte) ? compte : null, user_id: u?.id || null, name: String(opt('client')).trim(),
+      subject: String(opt('objet')).trim(), details: `Affaire suivie dans le salon #${ch.data.name}.`, lawyer_name: by, lawyer_discord_id: actor.discord_id });
+  }
+  const said = await closeTicket(t.id, actor, String(opt('resultat') || '').trim());
+  t = await get('tickets', t.id);
+  if (!t.archived) return `${said} ⚠️ Mais la conversation n’a pas pu être archivée : lisez le message ci-dessus avant de supprimer le salon.`;
+  const dest = s.channel_archives || s.channel_closed;
+  const card = dest ? await patient(() => postMessage(dest, { allowed_mentions: { parse: [] }, embeds: [{ color: GREY, title: `${kindOf(t).emoji} Dossier clôturé : ${kindOf(t).label}`, description: `**${t.subject}**${t.close_reason ? `\n${t.close_reason}` : ''}`,
+    fields: [{ name: 'Client', value: t.name, inline: true }, { name: 'Avocat', value: t.lawyer_name || '—', inline: true }, { name: 'Clôturé par', value: t.closed_by, inline: true }, { name: 'Clôturé le', value: stamp(t.closed_at), inline: true }], footer: FOOT }],
+    components: [{ type: 1, components: [{ type: 2, style: 5, label: 'Voir la conversation', url: t.archive_url }] }] })) : { ok: false };
+  return `🗄️ Salon archivé.${card.ok ? ' La fiche est dans le salon des dossiers clôturés.' : ' ⚠️ La fiche n’a pas pu être publiée dans le salon des dossiers clôturés : vérifiez Administration › Dossiers clôturés.'} Vous pouvez maintenant supprimer ce salon avec le bouton ci-dessus.`;
+}
+
 // ── Routage des boutons et formulaires « tk: » et de /ticket
 const later = (interaction, work) => ({ defer: { type: 5, data: { flags: 64 } }, after: async () => { const content = await work(); if (content) await editOriginal(interaction, { content }); } });
 const NO_ACTOR = 'Les tickets s’ouvrent depuis le serveur Discord du cabinet, avec un compte actif.';
 
 export async function ticketInteraction(interaction, actorFrom) {
+  if (interaction.type === 2 && interaction.data.name === 'archiver') return later(interaction, async () => {
+    const actor = interaction.member ? await actorFrom(interaction) : null;
+    return !actor || actor.role < 1 ? 'Réservé aux avocats du cabinet.' : archiveChannel(interaction, actor);
+  });
   if (interaction.type === 2) return interaction.member ? menu() : whisper(NO_ACTOR);
   const [, action, arg] = interaction.data.custom_id.split(':');
   if (!interaction.member) return whisper(NO_ACTOR);

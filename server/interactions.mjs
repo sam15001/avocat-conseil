@@ -3,13 +3,13 @@
 import crypto from 'node:crypto';
 import { all, withCache } from './store.mjs';
 import { getSettings, roleFromDiscordRoles, SITE_URL } from './config.mjs';
-import { getCase, changeStatus, assignCase, canManageCase, stats, isClosed, saveReview, convoke } from './services.mjs';
+import { getCase, changeStatus, assignCase, canManageCase, stats, isClosed, convoke } from './services.mjs';
 import { decidePayment } from './payments.mjs';
 const recent = (a, b) => String(b.updated_at).localeCompare(String(a.updated_at));
 import { HttpError } from './http.mjs';
 import { STATUSES, STATUS_BY_KEY, DOMAIN_BY_SLUG } from '../shared/domains.mjs';
 import { formatDateFr, linkButtons, welcomeMessage } from './discord.mjs';
-import { TICKET_COMMAND, ticketInteraction } from './tickets.mjs';
+import { TICKET_COMMAND, ARCHIVE_COMMAND, ticketInteraction } from './tickets.mjs';
 import { CONTRACT_COMMAND, contractCommand, contractModal, contractButton, contractEdit } from './contract-bot.mjs';
 
 // Commandes ouvertes à tous : elles renvoient vers le site
@@ -22,6 +22,7 @@ export const PUBLIC_COMMANDS = [
 export const COMMANDS = [
   ...PUBLIC_COMMANDS,
   TICKET_COMMAND,
+  ARCHIVE_COMMAND,
   { ...CONTRACT_COMMAND, description: 'Établir un contrat de travail (CDI, CDD, CTT) avec l’assistant', options: CONTRACT_COMMAND.options.map(o => ({ ...o, required: false })) },
   { name: 'rediger', description: 'Rédiger un document ou un contrat avec l’assistant (questions à remplir)' },
   { name: 'cabinet', description: 'Assistant du cabinet : document, rendez-vous, demande, archives' },
@@ -122,22 +123,6 @@ async function paymentComponent(interaction) {
   return settle(await decidePayment(Number(raw), 'refuse', modalValue(interaction, 'motif'), who));
 }
 
-// ── Avis : bouton reçu en message privé à la clôture du dossier
-async function reviewComponent(interaction) {
-  const [kind, number] = interaction.data.custom_id.split(':');
-  const who = interaction.user?.id || interaction.member?.user?.id;
-  const c = await getCase(number);
-  if (!c || c.client_discord_id !== who) return reply('Dossier introuvable.');
-  if (c.review) return { type: 7, data: { components: [], embeds: interaction.message?.embeds, content: 'Merci, votre avis a déjà été enregistré.' } };
-  if (kind === 'review') {
-    return { type: 9, data: { custom_id: `reviewm:${number}`, title: 'Votre avis sur le cabinet', components: [
-      { type: 1, components: [{ type: 4, custom_id: 'note', label: 'Note de 1 à 5', style: 1, required: true, min_length: 1, max_length: 3, placeholder: '5' }] },
-      { type: 1, components: [{ type: 4, custom_id: 'commentaire', label: 'Commentaire (facultatif, publié)', style: 2, required: false, max_length: 800 }] }] } };
-  }
-  await saveReview(c, who, modalValue(interaction, 'note'), modalValue(interaction, 'commentaire'));
-  return { type: 7, data: { components: [], embeds: interaction.message?.embeds, content: '⭐ Merci pour votre avis ! Il a été transmis au cabinet.' } };
-}
-
 // Vérification Ed25519 exigée par Discord
 export function verifySignature(rawBody, signature, timestamp, publicKeyHex) {
   try {
@@ -205,9 +190,9 @@ async function handleInner(interaction) {
   try {
     const cid = interaction.data?.custom_id || '';
     if (cid.startsWith('nom:')) return (await import('./welcome-name.mjs')).nameInteraction(interaction);
-    if ((interaction.type === 2 && interaction.data?.name === 'ticket') || cid.startsWith('tk:')) return await ticketInteraction(interaction, actorFrom);
+    if ((interaction.type === 2 && ['ticket', 'archiver'].includes(interaction.data?.name)) || cid.startsWith('tk:')) return await ticketInteraction(interaction, actorFrom);
     if ((interaction.type === 3 || interaction.type === 5) && /^(dtake|dassign|drefuse|drefusem):/.test(cid)) return await caseComponent(interaction);
-    if ((interaction.type === 3 || interaction.type === 5) && /^(review|reviewm):/.test(cid)) return await reviewComponent(interaction);
+    if ((interaction.type === 3 || interaction.type === 5) && /^(review|reviewm):/.test(cid)) return await (await import('./reviews.mjs')).reviewComponent(interaction);
     if ((interaction.type === 3 || interaction.type === 5) && /^(payok|payno|paynom):/.test(cid)) return await paymentComponent(interaction);
     if ((interaction.type === 3 || interaction.type === 5) && cid.startsWith('wz:')) return await (await import('./bot-wizard.mjs')).wizardComponent(interaction);
     if ((interaction.type === 3 || interaction.type === 5) && /^convm?:/.test(cid)) return await (await import('./routes/convocations.mjs')).convocationComponent(interaction);

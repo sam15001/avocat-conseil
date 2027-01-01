@@ -139,15 +139,6 @@ export const embeds = {
       { name: 'Supprimé par', value: who, inline: true }
     ]
   }),
-  review: (r, clientName, c) => ({
-    title: `${'★'.repeat(r.rating)}${'☆'.repeat(5 - r.rating)} — Avis client`,
-    description: r.comment ? `« ${trunc(r.comment, 900)} »` : '_Sans commentaire._',
-    fields: [
-      { name: 'Client', value: clientName, inline: true },
-      { name: 'Domaine', value: domainName(c.domain), inline: true },
-      ...(c.lawyer_name ? [{ name: 'Avocat', value: c.lawyer_name, inline: true }] : [])
-    ]
-  }),
   convocation: (v, c, clientName, by) => ({
     title: `Convocation — ${c.number}`,
     description: `${clientName} est convoqué(e) au cabinet.`,
