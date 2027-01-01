@@ -48,3 +48,16 @@ export async function autoNewsImage(slug) {
   if (hasPreview(slug)) return { mime: 'image/webp', data: fs.readFileSync(PREVIEW(slug)) };
   return null;
 }
+
+// Appelé par la tâche de rappels (toutes les 5 à 10 min) : récupère au plus tôt les illustrations en taille réelle, avant que leur adresse temporaire n'expire
+export async function warmAutoNewsImages() {
+  let done = 0;
+  for (const n of readAll().filter(x => x.image?.url).slice(0, 10)) {
+    if (await getBlob(`news_auto/${n.slug}`).catch(() => null)) continue;
+    const exp = (() => { try { return JSON.parse(Buffer.from(n.image.url.split('_jwt=')[1].split('.')[1], 'base64url')).exp * 1000; } catch { return Infinity; } })();
+    if (exp < Date.now()) continue;
+    const img = await autoNewsImage(n.slug); if (img && img.mime !== 'image/webp') done++;
+    if (done >= 2) break;
+  }
+  return { fetched: done };
+}
