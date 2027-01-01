@@ -164,14 +164,16 @@ const loaders = {
     const p = panel('avis');
     p.innerHTML = '<span class="loader">Chargement</span>';
     const { reviews, count, average, min, reasons } = await api('/admin/reviews');
+    const total = reviews.filter(r => !r.removed).length;
     const stars = n => `<span role="img" aria-label="${n} sur 5" style="color:var(--gold);white-space:nowrap;letter-spacing:1px">${'★'.repeat(n)}${'☆'.repeat(5 - n)}</span>`;
     const cards = reviews.map(r => `<article class="card" data-review="${r.id}" style="margin:0 0 12px${r.removed ? ';opacity:.65' : ''}">
         <div style="display:flex;gap:12px;justify-content:space-between;align-items:baseline;flex-wrap:wrap">${stars(r.rating)}<span class="muted">${fmtDate(r.at)}</span></div>
         <p style="margin:10px 0;overflow-wrap:anywhere">${r.comment ? esc(r.comment) : '<span class="muted">Sans commentaire.</span>'}</p>
         <p class="muted" style="margin:0">${esc(r.client)} (${r.named ? 'nom affiché' : 'publié anonymement'}) · ${r.case_number ? `<a href="/dossier.html?n=${encodeURIComponent(r.case_number)}">${esc(r.case_number)}</a> ${esc(r.about)}` : esc(r.about)}${r.recorded_by ? ` · recueilli par ${esc(r.recorded_by)}` : r.lawyer ? ` · ${esc(r.lawyer)}` : ''}</p>
         ${r.removed ? `<p class="muted" style="margin:10px 0 0"><b>Retiré</b> par ${esc(r.removed.by || '—')} : ${esc(r.removed.reason)}</p>` : me.role >= 3 ? `<button class="btn btn-ghost btn-sm" style="margin-top:12px" data-rm-review="${r.id}">Retirer</button>` : ''}</article>`).join('');
-    p.innerHTML = `<div class="card" style="margin:0 0 20px"><h3 style="margin:0 0 6px">${average === null ? 'Pas encore de moyenne' : `${average.toFixed(1).replace('.', ',')} / 5 · ${count} avis`}</h3>
-        <p class="muted" style="margin:0">${count < min ? `La moyenne s’affichera sur Discord à partir de ${min} avis. ` : ''}Pour demander un avis à une personne conseillée en jeu : commande <b>/avis</b> sur Discord.</p>
+    p.innerHTML = `<div class="card" style="margin:0 0 20px"><h3 style="margin:0 0 6px">${total} avis${average === null ? '' : ` · moyenne ${average.toFixed(1).replace('.', ',')} / 5`}</h3>
+        ${total ? `<p class="muted" style="margin:0 0 6px">${count} ${count > 1 ? 'laissés' : 'laissé'} par les clients (${count > 1 ? 'comptent' : 'compte'} dans la moyenne) · ${total - count} ${total - count > 1 ? 'recueillis' : 'recueilli'} en jeu (hors moyenne)</p>` : ''}
+        <p class="muted" style="margin:0">${count < min ? `La moyenne s’affichera en public à partir de ${min} avis laissés par les clients. ` : ''}Pour demander un avis à une personne conseillée en jeu : commande <b>/avis</b> sur Discord.</p>
         <button class="btn btn-sm" id="rv-add" style="margin-top:14px">Ajouter un avis recueilli en jeu</button></div>${cards}`;
     $('#rv-add', p).onclick = async () => {
       const ok = await modal({ title: 'Avis recueilli en jeu', confirm: 'Publier', body: `<p class="muted" style="margin:0 0 14px">Notez ce que la personne vous a dit, avec ses mots. L’avis est publié avec la mention « recueilli en jeu » et votre nom. Il ne compte pas dans la moyenne.</p>

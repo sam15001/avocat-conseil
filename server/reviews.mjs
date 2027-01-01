@@ -110,6 +110,13 @@ export async function listReviews() {
   const live = rows.filter(r => !r.removed && !r.recorded_by);
   return { reviews: rows, count: live.length, average: live.length ? live.reduce((t, r) => t + r.rating, 0) / live.length : null, min: MIN_AVERAGE, reasons: REASONS };
 }
+// Accueil du site : derniers avis commentés, quelle que soit la note. Jamais de nom sans accord, ni d'affaire, ni d'identifiant Discord.
+export async function publicReviews(limit = 6) {
+  const live = (await all('reviews')).filter(r => !r.removed_at), own = live.filter(r => !r.recorded_by);
+  return { count: own.length, average: own.length >= MIN_AVERAGE ? own.reduce((t, r) => t + Number(r.rating), 0) / own.length : null,
+    reviews: live.filter(r => r.comment).sort((a, b) => String(b.created_at).localeCompare(String(a.created_at))).slice(0, limit)
+      .map(r => ({ rating: Number(r.rating), comment: r.comment, at: r.created_at, name: (r.named === true && r.author) || null, recorded_by: r.recorded_by || null })) };
+}
 // Retrait justifié, gardé en mémoire avec son motif. Une mauvaise note n'est pas un motif.
 export async function removeReview(id, reason, by) {
   if (!Object.hasOwn(REASONS, reason)) fail(400, 'Choisissez un motif.');

@@ -1300,6 +1300,7 @@ table.compta td:not(:first-child), table.compta th:not(:first-child) { text-alig
 
 /* Associés : respiration claire */
 .hv-light { background: var(--hv-paper); color: #2A2826; }
+.hv-light .hv-aside { color: #55534e; }
 .hv-light h2, .hv-light h3 { color: var(--hv-black); }
 .hv-light .hv-eyebrow, .hv-light .hv-role, .hv-light .hv-link, .hv-light .hv-all a { color: #8A6D44; }
 .hv-partners { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: clamp(40px, 5vw, 72px); }
@@ -1324,6 +1325,11 @@ table.compta td:not(:first-child), table.compta th:not(:first-child) { text-alig
 /* Actualités : magazine */
 .hv-paper { background: var(--hv-paper); color: var(--hv-black); }
 .hv-paper h2 { color: var(--hv-black); } .hv-paper .hv-eyebrow { color: #8A6D44; }
+.hv-reviews { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr)); gap: 24px; }
+.hv-review { margin: 0; padding: 28px; border: 1px solid rgba(11,11,13,.14); display: flex; flex-direction: column; gap: 16px; max-width: 560px; }
+.hv-stars { color: #80602a; letter-spacing: 3px; }
+.hv-review blockquote { margin: 0; padding: 0; border: 0; color: var(--hv-black); line-height: 1.6; overflow-wrap: anywhere; white-space: pre-line; }
+.hv-review figcaption { margin-top: auto; font-size: .88rem; color: #55534e; display: grid; gap: 3px; } .hv-review figcaption b { color: var(--hv-black); font-weight: 600; }
 .hv-news { display: grid; grid-template-columns: minmax(0, 7fr) minmax(0, 5fr); gap: 48px; }
 .hv-article { display: block; color: var(--hv-black); }
 .hv-article:hover { color: var(--hv-black); }

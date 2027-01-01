@@ -58,6 +58,8 @@ route('GET', '/api/public/site-photo/:key', async ({ params }) => {
 });
 
 // Chiffres clés de l'accueil : données réelles uniquement ; en dessous du seuil, la statistique n'est pas affichée
+route('GET', '/api/public/reviews', async () => json(await (await import('../reviews.mjs')).publicReviews()));
+
 route('GET', '/api/public/stats', async () => {
   const [cases, lawyers] = await Promise.all([all('cases'), all('lawyers')]);
   const live = cases.filter(c => !c.archived);

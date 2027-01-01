@@ -31,7 +31,7 @@ export function getMe() {
 }
 
 // Invitation au serveur Discord du cabinet : obligatoire pour se connecter au site
-export const DISCORD_INVITE = 'https://discord.gg/RM8RxG7Ru';
+export const DISCORD_INVITE = 'https://discord.gg/vzSEZS3TX';
 export const loginUrl = (next = location.pathname + location.search + location.hash) => `/api/auth/login?next=${encodeURIComponent(next)}`;
 
 export async function logout() {

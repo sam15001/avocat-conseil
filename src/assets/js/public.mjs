@@ -147,6 +147,15 @@ function initHome() {
     io.observe(sec);
   }).catch(() => {});
   // Actualités : les 3 derniers articles publiés ; aucune actualité = section masquée
+  api('/public/reviews').then(({ reviews, count, average }) => {
+    if (!reviews.length) return;
+    $('[data-home-reviews]').innerHTML = reviews.map(r => `<figure class="hv-review">
+      <span class="hv-stars" role="img" aria-label="${r.rating} sur 5">${'★'.repeat(r.rating)}${'☆'.repeat(5 - r.rating)}</span>
+      <blockquote>${esc(r.comment)}</blockquote>
+      <figcaption><b>${esc(r.name || 'Client anonyme')}</b><span>${fmtDate(r.at)}${r.recorded_by ? ` · Avis recueilli en jeu par ${esc(r.recorded_by)}` : ''}</span></figcaption></figure>`).join('');
+    if (average !== null) $('[data-reviews-note]').textContent = `${average.toFixed(1).replace('.', ',')} / 5 sur ${count} avis déposés par les clients. Les derniers avis commentés, sans tri selon la note.`;
+    $('#hv-reviews').hidden = false;
+  }).catch(() => {});
   api('/public/news?limit=3').then(({ news }) => {
     if (!news.length) return;
     $('#hv-news').hidden = false;
