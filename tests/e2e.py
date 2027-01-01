@@ -759,7 +759,7 @@ with sync_playwright() as p:
     art_ = api(pub, '/public/news/' + AUTO_)[1]['article']
     check('… article complet avec intertitres et sources officielles LégiFrat', '## Ce que prévoit le décret' in art_['body'] and art_['sources'][0]['url'].startswith('https://legifrat.fr/'))
     pub.goto(BASE + '/actualites.html?a=' + AUTO_); pub.wait_for_selector('.article-body h2')
-    check('… page : intertitres, sources, légende « Illustration générée par IA », aucune mention de la veille', pub.locator('.news-sources a').count() == 2 and 'générée par IA' in pub.inner_text('.news-ia') and 'veille' not in pub.inner_text('#news-root').lower())
+    check('… page : intertitres et sources, sans mention de la veille ni de l’IA', pub.locator('.news-sources a').count() == 2 and 'veille' not in pub.inner_text('#news-root').lower() and 'IA' not in pub.inner_text('#news-root').split())
     pub.screenshot(path=f'{SHOTS}/90-actualite-auto.png', full_page=True)
     pub.goto(BASE + '/actualites.html'); pub.wait_for_selector('.news-item'); pub.screenshot(path=f'{SHOTS}/91-actualites-liste.png')
     check('… masquable par la direction', api(d, f'/admin/auto-news/{AUTO_}', 'PATCH', {'hidden': True})[0] == 200 and not any(n['slug'] == AUTO_ for n in api(pub, '/public/news?limit=50')[1]['news']) and api(pub, '/public/news/' + AUTO_)[0] == 404)
