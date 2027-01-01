@@ -528,6 +528,23 @@ route('GET', '/api/admin/discord/permissions', async () => {
 // Dossiers déjà clôturés (ou dont la copie a échoué) → salon des archives
 route('POST', '/api/admin/discord/case-archives', async () => json(await (await import('../case-archive.mjs')).archivePending()), { auth: 3 });
 
+// Page « Dossiers clôturés » : liste, salon Discord, copie d'un dossier
+route('GET', '/api/admin/closed-cases', async () => json(await (await import('../case-archive.mjs')).closedCases()), { auth: 2 });
+route('PUT', '/api/admin/closed-cases/channel', async ({ req }) => {
+  const b = await readJson(req, 1000);
+  if (!/^\d{15,22}$/.test(b.channel || '')) fail(400, 'Choisissez un salon.');
+  const r = await (await import('../case-archive.mjs')).setArchiveChannel(b.channel, { force: b.force === true });
+  if (!r.ok && !r.open) fail(502, r.why);
+  return json(r);
+}, { auth: 3 });
+route('POST', '/api/admin/closed-cases/:number/copy', async ({ params }) => {
+  const c = (await all('cases')).find(x => x.number === params.number && x.status === 'cloture');
+  if (!c) fail(404, 'Dossier clôturé introuvable.');
+  const r = await (await import('../case-archive.mjs')).archiveCase(c.number);
+  if (!r.ok) fail(502, `Copie impossible : ${r.why}.`);
+  return json({ ok: true });
+}, { auth: 2 });
+
 // Bienvenue : message avec le bouton « Donner mon nom »
 route('POST', '/api/admin/discord/bienvenue', async () => {
   const r = await (await import('../welcome-name.mjs')).installWelcome();

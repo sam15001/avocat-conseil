@@ -13,11 +13,11 @@ import { SECTORS, SECTOR_BY_KEY } from './sectors.mjs';
 const app = $('#app');
 const me = await requireRole(2, app);
 
-const TABS = [['tableau', 'Tableau de bord', 'dashboard'], ['dossiers', 'Dossiers', 'folder'], ['rendez-vous', 'Rendez-vous', 'calendar'], ['avocats', 'Avocats', 'scales'], ['prestations', 'Prestations', 'briefcase'], ['entreprises', 'Entreprises', 'building'], ['contrats', 'Contrats', 'pen'], ['comptabilite', 'Comptabilité', 'coins'],
+const TABS = [['tableau', 'Tableau de bord', 'dashboard'], ['dossiers', 'Dossiers', 'folder'], ['clotures', 'Dossiers clôturés', 'check'], ['rendez-vous', 'Rendez-vous', 'calendar'], ['avocats', 'Avocats', 'scales'], ['prestations', 'Prestations', 'briefcase'], ['entreprises', 'Entreprises', 'building'], ['contrats', 'Contrats', 'pen'], ['comptabilite', 'Comptabilité', 'coins'],
   ['clients', 'Clients', 'users'], ['candidatures', 'Candidatures', 'inbox'], ['actualites', 'Actualités', 'news'], ['photos', 'Photos du site', 'camera'],
   ...(me?.role >= 3 ? [['parametres', 'Paramètres', 'settings']] : [])];
 // Menu rangé par thème (même logique que l'espace avocat), pour retrouver chaque outil sans chercher
-const GROUPS = [['Pilotage', ['tableau', 'comptabilite']], ['Activité du cabinet', ['dossiers', 'rendez-vous', 'clients', 'entreprises', 'contrats']],
+const GROUPS = [['Pilotage', ['tableau', 'comptabilite']], ['Activité du cabinet', ['dossiers', 'clotures', 'rendez-vous', 'clients', 'entreprises', 'contrats']],
   ['Équipe', ['avocats', 'candidatures']], ['Site et catalogue', ['prestations', 'actualites', 'photos']], ['Réglages', ['parametres']]];
 
 function render() {
@@ -30,7 +30,7 @@ function render() {
       { sep: true }, { href: '/espace-avocat.html', icon: 'scales', label: 'Espace avocat' }, { href: '/espace-avocat.html#contact', icon: 'message', label: 'Demandes de contact' }]
   });
   const titles = Object.fromEntries(TABS.map(([k, l]) => [k, l]));
-  const subs = { tableau: "Vue d'ensemble du cabinet", dossiers: 'Recherche, filtres et attribution', 'rendez-vous': 'Agenda de tous les avocats', avocats: 'Fiches, coordonnées, photos et accès', prestations: 'Catalogue et tarifs, par module',
+  const subs = { tableau: "Vue d'ensemble du cabinet", dossiers: 'Recherche, filtres et attribution', clotures: 'Liste et envoi dans le salon Discord des archives', 'rendez-vous': 'Agenda de tous les avocats', avocats: 'Fiches, coordonnées, photos et accès', prestations: 'Catalogue et tarifs, par module',
     clients: 'Comptes citoyens et historique', candidatures: 'Candidatures reçues depuis la page Recrutement', messages: 'Messages du formulaire de contact', actualites: 'Articles publiés sur le site', comptabilite: 'Semaine fiscale du dimanche 12 h au dimanche 12 h : recettes, impôt au barème, paies, bénéfice net', contrats: 'Contrats de travail rédigés sur le site ou sur Discord (/contrat)', entreprises: 'Entreprises clientes, secteur d’activité et représentants', photos: 'Locaux, bureaux, tribunal : vos propres photos', parametres: 'Salons et rôles Discord' };
   tabs(app, name => { $('.dash-head h1').textContent = titles[name]; $('.dash-head .sub').textContent = subs[name]; return loaders[name](); });
 }
@@ -157,6 +157,51 @@ const loaders = {
     }
     for (const [k, v] of Object.entries(filters)) { const el = $(`.toolbar [name=${k}]`, p); if (el) el.value = v; }
     loadCases();
+  },
+
+  // Dossiers clôturés : le salon Discord qui les reçoit, et l'état de chaque dossier
+  async clotures() {
+    const p = panel('clotures');
+    p.innerHTML = '<span class="loader">Chargement</span>';
+    const { channel, channels, cases } = await api('/admin/closed-cases');
+    const cur = channels.find(c => c.id === channel), todo = cases.filter(c => !c.discord_at).length, groups = [...new Set(channels.map(c => c.category))];
+    p.innerHTML = `<div class="card" id="cl-channel"><h3>Salon Discord des dossiers clôturés</h3>
+        <p class="muted" style="margin:0 0 14px">${channel ? `À chaque clôture, la fiche du dossier part dans <b>#${esc(cur?.name || channel)}</b>.` : '<b>Aucun salon choisi.</b> Les dossiers clôturés ne partent pas sur Discord.'}</p>
+        ${me.role >= 3 ? (channels.length ? `<form class="toolbar" id="cl-form" style="margin:0"><select class="input" name="channel" required aria-label="Salon Discord"><option value="">Choisir un salon…</option>${groups.map(g => `<optgroup label="${esc(g || 'Sans catégorie')}">${channels.filter(c => c.category === g).map(c => `<option value="${c.id}" ${c.id === channel ? 'selected' : ''}>#${esc(c.name)}</option>`).join('')}</optgroup>`).join('')}</select>
+          <button class="btn" type="submit">Enregistrer</button></form>` : '<p class="form-error">La liste des salons n’a pas pu être lue sur Discord. Rechargez la page.</p>') : '<p class="muted" style="margin:0">Seule la direction peut changer ce salon.</p>'}
+        <p class="form-error" id="cl-err" hidden></p></div>
+      <div class="card-head" style="margin:26px 0 14px"><h3 style="margin:0">${cases.length} dossier${cases.length > 1 ? 's' : ''} clôturé${cases.length > 1 ? 's' : ''}</h3>
+        ${channel && todo && me.role >= 3 ? `<button class="btn btn-sm" id="cl-all">Envoyer les ${todo} manquant${todo > 1 ? 's' : ''} sur Discord</button>` : ''}</div>
+      ${cases.length ? `<div class="table-wrap"><table class="data stack"><thead><tr><th>Dossier</th><th>Client</th><th>Avocat</th><th>Clôturé le</th><th>Discord</th></tr></thead><tbody>
+        ${cases.map(c => `<tr class="clickable" data-href="/dossier.html?n=${encodeURIComponent(c.number)}"><td data-label="Dossier"><a class="num" href="/dossier.html?n=${encodeURIComponent(c.number)}">${esc(c.number)}</a><br><span class="muted">${esc(c.title)}</span></td><td data-label="Client">${esc(c.client)}</td><td data-label="Avocat">${esc(c.lawyer || '—')}</td><td data-label="Clôturé le">${fmtDate(c.closed_at)}</td>
+          <td data-label="Discord">${c.discord_at ? '<span style="color:var(--ok)">Envoyé</span>' : channel ? `<button class="btn btn-ghost btn-sm" data-cl="${esc(c.number)}">Envoyer</button>` : '<span class="muted">Non envoyé</span>'}</td></tr>`).join('')}</tbody></table></div>` : '<div class="empty"><h3>Aucun dossier clôturé</h3><p>Un dossier apparaît ici dès que son statut passe à « Dossier clôturé ».</p></div>'}`;
+    const err = m => { const e = $('#cl-err', p); e.textContent = m; e.hidden = !m; };
+    const form = $('#cl-form', p);
+    if (form) form.onsubmit = async e => {
+      e.preventDefault(); err('');
+      const id = form.channel.value;
+      await withLoading($('button', form), async () => {
+        try {
+          const save = force => api('/admin/closed-cases/channel', { method: 'PUT', body: { channel: id, force } });
+          let r = await save(false);
+          if (r.open) {
+            if (!await confirmModal('Salon visible par des clients', `Ce salon est visible par : ${r.open.join(', ')}. Les dossiers sont couverts par le secret professionnel. Choisissez plutôt un salon réservé au cabinet.`, { confirm: 'Utiliser quand même' })) return;
+            r = await save(true);
+          }
+          toast(`Enregistré : les dossiers clôturés partent dans #${r.name}.`); loaders.clotures();
+        } catch (x) { err(x.message); }
+      });
+    };
+    const all = $('#cl-all', p);
+    if (all) all.onclick = () => withLoading(all, async () => {
+      try { const r = await api('/admin/discord/case-archives', { method: 'POST' });
+        await loaders.clotures();
+        if (r.error) { const e = $('#cl-err', p); e.textContent = `${r.done} envoyé(s). Arrêt : ${r.error}.`; e.hidden = false; } else toast(`${r.done} dossier(s) envoyé(s)${r.left ? `, encore ${r.left} : cliquez à nouveau` : ''}.`); }
+      catch (x) { err(x.message); }
+    });
+    $$('[data-cl]', p).forEach(b => b.onclick = () => withLoading(b, async () => {
+      try { await api(`/admin/closed-cases/${encodeURIComponent(b.dataset.cl)}/copy`, { method: 'POST' }); toast('Dossier envoyé sur Discord.'); loaders.clotures(); } catch (x) { err(x.message); }
+    }));
   },
 
   async prestations() {
@@ -674,7 +719,8 @@ const loaders = {
         <h2 style="margin:0">Salons et rôles Discord</h2>
         <p class="muted" style="margin:0">Collez les identifiants (mode développeur de Discord, clic droit puis « Copier l'identifiant »). Plusieurs rôles possibles, séparés par des virgules. Laissez vide pour reprendre la valeur de l'environnement.</p>
         <h3 style="margin:12px 0 0;font-size:1.2rem">Salons de notification</h3>
-        ${settings.filter(s => s.key.startsWith('channel_') || s.key.startsWith('category_')).map(field).join('')}
+        <p class="hint" style="margin:0">Dossiers clôturés : le salon se choisit dans la page <a href="#clotures">Dossiers clôturés</a>.</p>
+        ${settings.filter(s => (s.key.startsWith('channel_') || s.key.startsWith('category_')) && !['channel_closed', 'channel_archives'].includes(s.key)).map(field).join('')}
         <h3 style="margin:12px 0 0;font-size:1.2rem">Rôles et accès</h3>
         ${settings.filter(s => s.key.startsWith('role_')).map(field).join('')}
         <div><button class="btn" type="submit">Enregistrer les paramètres</button></div>
@@ -692,7 +738,6 @@ const loaders = {
         <div style="border-top:1px solid var(--line);margin-top:18px;padding-top:18px;display:grid;grid-template-columns:minmax(0,1fr);gap:10px" class="tools-col">
           <h3 style="margin:0">Outils</h3>
           <button class="btn btn-sm" id="install-bienvenue">👋 Installer le message de bienvenue</button>
-          <button class="btn btn-sm" id="archive-cases">🗄️ Copier les dossiers clôturés dans les archives</button>
           <button class="btn btn-sm" id="install-tickets">🎫 Installer les tickets</button>
           <button class="btn btn-ghost btn-sm" id="install-cmds">Installer les commandes Discord</button>
           <button class="btn btn-ghost btn-sm" id="test-channels">Tester les salons</button>
@@ -724,13 +769,6 @@ const loaders = {
         await this.parametres(); }
       catch (err) { msg = `<p class="form-error">${esc(err.message)}</p>`; }
       $('#tools-out').innerHTML = msg;
-    });
-    $('#archive-cases').onclick = e => withLoading(e.currentTarget, async () => {
-      const out = $('#tools-out');
-      try { const r = await api('/admin/discord/case-archives', { method: 'POST' });
-        out.innerHTML = r.error ? `<p class="form-error">${r.done} dossier(s) copié(s). Arrêt : ${esc(r.error)}.</p>`
-          : `<p style="color:var(--ok)">${r.done ? `${r.done} dossier(s) copié(s) dans les archives Discord.` : 'Tous les dossiers clôturés sont déjà dans les archives.'}</p>${r.left ? `<p>Il en reste ${r.left} : cliquez à nouveau.</p>` : ''}`; }
-      catch (err) { out.innerHTML = `<p class="form-error">${esc(err.message)}</p>`; }
     });
     $('#install-tickets').onclick = e => withLoading(e.currentTarget, async () => {
       let msg;

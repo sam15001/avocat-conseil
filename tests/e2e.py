@@ -621,7 +621,28 @@ with sync_playwright() as p:
     ca_c = len(messages(ca_ch)); ca_r2 = api(d, '/admin/discord/case-archives', 'POST')[1]
     check('Archives : pas de doublon au second clic', ca_r2['done'] == 0 and len(messages(ca_ch)) == ca_c, ca_r2)
     check('Archives : rattrapage réservé à la direction', api(c, '/admin/discord/case-archives', 'POST')[0] in (401, 403))
-    api(d, '/admin/settings', 'PUT', {'settings': {'channel_archives': ''}})
+    def cl_mk(name, deny):
+        rq = urllib.request.Request(MOCK + '/api/v10/guilds/200000000000000001/channels', method='POST', headers={'authorization': 'Bot test-bot-token', 'content-type': 'application/json'},
+            data=json.dumps({'name': name, 'type': 0, 'permission_overwrites': [{'id': '200000000000000001', 'type': 0, **({'deny': '1024'} if deny else {'allow': '1024'})}]}).encode())
+        return json.loads(urllib.request.urlopen(rq).read())['id']
+    cl_pub, cl_priv = cl_mk('general', False), cl_mk('archive-dossier', True)
+    check('Dossiers clôturés : salon visible de tous signalé avant enregistrement', api(d, '/admin/closed-cases/channel', 'PUT', {'channel': cl_pub})[1].get('open') == ['tout le monde'] and not messages(cl_pub))
+    check('Dossiers clôturés : choix du salon réservé à la direction', api(c, '/admin/closed-cases/channel', 'PUT', {'channel': cl_priv})[0] in (401, 403) and api(r, '/admin/closed-cases/channel', 'PUT', {'channel': cl_priv})[0] == 403)
+    d.goto(BASE + '/administration.html#clotures'); d.reload(); d.wait_for_selector('#cl-form')
+    d.select_option('#cl-form select', cl_priv); d.click('#cl-form button')
+    d.wait_for_function("document.querySelector('#cl-channel')?.innerText.includes('part dans #archive-dossier')", timeout=15000)
+    cl_s = {x['key']: x['value'] for x in api(d, '/admin/settings')[1]['settings']}
+    check('Dossiers clôturés : salon choisi dans la liste, confirmé sur Discord et enregistré', cl_s['channel_archives'] == cl_priv and len(messages(cl_priv)) == 1, cl_s)
+    check('Dossiers clôturés : la page liste les dossiers', ca_n in d.inner_text('[data-panel=clotures] table'))
+    check('Dossiers clôturés : nouveau salon → anciens dossiers à renvoyer', d.locator('#cl-all').count() == 1 and 'Envoyé' not in d.inner_text('[data-panel=clotures] table').replace('Envoyer', ''))
+    check('Dossiers clôturés : renvoi d’un dossier', api(d, f'/admin/closed-cases/{ca_n}/copy', 'POST')[0] == 200 and len(messages(cl_priv)) == 2)
+    d.reload(); d.wait_for_selector('#cl-all'); d.click('#cl-all'); d.wait_for_function("document.querySelector('#cl-form') && !document.querySelector('#cl-all')", timeout=20000)
+    check('Dossiers clôturés : « Envoyer les manquants » remplit le salon, un message par dossier', len(messages(cl_priv)) == 1 + d.locator('[data-panel=clotures] tbody tr').count(), len(messages(cl_priv)))
+    d.wait_for_timeout(4500); d.screenshot(path=f'{SHOTS}/clotures.png')
+    d.set_viewport_size({'width': 390, 'height': 844}); d.wait_for_timeout(300)
+    check('Dossiers clôturés : mobile sans défilement horizontal', d.evaluate('document.documentElement.scrollWidth <= innerWidth + 1')); d.screenshot(path=f'{SHOTS}/clotures-mobile.png')
+    d.set_viewport_size({'width': 1440, 'height': 900})
+    api(d, '/admin/settings', 'PUT', {'settings': {'channel_archives': '', 'channel_closed': ''}})
 
     print('\n[Tickets Discord]')
     T_CIT, T_AV, T_OUT = member('500000000000000002', [], 'tony_m'), member('500000000000000004', ['400000000000000001'], 'harvey'), member('599999999999999998', [], 'inconnu')
