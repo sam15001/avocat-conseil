@@ -168,10 +168,22 @@ const loaders = {
     const cards = reviews.map(r => `<article class="card" data-review="${r.id}" style="margin:0 0 12px${r.removed ? ';opacity:.65' : ''}">
         <div style="display:flex;gap:12px;justify-content:space-between;align-items:baseline;flex-wrap:wrap">${stars(r.rating)}<span class="muted">${fmtDate(r.at)}</span></div>
         <p style="margin:10px 0;overflow-wrap:anywhere">${r.comment ? esc(r.comment) : '<span class="muted">Sans commentaire.</span>'}</p>
-        <p class="muted" style="margin:0">${esc(r.client)} (${r.named ? 'nom affiché' : 'publié anonymement'}) · ${r.case_number ? `<a href="/dossier.html?n=${encodeURIComponent(r.case_number)}">${esc(r.case_number)}</a> ${esc(r.about)}` : esc(r.about)}${r.lawyer ? ` · ${esc(r.lawyer)}` : ''}</p>
+        <p class="muted" style="margin:0">${esc(r.client)} (${r.named ? 'nom affiché' : 'publié anonymement'}) · ${r.case_number ? `<a href="/dossier.html?n=${encodeURIComponent(r.case_number)}">${esc(r.case_number)}</a> ${esc(r.about)}` : esc(r.about)}${r.recorded_by ? ` · recueilli par ${esc(r.recorded_by)}` : r.lawyer ? ` · ${esc(r.lawyer)}` : ''}</p>
         ${r.removed ? `<p class="muted" style="margin:10px 0 0"><b>Retiré</b> par ${esc(r.removed.by || '—')} : ${esc(r.removed.reason)}</p>` : me.role >= 3 ? `<button class="btn btn-ghost btn-sm" style="margin-top:12px" data-rm-review="${r.id}">Retirer</button>` : ''}</article>`).join('');
-    p.innerHTML = `<div class="card" style="margin:0 0 20px"><h3 style="margin:0 0 6px">${average === null ? 'Aucun avis pour le moment' : `${average.toFixed(1).replace('.', ',')} / 5 · ${count} avis`}</h3>
-        <p class="muted" style="margin:0">${count < min ? `La moyenne s’affichera sur Discord à partir de ${min} avis. ` : ''}Pour demander un avis à une personne conseillée en jeu : commande <b>/avis</b> sur Discord.</p></div>${cards}`;
+    p.innerHTML = `<div class="card" style="margin:0 0 20px"><h3 style="margin:0 0 6px">${average === null ? 'Pas encore de moyenne' : `${average.toFixed(1).replace('.', ',')} / 5 · ${count} avis`}</h3>
+        <p class="muted" style="margin:0">${count < min ? `La moyenne s’affichera sur Discord à partir de ${min} avis. ` : ''}Pour demander un avis à une personne conseillée en jeu : commande <b>/avis</b> sur Discord.</p>
+        <button class="btn btn-sm" id="rv-add" style="margin-top:14px">Ajouter un avis recueilli en jeu</button></div>${cards}`;
+    $('#rv-add', p).onclick = async () => {
+      const ok = await modal({ title: 'Avis recueilli en jeu', confirm: 'Publier', body: `<p class="muted" style="margin:0 0 14px">Notez ce que la personne vous a dit, avec ses mots. L’avis est publié avec la mention « recueilli en jeu » et votre nom. Il ne compte pas dans la moyenne.</p>
+          <div class="field"><label for="ra-name">Nom RP de la personne</label><input class="input" id="ra-name" name="name" maxlength="60" autocomplete="off"></div>
+          <div class="field"><label for="ra-rating">Sa note</label><select class="input" id="ra-rating" name="rating"><option value="">Choisir…</option>${[5, 4, 3, 2, 1].map(n => `<option value="${n}">${n} / 5</option>`).join('')}</select></div>
+          <div class="field"><label for="ra-comment">Son commentaire (facultatif)</label><textarea class="input" id="ra-comment" name="comment" rows="3" maxlength="800"></textarea></div>
+          <label class="check"><input type="checkbox" name="agreed"> <span>Elle est d’accord pour que son avis soit publié</span></label>
+          <label class="check"><input type="checkbox" name="named"> <span>Elle accepte que son nom soit affiché</span></label>`,
+        onSubmit: f => api('/admin/reviews', { method: 'POST', body: { name: f.name, rating: Number(f.rating), comment: f.comment, agreed: !!f.agreed, named: !!f.named } }) });
+      if (!ok) return;
+      toast(ok.discord ? 'Avis publié sur Discord.' : 'Avis enregistré, mais pas publié : vérifiez le salon des avis.', ok.discord ? undefined : 'error'); loaders.avis();
+    };
     $$('[data-rm-review]', p).forEach(b => b.onclick = async () => {
       const ok = await modal({ title: 'Retirer cet avis', confirm: 'Retirer', danger: true, body: `<p>L’avis disparaît de Discord et de la moyenne. Il reste visible ici avec le motif. Une mauvaise note d’un vrai client n’est pas un motif : contactez-le plutôt.</p>
           <div class="field"><label for="rv-reason">Motif</label><select class="input" id="rv-reason" name="reason"><option value="">Choisir…</option>${Object.entries(reasons).map(([k, v]) => `<option value="${k}">${esc(v)}</option>`).join('')}</select></div>`,

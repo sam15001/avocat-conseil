@@ -999,6 +999,12 @@ with sync_playwright() as p:
     rvt_ = d.inner_text('[data-panel=avis]')
     check('Page Avis : note, commentaire, dossier et conseil sans dossier', 'Bon conseil' in rvt_ and 'Conseil sans dossier' in rvt_ and rnum in rvt_ and '/ 5 ·' in rvt_, rvt_)
     d.screenshot(path=f'{SHOTS}/avis-admin.png')
+    avg0_ = api(d, '/admin/reviews')[1]['average']
+    check('Avis recueilli : accord de la personne obligatoire', api(d, '/admin/reviews', 'POST', {'name': 'Sam Carter', 'rating': 5, 'comment': 'x'})[0] == 400 and api(c, '/admin/reviews', 'POST', {})[0] in (401, 403))
+    d.click('#rv-add'); d.fill('#ra-name', 'Sam Carter'); d.select_option('#ra-rating', '1'); d.fill('#ra-comment', 'Conseil donné au Clumsies'); d.check('dialog[open] [name=agreed]'); d.screenshot(path=f'{SHOTS}/avis-recueilli.png')
+    d.click('dialog[open] button[type=submit]'); d.wait_for_function("document.querySelector('[data-panel=avis]').textContent.includes('recueilli par')", timeout=15000)
+    rc_ = [m for m in messages() if 'recueilli en jeu' in json.dumps(m, ensure_ascii=False)]
+    check('Avis recueilli : publié avec la mention, anonyme, hors moyenne', len(rc_) == 1 and 'Recueilli par' in json.dumps(rc_[0], ensure_ascii=False) and 'Sam Carter' not in json.dumps(rc_[0]) and api(d, '/admin/reviews')[1]['average'] == avg0_, rc_)
     check('Page Avis : réservée à l’équipe', api(c, '/admin/reviews')[0] in (401, 403))
     n_av = d.locator('[data-rm-review]').count(); d.locator('[data-review]', has_text='Bon conseil').locator('[data-rm-review]').click()
     d.click('dialog[open] button[type=submit]'); check('Page Avis : motif obligatoire', 'motif' in d.inner_text('dialog[open] .form-error'))

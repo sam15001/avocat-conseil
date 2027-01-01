@@ -83,17 +83,31 @@ export async function reviewComponent(interaction, actorFrom) {
   return answer('⭐ Merci pour votre avis ! Il est publié dans le salon des avis.');
 }
 
+// Avis donné de vive voix en jeu et saisi par un avocat : publié avec cette mention, jamais compté dans la moyenne,
+// qui ne repose que sur les avis laissés par les personnes elles-mêmes.
+export async function recordReview(b, user) {
+  const name = String(b.name || '').trim().slice(0, 60), text = String(b.comment || '').trim().slice(0, 800), r = Number(b.rating);
+  if (name.length < 2) fail(400, 'Indiquez le nom RP de la personne.');
+  if (!Number.isInteger(r) || r < 1 || r > 5) fail(400, 'Choisissez une note de 1 à 5.');
+  if (b.agreed !== true) fail(400, 'La personne doit être d’accord pour que son avis soit publié.');
+  const lawyer = await get('lawyers', user.id), by = lawyer?.display_name || user.rp_name || user.global_name || user.username;
+  const row = await insert('reviews', { rating: r, comment: text, named: b.named === true, author: name, lawyer_id: lawyer ? user.id : null, recorded_by: by });
+  const post = await notify('reviews', { title: `${stars(r)} — Avis recueilli en jeu`, description: text ? `« ${text} »` : '_Sans commentaire._', fields: [{ name: 'Client', value: b.named === true ? name : 'Client anonyme', inline: true }, { name: 'Recueilli par', value: by, inline: true }] });
+  if (post?.ok && post.data?.id) await update('reviews', row.id, { discord_channel_id: post.data.channel_id || (await getSettings()).channel_reviews, discord_message_id: post.data.id });
+  return { ok: true, discord: !!post?.ok };
+}
+
 // ── Page « Avis » de l'administration
 const REASONS = { test: 'Test du cabinet', faux: 'Faux avis ou usurpation', insultes: 'Insultes ou menaces', secret: 'Révèle des informations confidentielles' };
 export async function listReviews() {
   const [reviews, cases, tickets, users, lawyers] = await Promise.all([all('reviews'), all('cases'), all('tickets'), all('users'), all('lawyers')]);
   const rows = reviews.sort((a, b) => String(b.created_at).localeCompare(String(a.created_at))).map(r => {
     const c = cases.find(x => x.id === r.case_id), t = tickets.find(x => x.id === r.ticket_id), u = users.find(x => (r.client_id ? x.id === r.client_id : x.discord_id && x.discord_id === r.discord_id));
-    return { id: r.id, rating: Number(r.rating), comment: r.comment || '', at: r.created_at, named: r.named !== false, client: r.author || u?.rp_name || u?.global_name || u?.username || t?.name || '—',
-      case_number: c?.number || null, about: c ? c.title : t ? `Ticket n° ${String(t.id).padStart(4, '0')} — ${t.subject}` : 'Conseil sans dossier', lawyer: lawyers.find(l => l.user_id === r.lawyer_id)?.display_name || t?.lawyer_name || null,
+    return { id: r.id, rating: Number(r.rating), comment: r.comment || '', at: r.created_at, named: r.named !== false, recorded_by: r.recorded_by || null, client: r.author || u?.rp_name || u?.global_name || u?.username || t?.name || '—',
+      case_number: c?.number || null, about: c ? c.title : t ? `Ticket n° ${String(t.id).padStart(4, '0')} — ${t.subject}` : r.recorded_by ? 'Conseil en jeu' : 'Conseil sans dossier', lawyer: lawyers.find(l => l.user_id === r.lawyer_id)?.display_name || t?.lawyer_name || null,
       removed: r.removed_at ? { at: r.removed_at, by: r.removed_by, reason: REASONS[r.removed_reason] || '' } : null };
   });
-  const live = rows.filter(r => !r.removed);
+  const live = rows.filter(r => !r.removed && !r.recorded_by);
   return { reviews: rows, count: live.length, average: live.length ? live.reduce((t, r) => t + r.rating, 0) / live.length : null, min: MIN_AVERAGE, reasons: REASONS };
 }
 // Retrait justifié, gardé en mémoire avec son motif. Une mauvaise note n'est pas un motif.
@@ -136,7 +150,7 @@ export function reviewCommand(interaction, actorFrom, editOriginal) {
 // ── Message permanent de #avis : note moyenne et bouton
 const MIN_AVERAGE = 5; // en dessous, une moyenne n'est pas représentative, bonne ou mauvaise
 async function panel() {
-  const list = (await all('reviews')).filter(r => !r.removed_at), n = list.length, avg = n ? list.reduce((t, r) => t + Number(r.rating), 0) / n : 0;
+  const list = (await all('reviews')).filter(r => !r.removed_at && !r.recorded_by), n = list.length, avg = n ? list.reduce((t, r) => t + Number(r.rating), 0) / n : 0;
   return { allowed_mentions: { parse: [] }, embeds: [{ color: GOLD, title: '⭐ Avis de nos clients', description: [
     ...(n >= MIN_AVERAGE ? [`**${avg.toFixed(1).replace('.', ',')} / 5** ${stars(Math.round(avg))} — ${n} avis`, ''] : []),
     'Un avocat du cabinet vous a conseillé ou défendu, en jeu ou ici ? Donnez votre avis en un clic. Pas besoin d’avoir un dossier.', '', 'Votre avis est publié **anonymement**, sauf si vous choisissez d’afficher votre nom. Seul le cabinet sait qui l’a écrit.'].join('\n'), footer: FOOT }], components: reviewButton('open') };
