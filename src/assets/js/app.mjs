@@ -255,10 +255,10 @@ function initHeader() {
     box.innerHTML = `<button class="account-btn" aria-haspopup="menu" aria-expanded="false">${avatar(me)}<span class="account-name">${esc(me.rp_name || me.name)}</span></button>
       <div class="account-menu" role="menu">
         <div class="role">${esc(roleName(me.role))}</div>
-        <a role="menuitem" href="/espace-client.html">Espace client</a>
-        <a role="menuitem" href="/espace-client.html#profil">Modifier mon nom</a>
         ${me.role >= 1 ? '<a role="menuitem" href="/espace-avocat.html">Espace avocat</a>' : ''}
         ${me.role >= 2 ? '<a role="menuitem" href="/administration.html">Administration</a>' : ''}
+        <a role="menuitem" href="/espace-client.html">${me.role >= 1 ? 'Mon espace personnel' : 'Espace client'}</a>
+        <a role="menuitem" href="/espace-client.html#profil">Modifier mon nom</a>
         <button role="menuitem" data-logout>Se déconnecter</button>
       </div>`;
     const btn = $('.account-btn', box), menu = $('.account-menu', box);

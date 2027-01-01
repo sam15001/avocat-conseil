@@ -90,8 +90,9 @@ function bindForm(id, path, success) {
 // ── Connexion
 function initLogin() {
   const params = new URLSearchParams(location.search);
-  const next = params.get('next') || '/espace-client.html';
-  $('#login-btn').href = `/api/auth/login?next=${encodeURIComponent(next)}`;
+  // Sans destination demandée : le serveur choisit (espace avocat pour l'équipe, espace client sinon)
+  const next = params.get('next');
+  $('#login-btn').href = next ? `/api/auth/login?next=${encodeURIComponent(next)}` : '/api/auth/login';
   const msgs = {
     annule: 'Connexion annulée sur Discord.',
     etat: 'La session de connexion a expiré. Réessayez.',

@@ -65,7 +65,7 @@ function render() {
         { href: '/administration.html#avocats', icon: 'scales', label: 'Avocats' },
         { href: '/administration.html', icon: 'settings', label: 'Toute l’administration' }] }] : []),
       { sep: true },
-      { href: '/espace-client.html', icon: 'home', label: 'Espace client' }
+      { href: '/espace-client.html', icon: 'home', label: 'Mon espace personnel' }
     ]
   });
   const show = tabs(app, name => loaders[name]());

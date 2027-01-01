@@ -14,7 +14,7 @@ const safeNext = n => (typeof n === 'string' && /^\/[a-zA-Z0-9\-_./?=&%#]*$/.tes
 
 route('GET', '/api/auth/login', async ({ query }) => {
   const state = crypto.randomBytes(24).toString('base64url');
-  const next = safeNext(query.get('next'));
+  const next = query.get('next') ? safeNext(query.get('next')) : null; // null : destination selon le rôle
   const params = new URLSearchParams({
     client_id: process.env.DISCORD_APPLICATION_ID || '',
     response_type: 'code',
@@ -104,7 +104,11 @@ route('GET', '/api/auth/callback', async ({ req, query }) => {
     await update('users', user.id, { site_role: 3 });
   }
 
-  return redirect(safeNext(saved.next), [
+  // Avocats, responsables et direction : arrivée directe sur l'espace avocat (sauf lien précis demandé)
+  const role = Math.max(user.discord_role || 0, user.site_role || 0, !existing && !users.some(u => !String(u.discord_id).startsWith('sans-discord-')) ? 3 : 0);
+  let dest = safeNext(saved.next);
+  if (role >= 1 && (!saved.next || ['/', '/connexion.html', '/index.html'].includes(dest))) dest = '/espace-avocat.html';
+  return redirect(dest, [
     sessionCookie(user.id),
     cookie(STATE_COOKIE, '', { maxAge: 0, secure: IS_HTTPS() })
   ]);

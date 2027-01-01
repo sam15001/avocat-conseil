@@ -81,6 +81,12 @@ with sync_playwright() as p:
     check('Direction connectée, arrive sur l’espace client', '/espace-client.html' in d.url and 'Eleanor Vance' in d.content(), d.url)
     st, me = api(d, '/me')
     check('Rôle direction (3) déduit du rôle Discord', me['user']['role'] == 3, me)
+    # Connexion sans destination précise : l'équipe arrive sur l'espace avocat, les clients sur l'espace client
+    mock('/mock/next-user', 'POST', {'user': 'direction'}); d.goto(BASE + '/api/auth/login'); d.wait_for_load_state('networkidle')
+    check('Connexion simple (direction) → espace avocat', '/espace-avocat.html' in d.url, d.url)
+    d.click('.account-btn'); acc_ = d.inner_text('.account-menu')
+    check('… menu du compte : Espace avocat en premier, « Mon espace personnel »', acc_.find('Espace avocat') < acc_.find('Mon espace personnel') and 'Espace client' not in acc_, acc_)
+    d.keyboard.press('Escape'); d.goto(BASE + '/espace-client.html'); d.wait_for_load_state('networkidle')
 
     o_ctx, o = login(browser, 'outsider')
     check('Non-membre du serveur refusé (erreur=serveur)', 'erreur=serveur' in o.url and 'membre du serveur' in o.content(), o.url)
@@ -92,6 +98,8 @@ with sync_playwright() as p:
     a2_ctx, a2 = login(browser, 'avocat2')
     r_ctx, r = login(browser, 'responsable')
     c_ctx, c = login(browser, 'citoyen')
+    mock('/mock/next-user', 'POST', {'user': 'citoyen'}); c.goto(BASE + '/api/auth/login'); c.wait_for_load_state('networkidle')
+    check('Connexion simple (client) → espace client', '/espace-client.html' in c.url, c.url)
     c2_ctx, c2 = login(browser, 'citoyen2')
     check('Pseudo du serveur Discord repris comme nom RP', api(c2, '/me')[1]['user']['rp_name'] == 'Lucia Castellano')
     check('Citoyen : rôle 0', api(c, '/me')[1]['user']['role'] == 0)
