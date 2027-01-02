@@ -2677,9 +2677,9 @@ with sync_playwright() as p:
     check('… le client ne peut pas révoquer les adresses', api(c, f"/contracts/{cp_['contract']['id']}/print", 'POST', {'reset': True})[0] == 403)
     c.goto(BASE + f'/signer-contrat.html?t={tokp_}'); c.wait_for_selector('dl')
     check('Page de signature : « Signé pour le cabinet », pas « pour l’entreprise »', 'Signé pour le cabinet par' in c.inner_text('main') and 'Signé pour l’entreprise' not in c.inner_text('main'))
-    a1.goto(BASE + '/espace-avocat.html#contrats'); a1.reload(); a1.wait_for_selector(f"[data-print-gta='{cp_['contract']['id']}']"); a1.click(f"[data-print-gta='{cp_['contract']['id']}']"); a1.wait_for_selector('.pg-row img')
+    a1.goto(BASE + '/espace-avocat.html#archives'); a1.reload(); a1.wait_for_selector(f"[data-print-gta='{cp_['contract']['id']}']"); a1.click(f"[data-print-gta='{cp_['contract']['id']}']"); a1.wait_for_selector('.pg-row img')
     a1.wait_for_function("() => [...document.querySelectorAll('.pg-row img')].slice(0, 2).every(i => i.complete && i.naturalWidth > 0)")
-    check('Espace avocat › Contrats : bouton « Impression GTA », miniatures et adresses à copier', a1.locator('.pg-row').count() >= 2 and '/api/print/' in a1.input_value('.pg-row input'))
+    check('Espace avocat › Archives documentaires : bouton « Impression GTA », miniatures et adresses à copier', a1.locator('.pg-row').count() >= 2 and '/api/print/' in a1.input_value('.pg-row input'))
     a1.locator('dialog').screenshot(path=f'{SHOTS}/87-impression-gta.png'); a1.click('dialog [data-cancel]')
     pid_ = cp_['contract']['id']; lab_ = f".gta-printed[data-pid='{pid_}']"
     a1.wait_for_selector(lab_)
@@ -2866,6 +2866,18 @@ with sync_playwright() as p:
     a1.click(f"[data-validate='{kv['contract']['id']}']"); a1.click('.modal-foot button[type=submit]'); a1.wait_for_timeout(900)
     check('Contrats de l’équipe du cabinet invisibles pour un avocat', all(x.get('company') != 'Dominion Law Firm' for x in api(a1, '/lawyer/contracts')[1]['contracts'] + api(a1, '/admin/contracts')[1]['contracts']))
     check('L’avocat valide le contrat de son client depuis son espace', [x for x in api(a1, '/lawyer/contracts')[1]['contracts'] if x['id'] == kv['contract']['id']][0]['status'] == 'valide')
+    # À valider : plus de documents déjà validés ; recherche et filtre entreprise / particulier
+    kref_ = [x for x in api(a1, '/lawyer/contracts')[1]['contracts'] if x['id'] == kv['contract']['id']][0]['ref']
+    a1.goto(BASE + '/espace-avocat.html#contrats'); a1.reload(); a1.wait_for_selector('#ct-q')
+    check('À valider : le document validé n’est plus listé (renvoi vers les Archives documentaires)', kref_ not in a1.inner_text('[data-panel=contrats]') and 'Archives documentaires' in a1.inner_text('[data-panel=contrats]'))
+    any_ = next((x for x in api(a1, '/lawyer/contracts')[1]['contracts'] if x['status'] in ('signature', 'entreprise', 'validation') and x.get('company_id')), None)
+    if any_:
+        a1.fill('#ct-q', any_['ref']); a1.wait_for_timeout(900)
+        check('… recherche par référence', any_['ref'] in a1.inner_text('[data-panel=contrats]') and a1.locator('[data-panel=contrats] tbody tr').count() == 1, a1.locator('[data-panel=contrats] tbody tr').count())
+        a1.click('[data-ctk="particulier"]'); a1.wait_for_timeout(700)
+        check('… filtre « Particuliers » : le document d’entreprise disparaît', any_['ref'] not in a1.inner_text('[data-panel=contrats]'))
+        a1.fill('#ct-q', ''); a1.wait_for_timeout(700); a1.screenshot(path=f'{SHOTS}/92-a-valider-filtres.png')
+        a1.click('[data-ctk=""]'); a1.wait_for_timeout(700)
     a1.goto(BASE + '/espace-avocat.html#paiements'); a1.reload(); a1.wait_for_selector('.pay-card')
     check('Espace avocat › Paiements : les abonnements enregistrés par l’administration apparaissent (filtre « Tous »)', 'Enregistré par l’administration' in a1.inner_text('#pay-list'))
     st, ap = api(a1, '/lawyer/appointments')

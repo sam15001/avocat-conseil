@@ -478,22 +478,33 @@ const loaders = {
   async contrats() {
     const p = panel('contrats');
     p.innerHTML = '<span class="loader">Chargement</span>';
-    const { contracts } = await api('/lawyer/contracts');
+    const { contracts: allC } = await api('/lawyer/contracts');
+    setCount('contrats', allC.filter(c => c.status === 'validation').length);
+    // Recherche (référence, entreprise, client, salarié, type) et filtre entreprise / particulier — les documents déjà validés n'apparaissent plus ici (ils sont dans les Archives documentaires)
+    const f = loaders.contrats.f || (loaders.contrats.f = { q: '', kind: '' });
+    const norm = v => String(v || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+    const contracts = allC.filter(c => (!f.kind || (f.kind === 'entreprise' ? !!c.company_id : !c.company_id))
+      && (!f.q || norm(`${c.ref} ${c.company} ${c.employer_name} ${c.employee_name} ${c.type} ${c.type_label} ${c.position || ''} ${c.case_number || ''}`).includes(norm(f.q))));
     const todo = contracts.filter(c => c.status === 'validation').sort((a, b) => b.mine - a.mine);
-    setCount('contrats', todo.length);
     const wait = contracts.filter(c => c.status === 'signature').sort((a, b) => b.mine - a.mine);
     const held = contracts.filter(c => c.status === 'entreprise').sort((a, b) => b.mine - a.mine);
-    const done = contracts.filter(c => c.status === 'valide').slice(0, 20);
+    const nValid = allC.filter(c => c.status === 'valide').length;
     const row = c => `<tr><td data-label="Référence"><b>${esc(c.ref)}</b>${c.mine ? ' <span class="pill s-cloture">Votre client</span>' : ''}${c.tier === 'premium' ? ' <span class="pill tier-premium">Premium</span>' : ''}<br><span class="muted" style="font-size:.82rem">${esc(c.type)} · ${fmtDate(c.created_at)}${c.case_number ? ` · ${esc(c.case_number)}` : ''}</span></td>
       <td data-label="Entreprise">${esc(c.company)}<br><span class="muted" style="font-size:.82rem">${esc(c.employer_name || '')}</span></td>
       <td data-label="Salarié">${c.employee_name ? esc(c.employee_name) : '<span class="muted">—</span>'}${c.position ? `<br><span class="muted" style="font-size:.82rem">${esc(c.position)}</span>` : ''}</td>
       <td><div style="display:flex;gap:6px;flex-wrap:wrap">${c.status === 'validation' ? `<button class="btn btn-sm" data-validate="${c.id}">Valider</button>` : ''}${c.status === 'entreprise' ? `<button class="btn btn-ghost btn-sm" data-off="${c.id}" data-party="entreprise">${offlineLabel('entreprise')}</button>` : ''}${c.status === 'signature' && !c.signatures?.employee ? `<button class="btn btn-ghost btn-sm" data-off="${c.id}" data-party="autre">${offlineLabel('autre')}</button>` : ''}${c.can_send ? `<button class="btn btn-ghost btn-sm" data-send="${c.id}">${c.has_discord ? 'Renvoyer au salarié' : 'Envoyer au salarié'}</button>` : ''}${c.sign_link ? `<button class="btn btn-ghost btn-sm" data-link="${esc(c.sign_link)}">Lien de signature</button>` : ''}<a class="btn btn-ghost btn-sm" href="/api/admin/contracts/${c.id}/pdf" target="_blank" rel="noopener">PDF</a><button type="button" class="btn btn-ghost btn-sm" data-print-gta="${c.id}" title="Une image par page, à coller dans l’imprimante du jeu">Impression GTA</button>${c.can_edit ? `<button type="button" class="btn btn-ghost btn-sm" data-modify="${c.id}" data-kind="${esc(c.edit_kind)}">Modifier</button>` : ''}${c.company_id ? `<button class="btn btn-ghost btn-sm" data-share="${c.id}">Envoyer au salon</button>` : ''}</div></td></tr>`;
     const tbl = (list, empty) => list.length ? `<div class="table-wrap"><table class="data stack"><thead><tr><th>Référence</th><th>Entreprise</th><th>Salarié / destinataire</th><th></th></tr></thead><tbody>${list.map(row).join('')}</tbody></table></div>` : `<p class="muted">${empty}</p>`;
     p.innerHTML = `<div class="conv-bar card"><div><b>Conventions d’honoraires</b><br><span class="muted" style="font-size:.88rem">Les prestations du cabinet, signées par vous puis par l’entreprise.</span></div><div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn btn-sm" id="new-conv">Entreprise</button><button class="btn btn-sm" id="new-conv-p">Client particulier</button></div></div><p class="muted" style="margin-top:0;max-width:72ch">Les contrats de vos clients (dont vous êtes l’avocat référent, ou joints à vos dossiers) sont en tête. Validez-les une fois signés par l’entreprise et le salarié : chacun reçoit la version définitive.</p>
-      <h2 style="font-size:1.6rem">À valider (${todo.length})</h2>${tbl(todo, 'Aucun contrat à valider.')}
+      <div class="ct-filter"><input type="search" class="input" id="ct-q" placeholder="Rechercher : référence, entreprise, client, salarié, type d’acte…" value="${esc(f.q)}" autocomplete="off" aria-label="Rechercher un document">
+        <div class="nd-chips" role="tablist" aria-label="Type de client">${[['', 'Tous'], ['entreprise', 'Entreprises'], ['particulier', 'Particuliers']].map(([k, l]) => `<button type="button" data-ctk="${k}" aria-selected="${f.kind === k}">${l}</button>`).join('')}</div></div>
+      ${f.q || f.kind ? `<p class="muted" style="margin:-6px 0 14px">${todo.length + held.length + wait.length} document${todo.length + held.length + wait.length > 1 ? 's' : ''} correspondant${todo.length + held.length + wait.length > 1 ? 's' : ''}.</p>` : ''}
+      <h2 style="font-size:1.6rem">À valider (${todo.length})</h2>${tbl(todo, f.q || f.kind ? 'Aucun document à valider ne correspond.' : 'Aucun contrat à valider.')}
       ${held.length ? `<h2 style="font-size:1.6rem;margin-top:36px">À signer par le client (${held.length})</h2><p class="muted" style="margin-top:-6px">Préparés par le cabinet. Si le client ne veut pas signer sur le site, recueillez sa signature en jeu et attestez-la ici.</p>${tbl(held, 'Aucun.')}` : ''}
       <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin-top:36px"><h2 style="font-size:1.6rem;margin:0">En attente de signature (${wait.length})</h2>${wait.some(c => c.has_discord) ? '<button class="btn btn-sm" id="remind-all">Relancer tous les salariés sur Discord</button>' : ''}</div><p class="muted" style="margin-top:-6px">Le salarié n’a pas encore signé : renvoyez-lui le contrat ou son lien.</p>${tbl(wait, 'Aucun.')}
-      <h2 style="font-size:1.6rem;margin-top:36px">Validés récemment</h2>${tbl(done, 'Aucun.')}`;
+      <p class="muted" style="margin-top:36px">Les documents signés et validés (${nValid}) ne sont plus listés ici : retrouvez-les dans <a href="#archives" data-go-archives>Archives documentaires</a>.</p>`;
+    const qi = $('#ct-q', p); let qt;
+    qi.oninput = () => { clearTimeout(qt); qt = setTimeout(() => { f.q = qi.value.trim(); loaders.contrats().then(() => { const x = $('#ct-q', panel('contrats')); x.focus(); x.setSelectionRange(x.value.length, x.value.length); }); }, 250); };
+    $$('[data-ctk]', p).forEach(b => b.onclick = () => { f.kind = b.dataset.ctk; loaders.contrats(); });
     $('#new-conv', p).onclick = async () => { if (await conventionModal()) loaders.contrats(); };
     // Modifier avant la signature de l'entreprise ou du client : conventions ici, autres actes dans le formulaire de rédaction
     $$('[data-modify]', p).forEach(b => b.onclick = async () => {
