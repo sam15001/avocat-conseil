@@ -24,7 +24,7 @@ export async function feeDue(co, key, tier = 'standard') {
 
 // Met l'acte en attente de la signature de l'entreprise et prévient ses représentants (message privé + salon de l'entreprise)
 export async function holdForCompany(c, co, user) {
-  const { contractPdf, titleOf, partyName } = await import('./contracts.mjs');
+  const { titleOf, partyName } = await import('./contracts.mjs');
   await update('contracts', c.id, { status: 'entreprise', drafted_for_company: true, drafted_by_id: user.id, sign_token: null, updated_at: now() });
   const out = { ...c, status: 'entreprise', drafted_for_company: true, sign_token: null };
   const reps = (await Promise.all((co.rep_ids || []).map(id => get('users', id)))).filter(Boolean);
@@ -32,7 +32,7 @@ export async function holdForCompany(c, co, user) {
   const text = `${what}\nPréparé par le cabinet (${out.drafted_by}) pour **${out.company}**. Relisez-le et signez-le dans votre espace client, onglet Contrats : l’autre partie recevra ensuite son lien de signature.`;
   await Promise.all(reps.filter(u => u.discord_id).map(u => dm(u.discord_id, { color: GOLD, title: `🖋️ À signer pour votre entreprise — ${out.ref}`, description: text },
     [['Relire et signer', '/espace-client.html#contrats']]).catch(() => null)));
-  await postToCompany(out, { color: GOLD, title: `🖋️ À signer par l’entreprise — ${out.ref}`, description: text }, { name: `${out.ref}.pdf`, data: await contractPdf(out) },
+  await postToCompany(out, { color: GOLD, title: `🖋️ À signer par l’entreprise — ${out.ref}`, description: text }, null,
     { ping: reps.map(u => u.discord_id).filter(Boolean), buttons: [['Relire et signer', '/espace-client.html#contrats']] }).catch(() => null);
   return out;
 }

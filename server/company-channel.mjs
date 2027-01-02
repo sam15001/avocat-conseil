@@ -131,15 +131,18 @@ export async function contractToCompany(c, step) {
     created: [GOLD, `📄 Nouveau ${c.doc ? 'document' : 'contrat'} — ${c.ref}`, `${what}\nSigné pour l’entreprise par ${c.employer_name}.\n${needsCounter(c) ? `En attente de la signature ${c.doc ? 'de l’autre partie' : 'du salarié'}.` : 'Transmis au cabinet pour validation.'}`],
     edited: [GOLD, `✏️ Contrat modifié — ${c.ref}`, `${what}\nNouvelle version signée pour l’entreprise par ${c.employer_name}, renvoyée ${c.employee_discord_id ? 'en message privé ' : ''}au salarié pour signature.`],
     signed: [GOLD, `✍️ Signé — ${c.ref}`, `${what}\nSigné par ${c.doc ? 'l’autre partie' : 'le salarié'}. Un avocat du cabinet le valide maintenant.`],
-    validated: [GREEN, `✅ Validé par le cabinet — ${c.ref}`, `${what}\nVersion définitive ci-jointe, à conserver.`],
+    validated: [GREEN, `✅ Validé par le cabinet — ${c.ref}`, `${what}\nVersion définitive signée par toutes les parties, ci-jointe : à conserver.`],
     refused: [RED, `❌ Refusé — ${c.ref}`, `${what}\nRefusé par ${c.refused_by || 'le signataire'} : ce document n’est pas valable.`],
     conv_created: [GOLD, `🤝 Convention avec le cabinet — ${c.ref}`, `${titleOf(c)}\nSignée pour le cabinet par ${c.employer_name}. En attente de la signature de ${who || 'l’entreprise'}.`],
     conv_done: [GREEN, `✅ Convention signée — ${c.ref}`, `${titleOf(c)}\nSignée par le cabinet et par ${who}. Version définitive ci-jointe, à conserver.`],
     shared: [GOLD, `📎 Document du cabinet — ${c.ref}`, `${what}\nTransmis par le cabinet.`]
   }[step];
   if (!txt) return;
-  const pdf = await contractPdf(c);
-  return postToCompany(c, { color: txt[0], title: txt[1], description: txt[2] }, { name: `${c.ref}.pdf`, data: pdf });
+  // Étapes intermédiaires : un simple message (le document se consulte dans l'espace client) ;
+  // le PDF n'est joint qu'à la version définitive signée, ou quand le cabinet transmet un document
+  const final = ['validated', 'conv_done', 'shared'].includes(step);
+  const file = final ? { name: `${c.ref}.pdf`, data: await contractPdf(c) } : null;
+  return postToCompany(c, { color: txt[0], title: txt[1], description: txt[2] }, file, final ? {} : { buttons: [['Voir dans mon espace', '/espace-client.html#contrats']] });
 }
 
 export { listCompanies };
