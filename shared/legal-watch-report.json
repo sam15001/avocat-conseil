@@ -1,11 +1,13 @@
 {
-  "date": "2027-01-01",
-  "run_at": "2027-01-01T06:32:19.000Z",
+  "date": "2027-01-02",
+  "run_at": "2027-01-02T06:39:15.346Z",
   "news": 0,
   "judgments": 0,
   "issues": [
-    "LégiFrat semble presque vidé : Codes, Constitution, Amendements, Nouveautés et Jurisprudence affichent « aucun texte publié », et un seul décret reste listé sur 62 connus (panne ou remise à zéro du serveur RP, non confirmé).",
-    "Nouveau site du DOJ (doj-fratworld.rh-web.fr) : page Jugements illisible, d'éventuels nouveaux jugements n'ont pas pu être vérifiés.",
-    "Ancien site du DOJ : 23 décisions, toutes déjà dans la base."
+    "LégiFrat toujours presque vidé (2e jour) : Codes, Constitution, Amendements, Nouveautés, flux RSS/Atom et Jurisprudence affichent « aucun texte publié », et un seul décret reste listé (n° 2026-048, NOR FWX2600042D) sur 62 connus. Rubriques Textes, Décrets et Jurisprudence LégiFrat traitées comme illisibles, rien retiré de la base.",
+    "Journal officiel : dernière édition n° 42 du 23 décembre 2026, déjà connue.",
+    "Glossaire : 10 termes, tous déjà connus.",
+    "Nouveau site du DOJ (doj-fratworld.rh-web.fr) : domaine refusé par le proxy du shell, et pages Jugements, Droit et Audiences refusées par WebFetch (PROVENANCE_REQUIRED). Seule la page d’accueil est lisible, et elle affiche « Chargement… ». D’éventuels nouveaux jugements n’ont pas pu être vérifiés.",
+    "Ancien site du DOJ : 23 décisions, toutes déjà vues. DOJ-9538 (Cour de District, 04/12/2026, « Coupable en partie ») n’est pas ajoutée à la base car les chefs retenus ne sont pas indiqués. DOJ-5121 et DOJ-4894 relèvent de la Cour Suprême et sont donc exclues."
   ]
 }
