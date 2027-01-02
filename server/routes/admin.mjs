@@ -462,6 +462,37 @@ route('DELETE', '/api/admin/site-photos/:key', async ({ params }) => {
   return json({ ok: true, url: site.photos[params.key] });
 }, { auth: 2 });
 
+// ── Galerie « Les lieux » (page Le cabinet) : photos ajoutées par la direction, chacune avec son titre et une courte légende
+const galleryList = async () => Object.entries((await rtdb.get('site_gallery')) || {}).filter(([, v]) => v && v.title)
+  .map(([id, v]) => ({ id, title: v.title, caption: v.caption || '', order: v.order ?? 0, url: `/api/public/gallery/${id}/image?v=${v.v}` })).sort((a, b) => a.order - b.order || a.id.localeCompare(b.id));
+const galleryText = b => ({ title: str(b.title, 'Titre', { min: 2, max: 60 }), caption: str(b.caption, 'Légende', { optional: true, max: 120 }) || '' });
+route('GET', '/api/admin/gallery', async () => json({ items: await galleryList() }), { auth: 2 });
+route('POST', '/api/admin/gallery', async ({ req }) => {
+  const b = await readJson(req, 5 * 1024 * 1024), t = galleryText(b);
+  const img = cleanPhotoUpload(b.image, IMG_MAX);
+  if (!img) fail(400, 'Choisissez une image.');
+  const list = await galleryList();
+  if (list.length >= 24) fail(400, 'La galerie contient déjà 24 photos : supprimez-en une avant d’en ajouter.');
+  const id = `g${Date.now()}`;
+  await putBlob(`gallery/${id}`, img.data.toString('base64'));
+  await rtdb.put(`site_gallery/${id}`, { ...t, mime: img.mime, v: Date.now(), order: (list.at(-1)?.order ?? 0) + 1 });
+  return json({ ok: true, id }, 201);
+}, { auth: 2 });
+route('PUT', '/api/admin/gallery/:id', async ({ req, params }) => {
+  const old = /^g\d{10,16}$/.test(params.id) ? await rtdb.get(`site_gallery/${params.id}`) : null;
+  if (!old) fail(404, 'Photo introuvable.');
+  const b = await readJson(req, 5 * 1024 * 1024), next = { ...old, ...galleryText({ ...old, ...b }) };
+  if (b.order !== undefined) next.order = Number(b.order) || 0;
+  if (b.image) { const img = cleanPhotoUpload(b.image, IMG_MAX); if (!img) fail(400, 'Image invalide.'); await putBlob(`gallery/${params.id}`, img.data.toString('base64')); next.mime = img.mime; next.v = Date.now(); }
+  await rtdb.put(`site_gallery/${params.id}`, next);
+  return json({ ok: true });
+}, { auth: 2 });
+route('DELETE', '/api/admin/gallery/:id', async ({ params }) => {
+  if (!/^g\d{10,16}$/.test(params.id) || !(await rtdb.get(`site_gallery/${params.id}`))) fail(404, 'Photo introuvable.');
+  await rtdb.put(`site_gallery/${params.id}`, null); await delBlob(`gallery/${params.id}`);
+  return json({ ok: true });
+}, { auth: 2 });
+
 // ── Paramètres Discord (direction)
 route('GET', '/api/admin/settings', async () => {
   const values = await getSettings({ fresh: true });

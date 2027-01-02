@@ -9,7 +9,9 @@ import { DOMAIN_BY_SLUG, SITE_PHOTOS } from '../../shared/domains.mjs';
 
 route('GET', '/api/public/lawyers', async ({ query }) => {
   const domain = query.get('domain');
-  const [lawyers, cases, avail] = await Promise.all([all('lawyers'), all('cases'), allAvailability()]);
+  const [lawyers, cases, avail, fees] = await Promise.all([all('lawyers'), all('cases'), allAvailability(), all('fees')]);
+  // Pro bono (défense payée par le DOJ, déclarée dans « Déclarer des honoraires ») : compté dans les dossiers menés à terme
+  const proBono = id => fees.filter(f => f.pro_bono && f.lawyer_id === id).length;
   const rows = lawyers.filter(l => l.active && (!domain || l.specialties.includes(domain)))
     .sort((a, b) => a.sort_order - b.sort_order || a.display_name.localeCompare(b.display_name))
     .map(l => {
@@ -19,7 +21,7 @@ route('GET', '/api/public/lawyers', async ({ query }) => {
         specialties: l.specialties, bio: l.bio, accepts_appointments: l.accepts_appointments,
         photo: photoUrl({ ...l, has_photo: !!l.photo_mime }),
         phone: l.show_contact ? l.phone : null, email: l.show_contact ? l.email : null,
-        cases_closed: cases.filter(c => c.lawyer_id === l.user_id && c.status === 'cloture').length,
+        cases_closed: cases.filter(c => c.lawyer_id === l.user_id && c.status === 'cloture').length + proBono(l.user_id), pro_bono: proBono(l.user_id),
         has_availability: slots.length > 0,
         weekdays: [...new Set(slots.map(s => s.weekday))]
       };
@@ -49,6 +51,19 @@ route('GET', '/api/public/site-photos', async () => {
   return json({ photos });
 });
 
+// Galerie « Les lieux » de la page Le cabinet
+route('GET', '/api/public/gallery', async () => {
+  const items = Object.entries((await rtdb.get('site_gallery')) || {}).filter(([, v]) => v && v.title)
+    .map(([id, v]) => ({ id, title: v.title, caption: v.caption || '', order: v.order ?? 0, url: `/api/public/gallery/${id}/image?v=${v.v}` })).sort((a, b) => a.order - b.order || a.id.localeCompare(b.id));
+  return json({ items });
+});
+route('GET', '/api/public/gallery/:id/image', async ({ params }) => {
+  const meta = /^g\d{10,16}$/.test(params.id) ? await rtdb.get(`site_gallery/${params.id}`) : null;
+  const data = meta ? await getBlob(`gallery/${params.id}`) : null;
+  if (!data) fail(404, 'Photo introuvable.');
+  return imageResponse(data, meta.mime);
+});
+
 route('GET', '/api/public/site-photo/:key', async ({ params }) => {
   if (!SITE_PHOTOS.some(p => p.key === params.key)) fail(404, 'Photo introuvable.');
   const meta = await rtdb.get(`site_photos/${params.key}`);
@@ -61,10 +76,10 @@ route('GET', '/api/public/site-photo/:key', async ({ params }) => {
 route('GET', '/api/public/reviews', async () => json(await (await import('../reviews.mjs')).publicReviews()));
 
 route('GET', '/api/public/stats', async () => {
-  const [cases, lawyers] = await Promise.all([all('cases'), all('lawyers')]);
+  const [cases, lawyers, fees] = await Promise.all([all('cases'), all('lawyers'), all('fees')]);
   const live = cases.filter(c => !c.archived);
   return json({ min: { closed: 10, clients: 10, lawyers: 3, ...(site.homeStatsMin || {}) }, stats: {
-    closed: live.filter(c => c.status === 'cloture').length,
+    closed: live.filter(c => c.status === 'cloture').length + fees.filter(f => f.pro_bono).length,
     clients: new Set(live.map(c => c.client_id).filter(Boolean)).size,
     lawyers: lawyers.filter(l => l.active).length } });
 });

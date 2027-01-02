@@ -2724,6 +2724,22 @@ with sync_playwright() as p:
     ft_ = fpg_.inner_text('.site-footer-slim')
     check('Pied de page compact : sans « Archives des dossiers », « Visite du site » ni « Espace avocat »', all(x not in ft_ for x in ('Archives des dossiers', 'Visite du site', 'Espace avocat')) and 'Honoraires' in ft_ and 'Mentions légales' in ft_, ft_)
     fpg_.locator('.site-footer-slim').screenshot(path=f'{SHOTS}/93-pied-de-page.png'); fpg_.context.close()
+    # Page Le cabinet : lieux nommés, photos ajoutées avec titre et légende
+    check('Galerie : ajout refusé sans titre', api(d, '/admin/gallery', 'POST', {'title': '', 'image': {'mime': 'image/png', 'data': base64.b64encode(png(160, 120)).decode()}})[0] == 400)
+    st, g1_ = api(d, '/admin/gallery', 'POST', {'title': 'Salle d’attente', 'caption': 'Accueil avant le rendez-vous', 'image': {'mime': 'image/png', 'data': base64.b64encode(png(160, 120)).decode()}})
+    check('… photo ajoutée avec son titre (réservé à la direction)', st == 201 and api(a1, '/admin/gallery', 'POST', {'title': 'X'})[0] == 403, (st, g1_))
+    cpg_ = browser.new_context(viewport={'width': 1440, 'height': 900}).new_page(); cpg_.goto(BASE + '/cabinet.html'); cpg_.wait_for_selector('.place figcaption b:has-text("Salle d’attente")')
+    caps2_ = [x.inner_text() for x in cpg_.query_selector_all('.place figcaption b')]
+    check('… page Le cabinet : noms des lieux bien visibles, la photo ajoutée à la suite', caps2_[:5] == ['Façade du cabinet', 'Salle de réunion', 'Bureaux privés', 'Bibliothèque juridique', 'Palais de justice'] and caps2_[-1] == 'Salle d’attente' and 'Accueil avant le rendez-vous' in cpg_.inner_text('#places'), caps2_)
+    cpg_.screenshot(path=f'{SHOTS}/94-le-cabinet.png', full_page=True)
+    api(d, f"/admin/gallery/{g1_['id']}", 'PUT', {'title': 'Salle d’attente du cabinet'})
+    check('… titre modifiable', api(pub2_ := d, '/admin/gallery')[1]['items'][0]['title'] == 'Salle d’attente du cabinet')
+    d.goto(BASE + '/administration.html#photos'); d.wait_for_selector('.gal-item'); d.locator('#gal-card').screenshot(path=f'{SHOTS}/95-galerie-admin.png')
+    check('… suppression', api(d, f"/admin/gallery/{g1_['id']}", 'DELETE')[0] == 200 and api(d, '/admin/gallery')[1]['items'] == [])
+    cpg_.context.close()
+    # Pro bono comptés dans les dossiers menés
+    prof_ = api(a1, '/lawyer/profile')[1]['profile']
+    check('Dossiers menés : les pro bono sont comptés', prof_['pro_bono'] >= 1 and prof_['closed'] >= prof_['pro_bono'], prof_.get('pro_bono'))
     print('\n[10p] Archives des dossiers + vérification d’un acte')
     api(d, '/admin/settings', 'PUT', {'settings': {'channel_archives': '300000000000000020'}})
     arch_b = {'jurisdiction': 'Cour de District', 'audience': 'Condamnation extraordinaire', 'judge': 'Juge Kyle Turner', 'outcome': 'Peine réduite', 'charges': 'Refus d’obtempérer\nBraquage de la banque Fleeca',

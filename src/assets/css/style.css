@@ -2075,3 +2075,36 @@ details.pc-add[open] > summary.pc-add-sum { margin-bottom: 14px; border-style: s
 .site-footer-slim .footer-bottom { padding-top: 14px; font-size: .78rem; }
 .site-footer-slim .footer-bottom a { color: var(--muted); }
 @media (max-width: 640px) { .fs-row { flex-direction: column; align-items: flex-start; } }
+
+/* Page Le cabinet : les lieux, avec leur nom bien visible */
+.places { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; }
+.place { position: relative; margin: 0; border-radius: 16px; overflow: hidden; aspect-ratio: 4/3; background: var(--ink-2); box-shadow: var(--shadow); }
+.place-wide { grid-column: span 2; aspect-ratio: auto; }
+.place img { width: 100%; height: 100%; object-fit: cover; display: block; transition: transform .5s ease; }
+.place:hover img { transform: scale(1.04); }
+.place figcaption { position: absolute; inset: auto 0 0 0; padding: 48px 18px 16px; background: linear-gradient(transparent, rgba(6,6,7,.88)); color: #F4F1EB; display: grid; gap: 3px; }
+.place figcaption b { font-family: var(--display); font-size: 1.35rem; font-weight: 500; letter-spacing: .01em; }
+.place figcaption span { font-size: .85rem; color: rgba(244,241,235,.78); }
+.place figcaption b::before { content: ''; display: block; width: 28px; height: 2px; background: var(--bronze); margin-bottom: 8px; }
+@media (max-width: 900px) { .places { grid-template-columns: 1fr 1fr; } }
+@media (max-width: 560px) { .places { grid-template-columns: 1fr; } .place-wide { grid-column: auto; aspect-ratio: 4/3; } }
+.values-3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 18px; }
+.value-card { padding: 26px; border-radius: 16px; background: var(--ink-2); box-shadow: var(--shadow); border: 1px solid color-mix(in srgb, var(--line) 70%, transparent); }
+.value-card h3 { font-family: var(--sans); font-weight: 600; font-size: 1.15rem; margin: 6px 0 10px; }
+.value-card p { margin: 0; color: var(--paper-dim); line-height: 1.65; }
+.value-n { font-family: var(--display); color: var(--bronze); font-size: 1.6rem; }
+@media (max-width: 900px) { .values-3 { grid-template-columns: 1fr; } }
+.visit-band { margin-top: 22px; display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap; padding: 22px 26px; border-radius: 16px; background: color-mix(in srgb, var(--bronze) 10%, var(--ink-2)); border: 1px solid color-mix(in srgb, var(--bronze) 35%, transparent); }
+.visit-band h3 { margin: 0 0 4px; font-family: var(--sans); font-weight: 600; }
+.visit-band p { margin: 0; }
+.gal-list { display: grid; gap: 12px; margin-top: 18px; }
+.gal-item { display: grid; grid-template-columns: 120px 1fr auto; gap: 14px; align-items: center; padding: 10px; border-radius: 12px; border: 1px solid var(--line); }
+.gal-item img { width: 120px; aspect-ratio: 4/3; object-fit: cover; border-radius: 8px; }
+.gal-fields { display: grid; gap: 6px; }
+.gal-actions { display: flex; gap: 6px; flex-wrap: wrap; }
+@media (max-width: 700px) { .gal-item { grid-template-columns: 1fr; } .gal-item img { width: 100%; } }
+.places { grid-auto-rows: 230px; grid-auto-flow: dense; }
+.place { aspect-ratio: auto; }
+.place-wide { grid-column: span 2; grid-row: span 2; }
+@media (max-width: 900px) { .places { grid-auto-rows: 200px; } }
+@media (max-width: 560px) { .places { grid-auto-rows: 220px; } .place-wide { grid-column: auto; grid-row: auto; } }

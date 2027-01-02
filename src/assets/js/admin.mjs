@@ -443,7 +443,33 @@ const loaders = {
           <p style="margin:0;font-size:.8rem;color:${ph.custom ? 'var(--ok)' : 'var(--muted)'}">${ph.custom ? 'Votre photo' : 'Illustration par défaut'}</p>
           <div class="actions"><input type="file" accept="image/png,image/jpeg,image/webp" hidden>
             <button class="btn btn-sm" data-pick>${ph.custom ? 'Remplacer' : 'Mettre ma photo'}</button>
-            ${ph.custom ? '<button class="btn btn-quiet btn-sm" data-reset>Remettre l’illustration</button>' : ''}</div></div></div>`).join('')}</div>`;
+            ${ph.custom ? '<button class="btn btn-quiet btn-sm" data-reset>Remettre l’illustration</button>' : ''}</div></div></div>`).join('')}</div>
+      <div class="card" style="margin-top:28px" id="gal-card"><div class="card-head"><h3 style="margin:0">Autres lieux — page « Le cabinet »</h3><a class="btn btn-ghost btn-sm" href="/cabinet.html" target="_blank">Voir la page</a></div>
+        <p class="muted" style="margin-top:0">Ajoutez d’autres photos (salle d’attente, parking, toit…) : chacune s’affiche dans « Les lieux » avec son titre en grand et sa légende.</p>
+        <form id="gal-form" class="cf-grid" style="align-items:end"><div class="field"><label for="gal-t">Titre</label><input class="input" id="gal-t" name="title" required minlength="2" maxlength="60" placeholder="Ex. : Salle d’attente"></div>
+          <div class="field"><label for="gal-c">Légende (facultative)</label><input class="input" id="gal-c" name="caption" maxlength="120" placeholder="Ex. : Accueil des clients avant leur rendez-vous"></div>
+          <div class="field" style="grid-column:1/-1;display:flex;gap:10px;align-items:center;flex-wrap:wrap"><input type="file" id="gal-f" accept="image/png,image/jpeg,image/webp" hidden><button type="button" class="btn btn-ghost btn-sm" id="gal-pick">Choisir la photo</button><span class="muted" id="gal-n">Aucune photo</span><button class="btn" type="submit" style="margin-left:auto">Ajouter à la page</button></div></form>
+        <div id="gal-list" class="gal-list"></div></div>`;
+    // Galerie : ajout, titre et légende modifiables, ordre, suppression
+    let galImg = null;
+    const galDraw = async () => {
+      const { items } = await api('/admin/gallery');
+      $('#gal-list', p).innerHTML = items.length ? items.map((g, i) => `<div class="gal-item" data-g="${g.id}"><img src="${esc(g.url)}" alt="">
+        <div class="gal-fields"><input class="input" data-gt value="${esc(g.title)}" maxlength="60" aria-label="Titre"><input class="input" data-gc value="${esc(g.caption)}" maxlength="120" placeholder="Légende" aria-label="Légende"></div>
+        <div class="gal-actions"><button type="button" class="btn btn-quiet btn-sm" data-up ${i ? '' : 'disabled'} title="Monter">↑</button><button type="button" class="btn btn-quiet btn-sm" data-down ${i < items.length - 1 ? '' : 'disabled'} title="Descendre">↓</button><button type="button" class="btn btn-ghost btn-sm" data-save>Enregistrer</button><button type="button" class="btn btn-quiet btn-sm" data-del>Supprimer</button></div></div>`).join('') : '<p class="muted" style="margin:14px 0 0">Aucune photo ajoutée pour l’instant.</p>';
+      $$('.gal-item', p).forEach((row, i) => {
+        const id = row.dataset.g, put = body => api(`/admin/gallery/${id}`, { method: 'PUT', body });
+        $('[data-save]', row).onclick = async () => { try { await put({ title: $('[data-gt]', row).value, caption: $('[data-gc]', row).value }); toast('Titre et légende enregistrés.'); galDraw(); } catch (e) { toast(e.message, 'error'); } };
+        $('[data-del]', row).onclick = async () => { if (!await confirmModal('Retirer cette photo ?', 'Elle disparaît de la page Le cabinet.', { confirm: 'Retirer', danger: true })) return; try { await api(`/admin/gallery/${id}`, { method: 'DELETE' }); toast('Photo retirée.'); galDraw(); } catch (e) { toast(e.message, 'error'); } };
+        const swap = async j => { const o = items[j]; try { await put({ order: o.order }); await api(`/admin/gallery/${o.id}`, { method: 'PUT', body: { order: items[i].order } }); galDraw(); } catch (e) { toast(e.message, 'error'); } };
+        $('[data-up]', row).onclick = () => swap(i - 1); $('[data-down]', row).onclick = () => swap(i + 1);
+      });
+    };
+    $('#gal-pick', p).onclick = () => $('#gal-f', p).click();
+    $('#gal-f', p).onchange = async e => { const f = e.target.files[0]; e.target.value = ''; if (!f) return; try { const img = await resizeImage(f); galImg = { mime: img.mime, data: img.data }; $('#gal-n', p).textContent = f.name; } catch (ex) { toast(ex.message, 'error'); } };
+    $('#gal-form', p).onsubmit = e => { e.preventDefault(); if (!galImg) return toast('Choisissez une photo.', 'error');
+      withLoading($('#gal-form button[type=submit]', p), async () => { try { await api('/admin/gallery', { method: 'POST', body: { title: $('#gal-t', p).value, caption: $('#gal-c', p).value, image: galImg } }); galImg = null; $('#gal-form', p).reset(); $('#gal-n', p).textContent = 'Aucune photo'; toast('Photo ajoutée à la page Le cabinet.'); galDraw(); } catch (ex) { toast(ex.message, 'error'); } }); };
+    galDraw();
     $$('.site-photo-card', p).forEach(card => {
       const key = card.dataset.key, input = $('input', card);
       $('[data-pick]', card).onclick = () => input.click();

@@ -643,7 +643,7 @@ const loaders = {
         ${kpiCard('folder', affaires.length, 'Affaires en cours')}
         ${kpiCard('briefcase', suivis.length, 'Contrats de suivi')}
         ${kpiCard('clock', active.filter(c => c.status === 'attente_docs').length, 'En attente de documents')}
-        ${kpiCard('check', profile.closed, 'Dossiers clôturés')}
+        ${kpiCard('check', profile.closed, profile.pro_bono ? `Dossiers menés (dont ${profile.pro_bono} pro bono)` : 'Dossiers menés')}
       </div>
       <div class="card-head" style="margin:6px 0 18px"><p class="muted" style="margin:0">Un client vous expose son affaire en jeu ? Ouvrez son dossier vous-même, il est prévenu sur Discord.</p><button class="btn btn-sm" id="nc-open">Ouvrir un dossier</button></div>
       ${pending.length ? `<h2 style="font-size:1.6rem">Nouvelles attributions</h2><p class="muted">Ouvrez le dossier pour accepter ou refuser la prise en charge.</p>${table(pending)}<div style="height:40px"></div>` : ''}

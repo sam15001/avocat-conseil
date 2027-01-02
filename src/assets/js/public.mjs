@@ -21,7 +21,7 @@ function lawyerCard(l, { bio = false, portrait = false } = {}) {
     <div class="specs">${specs}</div>
     ${bio && l.bio ? `<p class="bio">${esc(l.bio)}</p>` : ''}
     ${l.phone || l.email ? `<div class="lawyer-contact">${l.phone ? `<span>${ICONS.phone}${esc(l.phone)}</span>` : ''}${l.email ? `<span>${ICONS.mail}${esc(l.email)}</span>` : ''}</div>` : ''}
-    <div class="specs" style="margin-top:10px">${l.cases_closed} dossier${l.cases_closed > 1 ? 's' : ''} mené${l.cases_closed > 1 ? 's' : ''} à terme</div>
+    <div class="specs" style="margin-top:10px">${l.cases_closed} dossier${l.cases_closed > 1 ? 's' : ''} mené${l.cases_closed > 1 ? 's' : ''} à terme${l.pro_bono ? ` · dont ${l.pro_bono} pro bono` : ''}</div>
     ${l.accepts_appointments && l.has_availability ? `<a class="link-more" href="/rendez-vous.html?avocat=${l.id}">Prendre rendez-vous${ICONS.arrow}</a>` : ''}
   </div>`;
 }
@@ -113,6 +113,11 @@ function initLogin() {
 loadTeams();
 loadNews();
 if (page === 'index') initHome();
+// Page Le cabinet : photos ajoutées depuis l'administration, à la suite des lieux
+if (page === 'cabinet') api('/public/gallery').then(({ items }) => {
+  const box = $('#places'); if (!box || !items.length) return;
+  box.insertAdjacentHTML('beforeend', items.map(g => `<figure class="place"><img src="${esc(g.url)}" alt="${esc(g.title)}" loading="lazy"><figcaption><b>${esc(g.title)}</b>${g.caption ? `<span>${esc(g.caption)}</span>` : ''}</figcaption></figure>`).join(''));
+}).catch(() => {});
 
 // ── Accueil : en-tête transparent sur la façade, portraits des associés, chiffres réels, 3 dernières actualités
 function initHome() {

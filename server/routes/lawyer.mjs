@@ -83,7 +83,8 @@ export const getAvailability = lawyerId => availabilityOf(lawyerId);
 route('GET', '/api/lawyer/profile', async ({ user }) => {
   const l = await ensureLawyer(user);
   const mine = (await all('cases')).filter(c => c.lawyer_id === user.id);
-  const counts = { closed: mine.filter(c => c.status === 'cloture').length, active: mine.filter(c => !isClosed(c.status)).length };
+  const pro_bono = (await all('fees')).filter(f => f.pro_bono && f.lawyer_id === user.id).length; // pro bono : comptés comme dossiers menés
+  const counts = { closed: mine.filter(c => c.status === 'cloture').length + pro_bono, pro_bono, active: mine.filter(c => !isClosed(c.status)).length };
   return json({ profile: { ...l, ...counts }, availability: await getAvailability(user.id) });
 }, { auth: 1 });
 
