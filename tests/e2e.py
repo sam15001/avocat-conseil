@@ -515,10 +515,12 @@ with sync_playwright() as p:
     check('Espace avocat (direction) : raccourcis « Gestion du cabinet »', d.locator('.dash-side a[href="/administration.html#comptabilite"]').count() == 1 and d.locator('.dash-side a[href="/administration.html#dossiers"]').count() == 1)
     # Pro bono : rémunération du DOJ, saisie rapide sans client, directement en comptabilité
     fees_before_ = api(d, '/admin/compta')[1]['report']['revenue']['fees']
-    a1.goto(BASE + '/espace-avocat.html#dossiers'); a1.wait_for_selector('#pb-open'); a1.click('#pb-open'); a1.wait_for_selector('dialog[open] #pb-a')
-    check('Pro bono : fenêtre rapide, 50.000 $ proposés d’office', a1.input_value('#pb-a') == '50.000', a1.input_value('#pb-a'))
-    a1.fill('#pb-l', 'Audience du 31/12'); a1.locator('dialog[open]').screenshot(path=f'{SHOTS}/85-pro-bono.png')
-    a1.click('dialog[open] button[type=submit]'); a1.wait_for_selector('.toast:has-text("Pro bono")')
+    a1.goto(BASE + '/espace-avocat.html#honoraires'); a1.wait_for_selector('#hf-form [data-hft="probono"]')
+    check('Pro bono : plus de bouton dans « Mes dossiers »', a1.locator('#pb-open').count() == 0)
+    a1.click('[data-hft="probono"]'); a1.wait_for_timeout(150)
+    check('Pro bono : dans « Déclarer des honoraires », 50.000 $ proposés, ni dossier ni facture', a1.input_value('#hf-a') == '50.000' and not a1.is_visible('#hf-c') and not a1.is_visible('#hf-pick'), a1.input_value('#hf-a'))
+    a1.fill('#hf-l', 'Audience du 31/12'); a1.locator('#hf-form').screenshot(path=f'{SHOTS}/85-pro-bono.png')
+    a1.click('#hf-form button[type=submit]'); a1.wait_for_selector('.toast:has-text("Pro bono")')
     rep_ = api(d, '/admin/compta')[1]['report']
     check('… 50.000 $ ajoutés au CA de la semaine (honoraires), crédités à l’avocat', rep_['revenue']['fees'] == fees_before_ + 50000 and any(f['label'].startswith('Pro bono') and f['amount'] == 50000 for f in rep_['entries']['fees']))
     pb_ = api(a1, '/lawyer/pro-bono')[1]['entries'][0]
@@ -541,7 +543,7 @@ with sync_playwright() as p:
     st, hd_ = api(d, '/lawyer/fees', 'POST', {'client': 'Client direction', 'amount': '10000'})
     check('… facture facultative pour la direction', st == 201 and not hd_['fee']['proof'], (st, hd_))
     api(d, f"/lawyer/fees/{hd_['fee']['id']}", 'DELETE')
-    a1.goto(BASE + '/espace-avocat.html#honoraires'); a1.wait_for_selector('#hf-form')
+    a1.goto(BASE + '/espace-avocat.html#honoraires'); a1.reload(); a1.wait_for_selector('#hf-form')
     check('… onglet « Déclarer des honoraires » : formulaire et encaissements', 'Lucia Castellano' in a1.inner_text('[data-panel="honoraires"]') and a1.locator('[data-panel="honoraires"] [data-preview]').count() >= 1)
     a1.screenshot(path=f'{SHOTS}/88-declarer-honoraires.png')
     # Page dossier en onglets : une section à la fois, « Tout voir » pour la page complète
@@ -2718,6 +2720,10 @@ with sync_playwright() as p:
     d.locator('#cv-ex').scroll_into_view_if_needed(); d.locator('dialog.modal').screenshot(path=f'{SHOTS}/49-convention-generale.png')
     d.click('dialog.modal [data-cancel]')
 
+    fpg_ = browser.new_context(viewport={'width': 1440, 'height': 900}).new_page(); fpg_.goto(BASE + '/'); fpg_.wait_for_selector('.site-footer-slim')
+    ft_ = fpg_.inner_text('.site-footer-slim')
+    check('Pied de page compact : sans « Archives des dossiers », « Visite du site » ni « Espace avocat »', all(x not in ft_ for x in ('Archives des dossiers', 'Visite du site', 'Espace avocat')) and 'Honoraires' in ft_ and 'Mentions légales' in ft_, ft_)
+    fpg_.locator('.site-footer-slim').screenshot(path=f'{SHOTS}/93-pied-de-page.png'); fpg_.context.close()
     print('\n[10p] Archives des dossiers + vérification d’un acte')
     api(d, '/admin/settings', 'PUT', {'settings': {'channel_archives': '300000000000000020'}})
     arch_b = {'jurisdiction': 'Cour de District', 'audience': 'Condamnation extraordinaire', 'judge': 'Juge Kyle Turner', 'outcome': 'Peine réduite', 'charges': 'Refus d’obtempérer\nBraquage de la banque Fleeca',

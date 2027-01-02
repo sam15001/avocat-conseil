@@ -98,28 +98,42 @@ const loaders = {
   async honoraires() {
     const p = $('[data-panel="honoraires"]');
     p.innerHTML = '<span class="loader">Chargement</span>';
-    const { fees, cases, week } = await api('/lawyer/fees');
+    const [{ fees, cases, week }, pbDefault] = await Promise.all([api('/lawyer/fees'), api('/lawyer/pro-bono').then(r => r.default_amount).catch(() => 50000)]);
     let proof = null;
     p.innerHTML = `<div class="grid-main">
       <form class="card form" id="hf-form" style="gap:14px"><h2>Déclarer des honoraires</h2>
-        <p class="muted" style="margin:0">Le client vous a payé ? Déclarez-le ici avec la photo de la facture : le montant entre tout de suite dans la comptabilité de la semaine, à votre nom (commission habituelle). Pas besoin de l’administration.</p>
-        <div class="field"><label for="hf-c">Dossier</label><select class="input" id="hf-c" name="case_number"><option value="">Hors dossier (indiquer le client)</option>${cases.map(c => `<option value="${esc(c.number)}">${esc(c.number)} · ${esc(c.title)}${c.client ? ` — ${esc(c.client)}` : ''}</option>`).join('')}</select></div>
-        <div class="field" id="hf-cl-f"><label for="hf-cl">Client</label><input class="input" id="hf-cl" name="client" maxlength="80" placeholder="Nom du client"></div>
+        <div class="nd-chips" role="tablist" aria-label="Type d’encaissement"><button type="button" data-hft="client" aria-selected="true">Honoraires d’un client</button><button type="button" data-hft="probono" aria-selected="false">Pro bono (DOJ)</button></div>
+        <p class="muted hf-only-client" style="margin:0">Le client vous a payé ? Déclarez-le ici avec la photo de la facture : le montant entre tout de suite dans la comptabilité de la semaine, à votre nom (commission habituelle). Pas besoin de l’administration.</p>
+        <p class="muted hf-only-pb" style="margin:0" hidden>Défense pro bono rémunérée par le DOJ : pas de client ni de facture à indiquer. Le montant entre tout de suite dans la comptabilité de la semaine, à votre nom.</p>
+        <div class="field hf-only-client"><label for="hf-c">Dossier</label><select class="input" id="hf-c" name="case_number"><option value="">Hors dossier (indiquer le client)</option>${cases.map(c => `<option value="${esc(c.number)}">${esc(c.number)} · ${esc(c.title)}${c.client ? ` — ${esc(c.client)}` : ''}</option>`).join('')}</select></div>
+        <div class="field hf-only-client" id="hf-cl-f"><label for="hf-cl">Client</label><input class="input" id="hf-cl" name="client" maxlength="80" placeholder="Nom du client"></div>
         <div class="cf-grid"><div class="field"><label for="hf-a">Montant reçu ($)</label><input class="input" id="hf-a" name="amount" data-money inputmode="numeric" required placeholder="Ex. : 150.000"></div>
           <div class="field"><label for="hf-l">Objet</label><input class="input" id="hf-l" name="label" maxlength="120" placeholder="Ex. : défense audience du 31/12"></div></div>
         <div class="field"><label for="hf-d">Date du paiement</label><input class="input" type="date" id="hf-d" name="date" value="${new Date().toLocaleDateString('sv-SE', { timeZone: 'Europe/Paris' })}" max="${new Date().toLocaleDateString('sv-SE', { timeZone: 'Europe/Paris' })}" required style="max-width:220px">
           <p class="hint" style="margin:4px 0 0">${me.role >= 2 ? 'Une date passée range l’encaissement dans sa semaine (si elle n’est pas clôturée).' : 'Dans la semaine en cours uniquement.'}</p></div>
-        <div class="field"><span class="label">Photo de la facture (${me.role >= 3 ? 'facultative pour la direction' : 'obligatoire'})</span>
+        <div class="field hf-only-client"><span class="label">Photo de la facture (${me.role >= 3 ? 'facultative pour la direction' : 'obligatoire'})</span>
           <div class="hf-proof"><button type="button" class="btn btn-ghost btn-sm" id="hf-pick">Choisir la photo</button><input type="file" id="hf-file" accept="image/png,image/jpeg,image/webp" hidden><span class="muted" id="hf-name">Aucune photo</span></div>
           <div id="hf-prev" class="hf-prev" hidden></div></div>
         <button class="btn" type="submit">Déclarer et encaisser</button></form>
       <div class="card"><h2>Mes encaissements</h2>
         ${fees.length ? `<ul class="list-plain fee-list" data-gallery>${fees.map(f => `<li><span><b>${dollars(f.amount)}</b> · ${esc(f.label)}<br><span class="muted" style="font-size:.8rem">${fmtDate(f.at)} · ${f.pro_bono ? 'Pro bono (DOJ)' : f.case_number ? `<a href="/dossier.html?n=${encodeURIComponent(f.case_number)}">${esc(f.case_number)}</a>` : esc(f.client || 'Hors dossier')}${f.proof ? ` · <a href="/api/fees/${f.id}/proof" data-preview="/api/fees/${f.id}/proof" data-pv-title="Facture — ${esc(f.label)}">facture</a>` : ''}</span></span>
-          ${!f.pro_bono && f.week === week ? `<button type="button" class="btn btn-quiet btn-sm" data-hf-del="${f.id}">Annuler</button>` : ''}</li>`).join('')}</ul>` : '<p class="muted">Aucun encaissement pour le moment.</p>'}
+          ${f.week === week ? `<button type="button" class="btn btn-quiet btn-sm" data-hf-del="${f.id}" data-pb="${f.pro_bono ? 1 : ''}">Annuler</button>` : ''}</li>`).join('')}</ul>` : '<p class="muted">Aucun encaissement pour le moment.</p>'}
         <p class="hint" style="margin:12px 0 0">Une erreur ? Annulez pendant la semaine en cours ; ensuite, un responsable peut corriger tant que la semaine n’est pas clôturée.</p></div></div>`;
     bindMoney(p);
     const f = $('#hf-form', p), sel = $('#hf-c', p);
-    sel.onchange = () => { $('#hf-cl-f', p).hidden = !!sel.value; };
+    let kind = 'client';
+    sel.onchange = () => { $('#hf-cl-f', p).hidden = kind !== 'client' || !!sel.value; };
+    // Pro bono : ni dossier, ni client, ni facture ; 50.000 $ proposés
+    $$('[data-hft]', p).forEach(b => b.onclick = () => {
+      kind = b.dataset.hft;
+      $$('[data-hft]', p).forEach(x => x.setAttribute('aria-selected', String(x === b)));
+      $$('.hf-only-client', p).forEach(x => { x.hidden = kind !== 'client'; }); $$('.hf-only-pb', p).forEach(x => { x.hidden = kind !== 'probono'; });
+      sel.onchange();
+      const a = $('#hf-a', p), l = $('#hf-l', p);
+      if (kind === 'probono') { if (!a.value) a.value = fmtDots(pbDefault); l.placeholder = 'Ex. : audience du 31/12, commis d’office (facultatif)'; }
+      else { if (a.value === fmtDots(pbDefault)) a.value = ''; l.placeholder = 'Ex. : défense audience du 31/12'; }
+      $('button[type=submit]', f).textContent = kind === 'probono' ? 'Encaisser le pro bono' : 'Déclarer et encaisser';
+    });
     $('#hf-pick', p).onclick = () => $('#hf-file', p).click();
     $('#hf-file', p).onchange = async e => {
       const file = e.target.files[0]; e.target.value = ''; if (!file) return;
@@ -128,8 +142,13 @@ const loaders = {
     };
     f.onsubmit = async e => {
       e.preventDefault();
-      if (!proof && me.role < 3) return toast('Joignez la photo de la facture.', 'error');
       const d = Object.fromEntries(new FormData(f));
+      if (kind === 'probono') return withLoading($('button[type=submit]', f), async () => {
+        try { const r = await api('/lawyer/pro-bono', { method: 'POST', body: { amount: String(d.amount).replace(/\D/g, ''), label: d.label, date: d.date } });
+          toast(`Pro bono : ${dollars(r.fee.amount)} enregistrés dans la comptabilité.`); loaders.honoraires(); }
+        catch (ex) { toast(ex.message, 'error'); }
+      });
+      if (!proof && me.role < 3) return toast('Joignez la photo de la facture.', 'error');
       await withLoading($('button[type=submit]', f), async () => {
         try { const r = await api('/lawyer/fees', { method: 'POST', body: { case_number: d.case_number || null, client: d.client, amount: String(d.amount).replace(/\D/g, ''), label: d.label, date: d.date, proof: proof || undefined } });
           toast(`${dollars(r.fee.amount)} déclarés : enregistrés dans la comptabilité.`); loaders.honoraires(); }
@@ -138,7 +157,7 @@ const loaders = {
     };
     $$('[data-hf-del]', p).forEach(b => b.onclick = async () => {
       if (!await confirmModal('Annuler cet encaissement ?', 'Il sera retiré de la comptabilité de la semaine.', { confirm: 'Annuler l’encaissement', danger: true })) return;
-      try { await api(`/lawyer/fees/${b.dataset.hfDel}`, { method: 'DELETE' }); toast('Encaissement annulé.'); loaders.honoraires(); } catch (ex) { toast(ex.message, 'error'); }
+      try { await api(`/lawyer/${b.dataset.pb ? 'pro-bono' : 'fees'}/${b.dataset.hfDel}`, { method: 'DELETE' }); toast('Encaissement annulé.'); loaders.honoraires(); } catch (ex) { toast(ex.message, 'error'); }
     });
   },
   // Messages laissés via le formulaire « Contact » du site : le premier avocat disponible les prend en charge
@@ -626,12 +645,11 @@ const loaders = {
         ${kpiCard('clock', active.filter(c => c.status === 'attente_docs').length, 'En attente de documents')}
         ${kpiCard('check', profile.closed, 'Dossiers clôturés')}
       </div>
-      <div class="card-head" style="margin:6px 0 18px"><p class="muted" style="margin:0">Un client vous expose son affaire en jeu ? Ouvrez son dossier vous-même, il est prévenu sur Discord.</p><button class="btn btn-sm" id="nc-open">Ouvrir un dossier</button><button class="btn btn-ghost btn-sm" id="pb-open" title="Défense rémunérée par le DOJ, sans client">Pro bono (DOJ)</button></div>
+      <div class="card-head" style="margin:6px 0 18px"><p class="muted" style="margin:0">Un client vous expose son affaire en jeu ? Ouvrez son dossier vous-même, il est prévenu sur Discord.</p><button class="btn btn-sm" id="nc-open">Ouvrir un dossier</button></div>
       ${pending.length ? `<h2 style="font-size:1.6rem">Nouvelles attributions</h2><p class="muted">Ouvrez le dossier pour accepter ou refuser la prise en charge.</p>${table(pending)}<div style="height:40px"></div>` : ''}
       <h2 style="font-size:1.6rem">Affaires en cours</h2>
       ${affaires.length ? table(affaires) : '<div class="empty"><h3>Aucune affaire en cours</h3><p>Les dossiers qui vous sont attribués apparaissent ici.</p></div>'}
       ${suivis.length ? `<h2 style="font-size:1.6rem;margin-top:40px">Contrats de suivi</h2><p class="muted" style="margin-top:-6px">Entreprises clientes accompagnées en continu (contrats, documents) : ces dossiers restent ouverts.</p>${table(suivis)}` : ''}`;
-    $('#pb-open', p).onclick = () => proBonoModal();
     $('#nc-open', p).onclick = async () => { const r = await newCaseModal(); if (r?.case) location.href = `/dossier.html?n=${r.case.number}`; };
   },
 
@@ -747,22 +765,3 @@ const loaders = {
 
 document.addEventListener('click', e => { const b = e.target.closest?.('[data-nc-client]'); if (b) newCaseModal({ clientId: +b.dataset.ncClient }).then(r => { if (r?.case) location.href = `/dossier.html?n=${r.case.number}`; }); });
 
-// Pro bono : saisie rapide de la rémunération versée par le DOJ (aucun client à indiquer), écrite aussitôt en comptabilité
-async function proBonoModal() {
-  const { default_amount, entries } = await api('/lawyer/pro-bono');
-  const list = () => entries.length ? `<p class="label" style="margin:6px 0 4px">Dernières saisies</p><ul class="list-plain fee-list">${entries.map(f => `<li><span><b>${dollars(f.amount)}</b> · ${esc(f.label.replace(/^Pro bono — rémunération DOJ( · )?/, '') || 'Pro bono')}<br><span class="muted" style="font-size:.8rem">${fmtDate(f.at)} · ${esc(f.lawyer_name)}</span></span>${f.mine || me.role >= 2 ? `<button type="button" class="btn btn-quiet btn-sm" data-pb-del="${f.id}">Annuler</button>` : ''}</li>`).join('')}</ul>` : '';
-  const r = await modal({ title: 'Pro bono — rémunération DOJ', confirm: 'Encaisser',
-    body: `<div class="form" style="gap:14px">
-      <p class="muted" style="margin:0">Défense pro bono payée par le DOJ : pas de client à indiquer. Le montant est enregistré tout de suite dans la comptabilité de la semaine, à votre nom (commission habituelle sur les honoraires).</p>
-      <div class="field"><label for="pb-a">Montant reçu ($)</label><input class="input" id="pb-a" name="amount" data-money inputmode="numeric" value="${fmtDots(default_amount)}" required></div>
-      <div class="field"><label for="pb-d">Date du paiement</label><input class="input" type="date" id="pb-d" name="date" value="${new Date().toLocaleDateString('sv-SE', { timeZone: 'Europe/Paris' })}" max="${new Date().toLocaleDateString('sv-SE', { timeZone: 'Europe/Paris' })}" required></div>
-      <div class="field"><label for="pb-l">Objet (facultatif)</label><input class="input" id="pb-l" name="label" maxlength="100" placeholder="Ex. : audience du 31/12, commis d’office"></div>
-      <div id="pb-list">${list()}</div></div>`,
-    onOpen: d => {
-      bindMoney(d); $('#pb-a', d).select();
-      d.addEventListener('click', async e => { const b = e.target.closest('[data-pb-del]'); if (!b) return;
-        try { await api(`/lawyer/pro-bono/${b.dataset.pbDel}`, { method: 'DELETE' }); entries.splice(entries.findIndex(x => x.id === +b.dataset.pbDel), 1); $('#pb-list', d).innerHTML = list(); toast('Saisie annulée.'); } catch (ex) { toast(ex.message, 'error'); } });
-    },
-    onSubmit: d => api('/lawyer/pro-bono', { method: 'POST', body: { amount: String(d.amount).replace(/\D/g, ''), label: d.label, date: d.date } }) });
-  if (r?.fee) toast(`Pro bono : ${dollars(r.fee.amount)} enregistrés dans la comptabilité.`);
-}

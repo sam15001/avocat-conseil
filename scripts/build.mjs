@@ -86,30 +86,19 @@ ${site.notice ? `<div class="notice-band"><div class="wrap"><span>${esc(site.not
 </header>`;
 
 const footer = () => `
-<footer class="site-footer">
+<footer class="site-footer site-footer-slim">
   <div class="wrap">
-    <div class="footer-grid">
-      <div class="footer-brand">
-        <a class="brand" href="/">${MARK}${WORDMARK}</a>
-        <p class="footer-motto">Expertise. Confiance. Engagement.</p>
-        <p>${site.address.map(esc).join('<br>')}<br>Téléphone en jeu : ${esc(site.phone)}</p>
-      </div>
-      <nav aria-label="Navigation du pied de page"><h4>Navigation</h4><ul>
-        <li><a href="/">Accueil</a></li><li><a href="/cabinet.html">Le cabinet</a></li><li><a href="/equipe.html">Notre équipe</a></li>
-        <li><a href="/expertises.html">Nos expertises</a></li><li><a href="/honoraires.html">Honoraires</a></li><li><a href="/actualites.html">Actualités</a></li>
-        <li><a href="/recrutement.html">Recrutement</a></li></ul></nav>
-      <nav aria-label="Services"><h4>Services</h4><ul>
-        <li><a href="/rendez-vous.html">Prendre rendez-vous</a></li><li><a href="/espace-client.html">Espace client</a></li><li><a href="/contact.html">Contact</a></li>
-        <li><a href="/faq.html">Questions fréquentes</a></li><li><a href="/archives.html">Archives des dossiers</a></li><li><a href="/verifier.html">Vérifier un acte</a></li><li><a href="#visite" data-tour-open>Visite du site</a></li>
-        <li class="staff-only" hidden><a href="/espace-avocat.html">Espace avocat</a></li></ul></nav>
-      <div><h4>Nous rejoindre</h4><ul>
-        <li><a class="footer-discord" href="${esc(site.discordInvite)}" rel="noopener" target="_blank">${DISCORD}<span>Discord du cabinet</span></a></li>
-        <li>${esc(site.hours)}</li>
-        <li><a href="https://legifrat.fr/" rel="noopener" target="_blank">Législation de FratWorld (LégiFrat)</a></li></ul></div>
+    <div class="fs-row">
+      <a class="brand" href="/" aria-label="Accueil">${MARK}${WORDMARK}</a>
+      <nav class="fs-links" aria-label="Pied de page">
+        <a href="/cabinet.html">Le cabinet</a><a href="/equipe.html">Équipe</a><a href="/expertises.html">Expertises</a><a href="/honoraires.html">Honoraires</a><a href="/actualites.html">Actualités</a>
+        <a href="/rendez-vous.html">Rendez-vous</a><a href="/contact.html">Contact</a><a href="/faq.html">FAQ</a><a href="/verifier.html">Vérifier un acte</a><a href="/recrutement.html">Recrutement</a>
+        <a class="footer-discord" href="${esc(site.discordInvite)}" rel="noopener" target="_blank">${DISCORD}<span>Discord</span></a>
+      </nav>
     </div>
     <div class="footer-bottom">
-      <span>© <span data-year>${new Date().getFullYear()}</span> ${esc(site.name)} — cabinet fictif sur serveur GTA V RP FratWorld. Aucun conseil juridique réel.</span>
-      <span><a href="/mentions-legales.html">Mentions légales</a> · <a href="/conditions.html">Conditions applicables</a></span>
+      <span>© <span data-year>${new Date().getFullYear()}</span> ${esc(site.name)} · ${site.address.map(esc).join(', ')} · Tél. en jeu ${esc(site.phone)} — cabinet fictif (GTA V RP FratWorld), aucun conseil juridique réel.</span>
+      <span><a href="https://legifrat.fr/" rel="noopener" target="_blank">LégiFrat</a> · <a href="/mentions-legales.html">Mentions légales</a> · <a href="/conditions.html">Conditions</a></span>
     </div>
   </div>
 </footer>
