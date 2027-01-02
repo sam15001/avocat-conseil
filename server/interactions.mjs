@@ -11,6 +11,7 @@ import { STATUSES, STATUS_BY_KEY, DOMAIN_BY_SLUG } from '../shared/domains.mjs';
 import { formatDateFr, linkButtons, welcomeMessage } from './discord.mjs';
 import { REVIEW_COMMAND, reviewCommand } from './reviews.mjs';
 import { TICKET_COMMAND, ARCHIVE_COMMAND, ticketInteraction } from './tickets.mjs';
+import { LINK_COMMAND } from './case-link.mjs';
 import { CONTRACT_COMMAND, contractCommand, contractModal, contractButton, contractEdit } from './contract-bot.mjs';
 
 // Commandes ouvertes à tous : elles renvoient vers le site
@@ -24,6 +25,7 @@ export const COMMANDS = [
   ...PUBLIC_COMMANDS,
   TICKET_COMMAND,
   ARCHIVE_COMMAND,
+  LINK_COMMAND,
   REVIEW_COMMAND,
   { ...CONTRACT_COMMAND, description: 'Établir un contrat de travail (CDI, CDD, CTT) avec l’assistant', options: CONTRACT_COMMAND.options.map(o => ({ ...o, required: false })) },
   { name: 'rediger', description: 'Rédiger un document ou un contrat avec l’assistant (questions à remplir)' },
@@ -193,6 +195,11 @@ async function handleInner(interaction) {
     const cid = interaction.data?.custom_id || '';
     if (interaction.type === 2 && interaction.data?.name === 'avis') return reviewCommand(interaction, actorFrom, (await import('./discord.mjs')).editOriginal);
     if (cid.startsWith('nom:')) return (await import('./welcome-name.mjs')).nameInteraction(interaction);
+    if (interaction.type === 2 && interaction.data?.name === 'raccorder') return { defer: { type: 5, data: { flags: 64 } }, after: async () => {
+      const actor = interaction.member ? await actorFrom(interaction) : null;
+      const content = !actor || actor.role < 1 ? 'Réservé aux avocats du cabinet.' : await (await import('./case-link.mjs')).linkChannel(interaction, actor).catch(e => { console.error('[raccorder]', e); return 'Erreur lors du raccordement, réessayez.'; });
+      await (await import('./discord.mjs')).editOriginal(interaction, { content });
+    } };
     if ((interaction.type === 2 && ['ticket', 'archiver'].includes(interaction.data?.name)) || cid.startsWith('tk:')) return await ticketInteraction(interaction, actorFrom);
     if ((interaction.type === 3 || interaction.type === 5) && /^(dtake|dassign|drefuse|drefusem):/.test(cid)) return await caseComponent(interaction);
     if ((interaction.type === 3 || interaction.type === 5) && /^(review|reviewm):/.test(cid)) return await (await import('./reviews.mjs')).reviewComponent(interaction, actorFrom);

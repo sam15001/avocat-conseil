@@ -562,7 +562,7 @@ with sync_playwright() as p:
     check('… lien direct #pieces : onglet Pièces', fx_.get_attribute('[data-view="pieces"]', 'aria-selected') == 'true' and fx_.is_visible('#pieces') and not fx_.is_visible('#expose'))
     fx_.context.close()
     st, cm = api(d, '/admin/discord/commands', 'POST')
-    check('Bouton « Installer les commandes Discord » (16 commandes, dont l’assistant)', st == 200 and len(cm['commands']) == 16 and '/rediger' in cm['commands'] and '/contrat' in cm['commands'] and '/convocation' in cm['commands'], cm)
+    check('Bouton « Installer les commandes Discord » (17 commandes, dont l’assistant et /raccorder)', st == 200 and len(cm['commands']) == 17 and '/raccorder' in cm['commands'] and '/rediger' in cm['commands'] and '/contrat' in cm['commands'] and '/convocation' in cm['commands'], cm)
     st, tc = api(d, '/admin/discord/test', 'POST')
     check('Bouton « Tester les salons » : 5 salons joignables (+ #avis et #convocation signalés si vides)', st == 200 and all(x['ok'] for x in tc['results'][:5]) and [x['key'] for x in tc['results'][5:]] == ['reviews', 'convocations', 'archives'] and all(x['error'] == 'Identifiant non renseigné' for x in tc['results'][5:]), tc)
     check('Outils Discord réservés à la direction', api(r, '/admin/discord/commands', 'POST')[0] == 403)
@@ -727,6 +727,17 @@ with sync_playwright() as p:
     ra_ = arch_(pb_, T_AV); card_ = messages('300000000000000032')
     check('/archiver : pro bono archivé, fiche sans fichier dans les dossiers clôturés, lien vers la conversation', 'Salon archivé' in ra_ and len(card_) == 1 and 'Pro bono' in card_[0]['embeds'][0]['title'] and not card_[0].get('file') and tk_log['id'] in card_[0]['components'][0]['components'][0]['url'], (ra_, card_))
     check('/archiver : conversation copiée, bouton de suppression proposé, pas de double archivage', any(m.get('file', {}).get('filename', '').startswith('ticket-') and 'Défense pénale' in m['embeds'][0]['title'] for m in messages(tk_log['id']) if m.get('file')) and 'tk:del:' in json.dumps(messages(pb_)) and 'déjà archivé' in arch_(pb_, T_AV))
+    # /raccorder : salon ouvert à la main après un rendez-vous en jeu → dossier du site, salon de suivi du client
+    rc_ = mk_('affaire-rdv-gta', '1024'); NEWC_ = '599999999999999990'
+    def rac_(ch, who, extra=None): interaction({'type': 2, 'channel_id': ch, 'member': who, 'data': {'name': 'raccorder', 'options': [{'name': 'client', 'value': NEWC_}, {'name': 'objet', 'value': 'Contestation d’une amende'}, {'name': 'domaine', 'value': 'penal'}, {'name': 'faits', 'value': 'Rendez-vous au cabinet le 30/12.'}, {'name': 'nom_rp', 'value': 'Tony Vercetti'}] + (extra or []), 'resolved': {'users': {NEWC_: {'id': NEWC_, 'username': 'tonyv', 'global_name': 'Tony'}}}}}); return tk_said()
+    check('/raccorder : réservé au cabinet, refusé dans un salon public', 'Réservé' in rac_(rc_, T_CIT) and 'visible par tout le monde' in rac_(open_, T_AV))
+    rr_ = rac_(rc_, T_AV)
+    import re as _re
+    num_ = (_re.search(r'AC-\d{4}-\d{4}', rr_) or [None])[0]
+    cs_ = api(d, f'/cases/{num_}')[1]['case'] if num_ else {}
+    check('/raccorder : dossier ouvert sur le site, au nom du client (compte créé avec son nom RP), confié à l’avocat', bool(num_) and cs_.get('title') == 'Contestation d’une amende' and 'Tony Vercetti' in json.dumps(cs_, ensure_ascii=False) and cs_.get('lawyer_name'), (rr_, cs_.get('lawyer_name')))
+    check('… message dans le salon avec le bouton « Ouvrir le dossier », salon adopté comme salon de suivi', any('Dossier ouvert sur le site' in json.dumps(m, ensure_ascii=False) and num_ in json.dumps(m) for m in messages(rc_)) and 'salon de suivi' in json.dumps(messages(rc_), ensure_ascii=False))
+    check('… pas deux fois le même salon', 'déjà raccordé' in rac_(rc_, T_AV))
     api(d, '/admin/settings', 'PUT', {'settings': {'channel_archives': ''}})
     d.goto(BASE + '/administration.html#parametres'); d.wait_for_selector('#install-tickets'); d.click('#install-tickets')
     d.wait_for_function("document.querySelector('#tools-out')?.textContent.includes('/ticket')", timeout=20000)
